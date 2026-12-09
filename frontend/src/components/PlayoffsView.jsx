@@ -1,5 +1,5 @@
 import React from 'react';
-import { Avatar, formatRecord } from './SharedUI.jsx';
+import { Avatar, InfoTip, formatRecord } from './SharedUI.jsx';
 
 export default function PlayoffsView({
   playoffOdds,
@@ -41,8 +41,20 @@ export default function PlayoffsView({
                 <th className="num">StDev</th>
                 <th className="num">Proj. Wins</th>
                 <th className="num">Proj. PF</th>
-                <th className="num">1st Seed %</th>
-                <th>Playoff Chance</th>
+                <th className="num">
+                  1st Seed %
+                  <InfoTip
+                    label="About 1st Seed %"
+                    text="Share of 2,000 simulated regular-season finishes where this team claims the #1 overall seed."
+                  />
+                </th>
+                <th>
+                  Playoff Chance
+                  <InfoTip
+                    label="About Playoff Chance"
+                    text="Share of 2,000 Monte Carlo simulations (using each team's weekly scoring mean, stdev, and remaining Sleeper schedule) where this team qualifies for playoffs."
+                  />
+                </th>
               </tr>
             </thead>
             <tbody>

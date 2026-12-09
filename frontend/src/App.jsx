@@ -7,7 +7,7 @@ import DynastyView from './components/DynastyView.jsx';
 import FaqView from './components/FaqView.jsx';
 import PlayoffsView from './components/PlayoffsView.jsx';
 import RivalriesAwardsView from './components/RivalriesAwardsView.jsx';
-import { Avatar, formatRecord, winPct } from './components/SharedUI.jsx';
+import { Avatar, InfoTip, formatRecord, winPct } from './components/SharedUI.jsx';
 import TradesWaiversView from './components/TradesWaiversView.jsx';
 import WeeklyHistoryView from './components/WeeklyHistoryView.jsx';
 import { downloadCsv } from './utils/csv.js';
@@ -976,11 +976,23 @@ export default function App() {
                       <th><button type="button" onClick={() => handleSort('rank')}>#</button></th>
                       <th>Team</th>
                       <th className="num"><button type="button" onClick={() => handleSort('wins')}>Record</button></th>
-                      <th className="num">Win %</th>
+                      <th className="num">
+                        Win %
+                        <InfoTip
+                          label="About Win %"
+                          text="Actual winning percentage: (Wins + 0.5 × Ties) ÷ Games Played."
+                        />
+                      </th>
                       <th className="num"><button type="button" onClick={() => handleSort('fpts')}>PF</button></th>
                       <th className="num"><button type="button" onClick={() => handleSort('fpts_against')}>PA</button></th>
                       <th className="num"><button type="button" onClick={() => handleSort('diff')}>Diff</button></th>
-                      <th className="num"><button type="button" onClick={() => handleSort('playoff_pct')}>Playoff %</button></th>
+                      <th className="num">
+                        <button type="button" onClick={() => handleSort('playoff_pct')}>Playoff %</button>
+                        <InfoTip
+                          label="About Playoff %"
+                          text="Share of 2,000 Monte Carlo simulations of the remaining regular season where this team finishes in a playoff spot."
+                        />
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1441,7 +1453,13 @@ export default function App() {
                               <th>#</th>
                               <th>Player</th>
                               <th className="num">{playerScope === 'season' ? 'Avg' : 'Role'}</th>
-                              <th className="num">Proj</th>
+                              <th className="num">
+                                Proj
+                                <InfoTip
+                                  label="About Projected PPG"
+                                  text="Weighted rolling projection: 20% prior season + 30% current season + 50% last 4 active games (40%/60% if no prior season)."
+                                />
+                              </th>
                               <th className="num">Pts</th>
                             </tr>
                           </thead>

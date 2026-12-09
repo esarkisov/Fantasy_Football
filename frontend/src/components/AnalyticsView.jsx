@@ -1,4 +1,5 @@
 import React from 'react';
+import { InfoTip } from './SharedUI.jsx';
 
 export default function AnalyticsView({
   analyticsData,
@@ -41,9 +42,27 @@ export default function AnalyticsView({
                 <th>Team</th>
                 <th className="num">Actual</th>
                 <th className="num">All-Play</th>
-                <th className="num">All-Play %</th>
-                <th className="num">Exp. Wins</th>
-                <th className="num">Luck (+/-)</th>
+                <th className="num">
+                  All-Play %
+                  <InfoTip
+                    label="About All-Play %"
+                    text="Schedule-neutral win rate: percentage of all matchups you'd win if you played every team in the league each week (50% = average)."
+                  />
+                </th>
+                <th className="num">
+                  Exp. Wins
+                  <InfoTip
+                    label="About Expected Wins"
+                    text="All-Play % multiplied by completed weeks — the number of wins your weekly scoring normally earns with an average schedule."
+                  />
+                </th>
+                <th className="num">
+                  Luck (+/-)
+                  <InfoTip
+                    label="About Luck Index"
+                    text="Actual Wins minus Expected Wins. Positive (+) means favorable matchup timing; negative (−) means frequently running into weekly high-scorers."
+                  />
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -105,9 +124,21 @@ export default function AnalyticsView({
                 <th>Coach #</th>
                 <th>Team</th>
                 <th className="num">Actual PF</th>
-                <th className="num">Optimal Max PF</th>
+                <th className="num">
+                  Optimal Max PF
+                  <InfoTip
+                    label="About Optimal Max PF"
+                    text="Highest total starter points you could have scored across completed weeks using the best legal lineup on your roster."
+                  />
+                </th>
                 <th className="num">Bench Pts Left</th>
-                <th className="num">Efficiency</th>
+                <th className="num">
+                  Efficiency
+                  <InfoTip
+                    label="About Coach Efficiency"
+                    text="(Actual Starter PF ÷ Optimal Max PF) × 100. Green ≥ 88%, Blue 80%–87.9%, Red < 80%."
+                  />
+                </th>
               </tr>
             </thead>
             <tbody>

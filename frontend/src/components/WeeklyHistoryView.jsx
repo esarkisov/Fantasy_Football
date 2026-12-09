@@ -1,6 +1,6 @@
 import React from 'react';
 import PlayoffTrendChart from './PlayoffTrendChart.jsx';
-import { Avatar, formatRecord } from './SharedUI.jsx';
+import { Avatar, InfoTip, formatRecord } from './SharedUI.jsx';
 import { downloadCsv } from '../utils/csv.js';
 
 export default function WeeklyHistoryView({
@@ -147,7 +147,13 @@ export default function WeeklyHistoryView({
                         <th className="num">Record</th>
                         <th className="num">PF</th>
                         <th className="num">PA</th>
-                        <th className="num">Playoff %</th>
+                        <th className="num">
+                          Playoff %
+                          <InfoTip
+                            label="About Weekly Playoff %"
+                            text="Simulated playoff probability as of this specific week, based on cumulative standings through this week and remaining schedule."
+                          />
+                        </th>
                       </tr>
                     </thead>
                     <tbody>

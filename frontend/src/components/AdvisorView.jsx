@@ -1,4 +1,5 @@
 import React from 'react';
+import { InfoTip } from './SharedUI.jsx';
 
 export default function AdvisorView({
   standings,
@@ -99,9 +100,21 @@ export default function AdvisorView({
                       <tr>
                         <th>Pos</th>
                         <th>Player</th>
-                        <th className="num">Floor–Ceil</th>
+                        <th className="num">
+                          Floor–Ceil
+                          <InfoTip
+                            label="About Floor and Ceiling"
+                            text="Projected PPG ± Career Weekly Standard Deviation across all synced active weeks."
+                          />
+                        </th>
                         <th className="num">Season PPG</th>
-                        <th className="num">Proj PPG</th>
+                        <th className="num">
+                          Proj PPG
+                          <InfoTip
+                            label="About Projected PPG"
+                            text="Weighted rolling projection: 20% prior season PPG + 30% current season PPG + 50% last 4 active games (40%/60% if no prior season)."
+                          />
+                        </th>
                       </tr>
                     </thead>
                     <tbody>

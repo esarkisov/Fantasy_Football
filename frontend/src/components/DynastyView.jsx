@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { InfoTip } from './SharedUI.jsx';
 
 function windowBadgeClass(windowLabel) {
   if (windowLabel === 'Young Contender') return 'odds-high';
@@ -187,13 +188,25 @@ export default function DynastyView({
                     <th>#</th>
                     <th>Team</th>
                     <th className="num">Record</th>
-                    <th>Window</th>
+                    <th>
+                      Window
+                      <InfoTip
+                        label="About Competitive Window"
+                        text="Top-half teams: Win-Now Contender (avg age ≥ 26.2) or Young Contender (< 26.2). Bottom-half: Rebuilding (avg age < 25.5 or extra 1sts) or Retooling."
+                      />
+                    </th>
                     <th className="num">Avg Age</th>
                     <th className="num">Starters Age</th>
                     <th className="num">&le;24 Core</th>
                     <th className="num">28+ Vets</th>
                     <th className="num">Future 1sts</th>
-                    <th className="num">Net Picks</th>
+                    <th className="num">
+                      Net Picks
+                      <InfoTip
+                        label="About Net Picks"
+                        text="Total upcoming rookie picks owned minus the baseline league allocation across the displayed future drafts."
+                      />
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
