@@ -11,6 +11,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+import analytics
 import storage
 
 load_dotenv()
@@ -218,13 +219,40 @@ def fetch_league_summary(league_id: str, include_nfl_state: bool = True) -> tupl
     return summary, league
 
 
+def _estimate_entry_projection(
+    entry: dict,
+    team: dict,
+    player_stats: dict[str, dict[str, list[dict]]] | None = None,
+) -> tuple[float | None, str | None]:
+    """Estimate a matchup entry's projected total from starter rolling PPG or season team PPG."""
+    starters = [str(pid) for pid in (entry.get("starters") or []) if pid and pid != "0"]
+    if starters and player_stats:
+        proj_sum = 0.0
+        matched = 0
+        for pid in starters:
+            career = analytics.compute_player_career_projection(player_stats.get(pid, {}))
+            if career["projected_ppg"] is not None:
+                proj_sum += career["projected_ppg"]
+                matched += 1
+        if matched >= max(1, len(starters) // 2):
+            return round(proj_sum, 2), "starters"
+
+    games = (team.get("wins") or 0) + (team.get("losses") or 0) + (team.get("ties") or 0)
+    fpts = float(team.get("fpts") or 0.0)
+    if games > 0 and fpts > 0:
+        return round(fpts / games, 2), "team_avg"
+
+    return None, None
+
+
 def format_matchups_payload(
     league_id: str,
     week: int,
     matchups_raw: list,
     teams_by_roster: dict[int, dict],
+    player_stats: dict[str, dict[str, list[dict]]] | None = None,
 ) -> dict:
-    """Group raw Sleeper matchup entries by matchup_id and enrich with team metadata."""
+    """Group raw Sleeper matchup entries by matchup_id and enrich with team metadata and projections."""
     grouped: dict[int, list[dict]] = {}
     byes: list[dict] = []
 
@@ -233,10 +261,15 @@ def format_matchups_payload(
             continue
         roster_id = entry.get("roster_id")
         team = teams_by_roster.get(roster_id, {})
+        projected_points, projection_source = _estimate_entry_projection(
+            entry, team, player_stats=player_stats
+        )
         formatted_entry = {
             "roster_id": roster_id,
             "matchup_id": entry.get("matchup_id"),
             "points": round(float(entry.get("points") or 0), 2),
+            "projected_points": projected_points,
+            "projection_source": projection_source,
             "team_name": team.get("team_name") or f"Team {roster_id}",
             "display_name": team.get("display_name") or f"Team {roster_id}",
             "avatar_url": team.get("avatar_url"),
@@ -252,13 +285,30 @@ def format_matchups_payload(
         else:
             grouped.setdefault(int(matchup_id), []).append(formatted_entry)
 
-    matchups = [
-        {
+    matchups = []
+    for matchup_id in sorted(grouped):
+        teams_sorted = sorted(
+            grouped[matchup_id],
+            key=lambda item: (item["points"], item.get("projected_points") or 0.0),
+            reverse=True,
+        )
+        proj_vals = [
+            t["projected_points"] for t in teams_sorted if t.get("projected_points") is not None
+        ]
+        projected_total = (
+            round(sum(proj_vals), 2)
+            if proj_vals and len(proj_vals) == len(teams_sorted)
+            else None
+        )
+        projected_margin = (
+            round(abs(proj_vals[0] - proj_vals[1]), 2) if len(proj_vals) >= 2 else None
+        )
+        matchups.append({
             "matchup_id": matchup_id,
-            "teams": sorted(grouped[matchup_id], key=lambda item: item["points"], reverse=True),
-        }
-        for matchup_id in sorted(grouped)
-    ]
+            "projected_total": projected_total,
+            "projected_margin": projected_margin,
+            "teams": teams_sorted,
+        })
 
     return {
         "league_id": league_id,

@@ -170,7 +170,59 @@ class BackendAppTests(unittest.TestCase):
         teams = data["matchups"][0]["teams"]
         self.assertEqual(teams[0]["team_name"], "Bob")
         self.assertEqual(teams[0]["points"], 131.65)
+        self.assertEqual(teams[0]["projected_points"], 132.15)
+        self.assertEqual(teams[0]["projection_source"], "team_avg")
         self.assertEqual(teams[1]["team_name"], "Alice's Aces")
+        self.assertEqual(teams[1]["projected_points"], 127.21)
+        self.assertEqual(data["matchups"][0]["projected_total"], 259.36)
+        self.assertEqual(data["matchups"][0]["projected_margin"], 4.94)
+
+    @patch("app.http_session.get")
+    def test_get_matchups_unplayed_week_uses_starter_projections(self, mock_get):
+        import storage
+
+        storage.upsert_season_player_stats(
+            league_id=SAMPLE_LEAGUE["league_id"],
+            season="2026",
+            status="in_season",
+            rows=[
+                (1, "qb1", 1, 24.0, 1),
+                (2, "qb1", 1, 26.0, 1),
+                (1, "rb1", 1, 18.0, 1),
+                (2, "rb1", 1, 20.0, 1),
+                (1, "qb2", 2, 16.0, 1),
+                (2, "qb2", 2, 18.0, 1),
+                (1, "rb2", 2, 12.0, 1),
+                (2, "rb2", 2, 14.0, 1),
+            ],
+        )
+
+        unplayed_week14 = [
+            {"roster_id": 1, "matchup_id": 1, "points": 0.0, "starters": ["qb1", "rb1"]},
+            {"roster_id": 2, "matchup_id": 1, "points": 0.0, "starters": ["qb2", "rb2"]},
+        ]
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/matchups/14"):
+                return make_mock_response(unplayed_week14)
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/matchups/14")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        matchup = data["matchups"][0]
+        # Alice's starters project 25.0 + 19.0 = 44.0 vs Bob's 17.0 + 13.0 = 30.0
+        self.assertEqual(matchup["teams"][0]["team_name"], "Alice's Aces")
+        self.assertEqual(matchup["teams"][0]["projected_points"], 44.0)
+        self.assertEqual(matchup["teams"][0]["projection_source"], "starters")
+        self.assertEqual(matchup["teams"][1]["projected_points"], 30.0)
+        self.assertEqual(matchup["projected_total"], 74.0)
+        self.assertEqual(matchup["projected_margin"], 14.0)
 
     def test_invalid_league_id_returns_400(self):
         res = self.client.get("/api/standings?league_id=not-numeric")

@@ -1101,13 +1101,28 @@ export default function App() {
               {matchupsData.matchups.map((matchup) => {
                 const topScore = matchup.teams[0]?.points ?? 0;
                 const secondScore = matchup.teams[1]?.points ?? 0;
-                const hasWinner = matchup.teams.length > 1 && topScore > secondScore;
+                const hasActualScores = matchup.teams.some((t) => (t.points ?? 0) > 0);
+                const hasWinner = hasActualScores && matchup.teams.length > 1 && topScore > secondScore;
 
                 return (
                   <div className="matchup-card" key={matchup.matchup_id}>
                     <div className="matchup-header">
                       <span>Matchup #{matchup.matchup_id}</span>
-                      {hasWinner && <span>Margin: {(topScore - secondScore).toFixed(2)} pts</span>}
+                      {hasWinner ? (
+                        <span>
+                          Margin: {(topScore - secondScore).toFixed(2)} pts
+                          {matchup.projected_total != null
+                            ? ` · Proj O/U: ${matchup.projected_total.toFixed(1)}`
+                            : ''}
+                        </span>
+                      ) : matchup.projected_total != null ? (
+                        <span>
+                          Proj Total: {matchup.projected_total.toFixed(1)} pts
+                          {matchup.projected_margin != null
+                            ? ` · Spread: ${matchup.projected_margin.toFixed(1)}`
+                            : ''}
+                        </span>
+                      ) : null}
                     </div>
                     {matchup.teams.map((team, idx) => (
                       <div
@@ -1117,14 +1132,40 @@ export default function App() {
                         <div className="team-cell">
                           <Avatar src={team.avatar_url} name={team.team_name} />
                           <div>
-                            <div className="team-name">{team.team_name}</div>
+                            <button
+                              type="button"
+                              className="player-link-btn"
+                              onClick={() => openTeamModal(team)}
+                            >
+                              {team.team_name}
+                            </button>
                             <div className="manager-name">
                               {team.display_name}
                               {team.wins != null ? ` (${team.wins}-${team.losses})` : ''}
                             </div>
                           </div>
                         </div>
-                        <div className="matchup-score">{team.points.toFixed(2)}</div>
+                        <div className="matchup-score-col">
+                          {hasActualScores ? (
+                            <>
+                              <div className="matchup-score">{team.points.toFixed(2)}</div>
+                              {team.projected_points != null && (
+                                <div className="matchup-proj-sub">
+                                  Proj {team.projected_points.toFixed(1)}
+                                </div>
+                              )}
+                            </>
+                          ) : team.projected_points != null ? (
+                            <>
+                              <div className="matchup-score matchup-score-proj">
+                                {team.projected_points.toFixed(2)}
+                              </div>
+                              <div className="matchup-proj-sub">Proj Total</div>
+                            </>
+                          ) : (
+                            <div className="matchup-score">{team.points.toFixed(2)}</div>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>

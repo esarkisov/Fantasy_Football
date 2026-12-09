@@ -71,7 +71,16 @@ def get_matchups(week: int):
         raise SleeperAPIError("Unexpected matchups payload from Sleeper API", 502)
 
     _, teams_by_roster = build_team_profiles(league_id)
-    return jsonify(format_matchups_payload(league_id, week, matchups_raw, teams_by_roster))
+    player_stats = storage.get_multi_season_player_stats([league_id])
+    return jsonify(
+        format_matchups_payload(
+            league_id,
+            week,
+            matchups_raw,
+            teams_by_roster,
+            player_stats=player_stats,
+        )
+    )
 
 
 @api_bp.route('/playoffs', methods=['GET'])
