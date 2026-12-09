@@ -856,6 +856,17 @@ export default function App() {
     return weeks.find((w) => w.week === selectedHistoryWeek) || weeks[weeks.length - 1];
   }, [weeklyHistory, selectedHistoryWeek]);
 
+  function goHome() {
+    setSource('sleeper');
+    setLeagueId(DEFAULT_LEAGUE_ID);
+    setActiveTab('standings');
+  }
+
+  const isHomeView =
+    source === 'sleeper' &&
+    leagueId === DEFAULT_LEAGUE_ID &&
+    activeTab === 'standings';
+
   function handleSort(key) {
     setSortBy((prev) => ({
       key,
@@ -867,9 +878,26 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="league-identity">
-          <Avatar src={league?.avatar_url} name={league?.name || activeSourceCfg.label} size="lg" />
+          <button
+            type="button"
+            className="player-link-btn"
+            onClick={goHome}
+            title="Return to Home (Sleeper Redraft Standings)"
+            aria-label="Return to Home"
+            style={{ padding: 0, lineHeight: 0 }}
+          >
+            <Avatar src={league?.avatar_url} name={league?.name || activeSourceCfg.label} size="lg" />
+          </button>
           <div>
-            <h1>{league?.name || `${activeSourceCfg.label} Fantasy Dashboard`}</h1>
+            <button
+              type="button"
+              className="player-link-btn"
+              onClick={goHome}
+              title="Return to Home (Sleeper Redraft Standings)"
+              style={{ textAlign: 'left', padding: 0 }}
+            >
+              <h1>{league?.name || `${activeSourceCfg.label} Fantasy Dashboard`}</h1>
+            </button>
             <div className="badges">
               <span className="badge badge-accent">{activeSourceCfg.label}</span>
               {league?.season && <span className="badge">{league.season} Season</span>}
@@ -884,6 +912,14 @@ export default function App() {
         </div>
 
         <div className="controls">
+          <button
+            type="button"
+            className={isHomeView ? 'btn btn-secondary' : 'btn'}
+            onClick={goHome}
+            title="Back to Home (Sleeper Redraft Standings)"
+          >
+            Home
+          </button>
           <select
             value={source}
             onChange={(e) => handleChangeSource(e.target.value)}
