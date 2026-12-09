@@ -1461,3 +1461,50 @@ tr:last-child td {
 .info-tip-popover.above {
   transform: translateY(-100%);
 }
+
+.source-bar {
+  margin-bottom: 16px;
+}
+
+.source-bar-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.source-bar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.source-auth-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.source-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.source-auth-field input {
+  background: var(--card-inset);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 11px;
+  font-family: inherit;
+  font-size: 0.86rem;
+  outline: none;
+}
+
+.source-auth-field input:focus {
+  border-color: var(--secondary);
+  box-shadow: 0 0 0 2px var(--secondary-soft);
+}

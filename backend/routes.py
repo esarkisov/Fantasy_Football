@@ -6,6 +6,7 @@ import re
 from flask import Blueprint, current_app, jsonify, request
 
 import analytics
+import providers
 import storage
 from data_processing import (
     _build_single_season_draft_report,
@@ -38,23 +39,62 @@ def resolve_league_id() -> str:
     return validate_league_id(request.args.get("league_id"))
 
 
+def _resolve_source_context():
+    """Return (provider_or_none, league_id, season, auth_dict) for multi-platform endpoints."""
+    provider = providers.get_provider(request.args.get("source"))
+    raw_season = (request.args.get("season") or "2025").strip()
+    try:
+        season = int(raw_season)
+    except ValueError as exc:
+        raise SleeperAPIError("Invalid season; expected a 4-digit year", 400) from exc
+    if season < 2000 or season > 2035:
+        raise SleeperAPIError("Season must be between 2000 and 2035", 400)
+
+    auth = {
+        "espn_s2": request.headers.get("X-ESPN-S2", ""),
+        "swid": request.headers.get("X-ESPN-SWID", ""),
+        "yahoo_token": request.headers.get("X-YAHOO-TOKEN", ""),
+        "mfl_api_key": request.headers.get("X-MFL-API-KEY", ""),
+    }
+
+    if provider is None:
+        return None, resolve_league_id(), season, auth
+
+    raw_lid = (request.args.get("league_id") or "").strip()
+    if not raw_lid:
+        raise SleeperAPIError(f"Please enter a {provider.label} league_id", 400)
+    return provider, raw_lid, season, auth
+
+
 @api_bp.route('/api/health', methods=['GET'])
 def health_check():
     return jsonify({"status": "ok"})
 
 
+@api_bp.route('/api/providers', methods=['GET'])
+def get_providers():
+    return jsonify({"providers": providers.list_providers()})
+
+
 @api_bp.route('/league', methods=['GET'])
 @api_bp.route('/api/league', methods=['GET'])
 def get_league():
-    league_id = resolve_league_id()
+    provider, league_id, season, auth = _resolve_source_context()
+    if provider is not None:
+        summary, _ = provider.get_league(league_id, season, auth=auth)
+        return jsonify(summary)
     summary, _ = fetch_league_summary(league_id, include_nfl_state=True)
+    summary["provider"] = "sleeper"
     return jsonify(summary)
 
 
 @api_bp.route('/standings', methods=['GET'])
 @api_bp.route('/api/standings', methods=['GET'])
 def get_standings():
-    league_id = resolve_league_id()
+    provider, league_id, season, auth = _resolve_source_context()
+    if provider is not None:
+        standings, _ = provider.get_standings(league_id, season, auth=auth)
+        return jsonify(standings)
     standings, _ = build_team_profiles(league_id)
     return jsonify(standings)
 
@@ -65,7 +105,10 @@ def get_matchups(week: int):
     if week < 1 or week > 18:
         raise SleeperAPIError("Week must be between 1 and 18", 400)
 
-    league_id = resolve_league_id()
+    provider, league_id, season, auth = _resolve_source_context()
+    if provider is not None:
+        return jsonify(provider.get_matchups(league_id, week, season, auth=auth))
+
     matchups_raw = sleeper_get(f"/league/{league_id}/matchups/{week}")
     if not isinstance(matchups_raw, list):
         raise SleeperAPIError("Unexpected matchups payload from Sleeper API", 502)
@@ -86,15 +129,58 @@ def get_matchups(week: int):
 @api_bp.route('/playoffs', methods=['GET'])
 @api_bp.route('/api/playoffs', methods=['GET'])
 def get_playoff_odds():
-    league_id = resolve_league_id()
+    provider, league_id, season, auth = _resolve_source_context()
+    if provider is not None:
+        summary, league = provider.get_league(league_id, season, auth=auth)
+        standings, _ = provider.get_standings(league_id, season, auth=auth)
+        if not standings:
+            return jsonify({
+                "league_id": league_id,
+                "playoff_teams": 0,
+                "regular_season_weeks": 0,
+                "completed_weeks": 0,
+                "remaining_weeks": 0,
+                "simulations": 0,
+                "teams": [],
+            })
+        settings = league.get("settings") or {}
+        playoff_week_start = int(settings.get("playoff_week_start") or 15)
+        regular_season_weeks = max(1, playoff_week_start - 1)
+        default_playoff_teams = min(6, max(1, len(standings) // 2))
+        playoff_teams = max(1, min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)))
+        games_played = max((t["wins"] + t["losses"] + t["ties"]) for t in standings)
+        completed_weeks = regular_season_weeks if league.get("status") == "complete" else min(regular_season_weeks, games_played)
+        weekly_data = provider.get_all_weekly_matchups(league_id, regular_season_weeks, season, auth=auth)
+        simulations = 2000 if completed_weeks < regular_season_weeks else 0
+        odds = run_playoff_simulation(
+            teams=standings,
+            weekly_data=weekly_data,
+            playoff_teams=playoff_teams,
+            regular_season_weeks=regular_season_weeks,
+            completed_weeks=completed_weeks,
+            simulations=simulations or 2000,
+        )
+        return jsonify({
+            "league_id": summary.get("league_id", league_id),
+            "playoff_teams": playoff_teams,
+            "regular_season_weeks": regular_season_weeks,
+            "completed_weeks": completed_weeks,
+            "remaining_weeks": max(0, regular_season_weeks - completed_weeks),
+            "simulations": simulations,
+            "teams": odds,
+        })
     return jsonify(compute_and_save_playoffs(league_id, auto_save=True))
 
 
 @api_bp.route('/api/weekly-history', methods=['GET'])
 def get_weekly_history():
-    league_id = resolve_league_id()
-    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
-    standings, _ = build_team_profiles(league_id)
+    provider, league_id, season, auth = _resolve_source_context()
+    if provider is not None:
+        summary, league = provider.get_league(league_id, season, auth=auth)
+        standings, _ = provider.get_standings(league_id, season, auth=auth)
+    else:
+        summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+        standings, _ = build_team_profiles(league_id)
     if not standings:
         return jsonify({
             "league_id": league_id,
@@ -118,8 +204,11 @@ def get_weekly_history():
     else:
         completed_weeks = min(regular_season_weeks, games_played)
 
-    weeks_to_fetch = list(range(1, regular_season_weeks + 1))
-    weekly_data = fetch_weeks_matchups(league_id, weeks_to_fetch)
+    if provider is not None:
+        weekly_data = provider.get_all_weekly_matchups(league_id, regular_season_weeks, season, auth=auth)
+    else:
+        weeks_to_fetch = list(range(1, regular_season_weeks + 1))
+        weekly_data = fetch_weeks_matchups(league_id, weeks_to_fetch)
 
     weeks = analytics.compute_weekly_standings_progression(
         standings=standings,
@@ -527,10 +616,15 @@ def get_player_history(player_id: str):
 
 @api_bp.route('/api/analytics', methods=['GET'])
 def get_manager_analytics():
-    league_id = resolve_league_id()
-    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
-    standings, _ = build_team_profiles(league_id)
-    players_map = get_nfl_players_map()
+    provider, league_id, season, auth = _resolve_source_context()
+    if provider is not None:
+        summary, league = provider.get_league(league_id, season, auth=auth)
+        standings, _ = provider.get_standings(league_id, season, auth=auth)
+        players_map = {}
+    else:
+        summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+        standings, _ = build_team_profiles(league_id)
+        players_map = get_nfl_players_map()
 
     settings = league.get("settings") or {}
     playoff_week_start = int(settings.get("playoff_week_start") or 15)
@@ -538,8 +632,12 @@ def get_manager_analytics():
     games_played = max((t["wins"] + t["losses"] + t["ties"]) for t in standings) if standings else 0
     completed_weeks = regular_season_weeks if league.get("status") == "complete" else min(regular_season_weeks, games_played)
 
-    weekly_data = fetch_league_weekly_matchups(league_id, max(1, completed_weeks))
-    roster_positions = league.get("roster_positions") or []
+    if provider is not None:
+        weekly_data = provider.get_all_weekly_matchups(league_id, max(1, completed_weeks), season, auth=auth)
+        roster_positions = []
+    else:
+        weekly_data = fetch_league_weekly_matchups(league_id, max(1, completed_weeks))
+        roster_positions = league.get("roster_positions") or []
 
     teams_analytics = analytics.compute_manager_analytics(
         standings=standings,
@@ -550,7 +648,7 @@ def get_manager_analytics():
     )
 
     return jsonify({
-        "league_id": league_id,
+        "league_id": summary.get("league_id", league_id),
         "league_name": summary.get("name"),
         "completed_weeks": completed_weeks,
         "teams": teams_analytics,

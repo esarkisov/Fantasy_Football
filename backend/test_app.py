@@ -1207,6 +1207,229 @@ class BackendAppTests(unittest.TestCase):
         self.assertIsNotNone(w2["teams"][0]["playoff_pct"])
         self.assertEqual([k["label"] for k in data["trend"]["weekKeys"]], ["W1", "W2"])
 
+    def test_providers_list_and_invalid_source(self):
+        res = self.client.get("/api/providers")
+        self.assertEqual(res.status_code, 200)
+        ids = [p["id"] for p in res.get_json()["providers"]]
+        self.assertEqual(ids, ["sleeper", "espn", "yahoo", "fleaflicker", "mfl"])
+
+        bad = self.client.get("/api/league?source=unknown&league_id=123")
+        self.assertEqual(bad.status_code, 400)
+
+    @patch("app.http_session.get")
+    def test_espn_provider_league_standings_and_matchups(self, mock_get):
+        espn_payload = {
+            "id": 987654,
+            "seasonId": 2025,
+            "status": {"currentMatchupPeriod": 8, "isActive": True},
+            "settings": {
+                "name": "ESPN Sunday Crew",
+                "scheduleSettings": {"matchupPeriodCount": 14, "playoffTeamCount": 4},
+            },
+            "members": [
+                {"id": "{U1}", "displayName": "Alice"},
+                {"id": "{U2}", "displayName": "Bob"},
+            ],
+            "teams": [
+                {
+                    "id": 1,
+                    "name": "Aces",
+                    "owners": ["{U1}"],
+                    "record": {"overall": {"wins": 6, "losses": 1, "ties": 0, "pointsFor": 910.5, "pointsAgainst": 780.0}},
+                },
+                {
+                    "id": 2,
+                    "name": "Bruisers",
+                    "owners": ["{U2}"],
+                    "record": {"overall": {"wins": 4, "losses": 3, "ties": 0, "pointsFor": 845.2, "pointsAgainst": 820.1}},
+                },
+            ],
+            "schedule": [
+                {
+                    "matchupPeriodId": 8,
+                    "home": {"teamId": 1, "totalPoints": 0.0, "totalProjectedPointsLive": 128.4},
+                    "away": {"teamId": 2, "totalPoints": 0.0, "totalProjectedPointsLive": 116.2},
+                }
+            ],
+        }
+        mock_get.return_value = make_mock_response(espn_payload)
+
+        lg = self.client.get(
+            "/api/league?source=espn&league_id=987654&season=2025",
+            headers={"X-ESPN-S2": "secret_s2", "X-ESPN-SWID": "ABC-123"},
+        )
+        self.assertEqual(lg.status_code, 200)
+        self.assertEqual(lg.get_json()["name"], "ESPN Sunday Crew")
+        self.assertEqual(lg.get_json()["provider"], "espn")
+        # Verify cookies forwarded with braced SWID
+        _, kwargs = mock_get.call_args
+        self.assertEqual(kwargs["cookies"]["espn_s2"], "secret_s2")
+        self.assertEqual(kwargs["cookies"]["SWID"], "{ABC-123}")
+
+        st = self.client.get("/api/standings?source=espn&league_id=987654&season=2025")
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.get_json()[0]["team_name"], "Aces")
+
+        mk = self.client.get("/api/matchups/8?source=espn&league_id=987654&season=2025")
+        self.assertEqual(mk.status_code, 200)
+        m = mk.get_json()["matchups"][0]
+        self.assertEqual(m["projected_total"], 244.6)
+        self.assertEqual(m["teams"][0]["projection_source"], "espn")
+
+    @patch("app.http_session.get")
+    def test_fleaflicker_provider_endpoints(self, mock_get):
+        ff_standings = {
+            "season": 2025,
+            "league": {"id": 312861, "name": "FleaFlicker Classic"},
+            "divisions": [
+                {
+                    "teams": [
+                        {
+                            "id": 10,
+                            "name": "Hawks",
+                            "owners": [{"id": 1, "displayName": "Sam"}],
+                            "recordOverall": {"wins": 5, "losses": 2, "ties": 0},
+                            "pointsFor": {"value": 812.4},
+                            "pointsAgainst": {"value": 750.0},
+                        },
+                        {
+                            "id": 20,
+                            "name": "Bears",
+                            "owners": [{"id": 2, "displayName": "Pat"}],
+                            "recordOverall": {"wins": 3, "losses": 4, "ties": 0},
+                            "pointsFor": {"value": 760.0},
+                            "pointsAgainst": {"value": 790.0},
+                        },
+                    ]
+                }
+            ],
+        }
+        ff_scoreboard = {
+            "games": [
+                {
+                    "home": {"id": 10, "name": "Hawks"},
+                    "away": {"id": 20, "name": "Bears"},
+                    "homeScore": {"score": {"value": 124.5}},
+                    "awayScore": {"score": {"value": 111.0}},
+                }
+            ]
+        }
+
+        def side_effect(url, **kwargs):
+            if "FetchLeagueScoreboard" in url:
+                return make_mock_response(ff_scoreboard)
+            return make_mock_response(ff_standings)
+
+        mock_get.side_effect = side_effect
+        st = self.client.get("/api/standings?source=fleaflicker&league_id=312861&season=2025")
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.get_json()[0]["team_name"], "Hawks")
+
+        mk = self.client.get("/api/matchups/1?source=fleaflicker&league_id=312861&season=2025")
+        self.assertEqual(mk.status_code, 200)
+        self.assertEqual(mk.get_json()["matchups"][0]["teams"][0]["points"], 124.5)
+
+    @patch("app.http_session.get")
+    def test_mfl_provider_endpoints(self, mock_get):
+        mfl_league = {
+            "league": {
+                "id": "43210",
+                "name": "MFL Dynasty",
+                "lastRegularSeasonWeek": "14",
+                "franchises": {
+                    "franchise": [
+                        {"id": "0001", "name": "Titans", "owner_name": "Kim"},
+                        {"id": "0002", "name": "Giants", "owner_name": "Lee"},
+                    ]
+                },
+            }
+        }
+        mfl_standings = {
+            "leagueStandings": {
+                "franchise": [
+                    {"id": "0001", "h2hw": "7", "h2hl": "1", "h2ht": "0", "pf": "1020.5", "pa": "880.0"},
+                    {"id": "0002", "h2hw": "4", "h2hl": "4", "h2ht": "0", "pf": "910.0", "pa": "930.0"},
+                ]
+            }
+        }
+        mfl_weekly = {
+            "weeklyResults": {
+                "matchup": [
+                    {"franchise": [{"id": "0001", "score": "132.4"}, {"id": "0002", "score": "118.2"}]}
+                ]
+            }
+        }
+
+        def side_effect(url, **kwargs):
+            export_type = (kwargs.get("params") or {}).get("TYPE")
+            if export_type == "leagueStandings":
+                return make_mock_response(mfl_standings)
+            if export_type == "weeklyResults":
+                return make_mock_response(mfl_weekly)
+            return make_mock_response(mfl_league)
+
+        mock_get.side_effect = side_effect
+        lg = self.client.get("/api/league?source=mfl&league_id=43210&season=2025")
+        self.assertEqual(lg.status_code, 200)
+        self.assertEqual(lg.get_json()["name"], "MFL Dynasty")
+
+        mk = self.client.get("/api/matchups/1?source=mfl&league_id=43210&season=2025")
+        self.assertEqual(mk.status_code, 200)
+        self.assertEqual(mk.get_json()["matchups"][0]["teams"][0]["team_name"], "Titans")
+
+    @patch("app.http_session.get")
+    def test_yahoo_provider_requires_token_and_normalizes(self, mock_get):
+        # Without OAuth token -> 401 with helpful message
+        no_auth = self.client.get("/api/league?source=yahoo&league_id=55555")
+        self.assertEqual(no_auth.status_code, 401)
+        self.assertIn("oauth", no_auth.get_json()["error"].lower())
+
+        yahoo_settings = {
+            "fantasy_content": {
+                "league": [
+                    {"league_key": "nfl.l.55555", "name": "Yahoo Champions", "season": "2025", "num_teams": 2, "current_week": 5},
+                    {"settings": [{"playoff_start_week": "15", "num_playoff_teams": "4"}]},
+                ]
+            }
+        }
+        yahoo_standings = {
+            "fantasy_content": {
+                "league": [
+                    {"league_key": "nfl.l.55555"},
+                    {
+                        "standings": [
+                            {
+                                "teams": {
+                                    "0": {
+                                        "team": [
+                                            [{"team_id": "1"}, {"name": "Eagles"}, {"managers": [{"manager": {"nickname": "Alex"}}]}],
+                                            {"team_standings": {"outcome_totals": {"wins": "4", "losses": "1", "ties": "0"}, "points_for": "620.5", "points_against": "540.0"}},
+                                        ]
+                                    },
+                                    "count": 1,
+                                }
+                            }
+                        ]
+                    },
+                ]
+            }
+        }
+
+        def side_effect(url, **kwargs):
+            if "/standings" in url:
+                return make_mock_response(yahoo_standings)
+            return make_mock_response(yahoo_settings)
+
+        mock_get.side_effect = side_effect
+        headers = {"X-YAHOO-TOKEN": "test_bearer_token"}
+        lg = self.client.get("/api/league?source=yahoo&league_id=55555", headers=headers)
+        self.assertEqual(lg.status_code, 200)
+        self.assertEqual(lg.get_json()["name"], "Yahoo Champions")
+
+        st = self.client.get("/api/standings?source=yahoo&league_id=55555", headers=headers)
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.get_json()[0]["team_name"], "Eagles")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -92,9 +92,16 @@ def _build_cache_key() -> str:
     return f"{request.path}?{urlencode(params)}"
 
 
+PRIVATE_AUTH_HEADERS = ("X-ESPN-S2", "X-ESPN-SWID", "X-YAHOO-TOKEN", "X-MFL-API-KEY")
+
+
+def _has_private_auth() -> bool:
+    return any(request.headers.get(h) for h in PRIVATE_AUTH_HEADERS)
+
+
 @app.before_request
 def check_response_cache():
-    if request.method != "GET" or not _cache_enabled():
+    if request.method != "GET" or not _cache_enabled() or _has_private_auth():
         return None
     if not request.path.startswith(CACHEABLE_API_PREFIXES):
         return None
@@ -124,6 +131,7 @@ def store_response_cache(response):
         and response.status_code == 200
         and response.headers.get("X-Cache") != "HIT"
         and _cache_enabled()
+        and not _has_private_auth()
     ):
         response_cache.set(cache_key, response.get_data(as_text=True))
         response.headers["X-Cache"] = "MISS"

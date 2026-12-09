@@ -8,6 +8,11 @@ import FaqView from './components/FaqView.jsx';
 import PlayoffsView from './components/PlayoffsView.jsx';
 import RivalriesAwardsView from './components/RivalriesAwardsView.jsx';
 import { Avatar, InfoTip, formatRecord, winPct } from './components/SharedUI.jsx';
+import SourceBar, {
+  FANTASY_SOURCES,
+  SOURCE_MAP,
+  buildSourceHeaders,
+} from './components/SourceBar.jsx';
 import TradesWaiversView from './components/TradesWaiversView.jsx';
 import WeeklyHistoryView from './components/WeeklyHistoryView.jsx';
 import { downloadCsv } from './utils/csv.js';
@@ -32,19 +37,33 @@ const VALID_TABS = new Set([
 function readUrlState() {
   try {
     const params = new URLSearchParams(window.location.search);
+    const rawSource = (params.get('source') || 'sleeper').trim().toLowerCase();
+    const source = SOURCE_MAP[rawSource] ? rawSource : 'sleeper';
     const rawLeague = (params.get('league') || '').trim();
+    const rawSeason = Number(params.get('season'));
     const rawTab = (params.get('tab') || '').trim().toLowerCase();
+    const validLeague =
+      source === 'sleeper'
+        ? /^\d+$/.test(rawLeague)
+          ? rawLeague
+          : DEFAULT_LEAGUE_ID
+        : rawLeague;
     return {
-      leagueId: /^\d+$/.test(rawLeague) ? rawLeague : DEFAULT_LEAGUE_ID,
+      source,
+      leagueId: validLeague,
+      season: rawSeason >= 2000 && rawSeason <= 2035 ? rawSeason : 2025,
       tab: VALID_TABS.has(rawTab) ? rawTab : 'standings',
     };
   } catch {
-    return { leagueId: DEFAULT_LEAGUE_ID, tab: 'standings' };
+    return { source: 'sleeper', leagueId: DEFAULT_LEAGUE_ID, season: 2025, tab: 'standings' };
   }
 }
 
-async function fetchJson(url, fallbackError, signal) {
-  const res = await fetch(url, signal ? { signal } : undefined);
+async function fetchJson(url, fallbackError, signal, headers) {
+  const opts = {};
+  if (signal) opts.signal = signal;
+  if (headers && Object.keys(headers).length) opts.headers = headers;
+  const res = await fetch(url, Object.keys(opts).length ? opts : undefined);
   const text = await res.text();
   let data = null;
   if (text) {
@@ -65,7 +84,13 @@ async function fetchJson(url, fallbackError, signal) {
 
 export default function App() {
   const initialUrl = useMemo(() => readUrlState(), []);
+  const [source, setSource] = useState(initialUrl.source);
   const [leagueId, setLeagueId] = useState(initialUrl.leagueId);
+  const [externalLeagueInput, setExternalLeagueInput] = useState(
+    initialUrl.source === 'sleeper' ? '' : initialUrl.leagueId
+  );
+  const [externalSeason, setExternalSeason] = useState(initialUrl.season);
+  const [sourceAuth, setSourceAuth] = useState({});
   const [league, setLeague] = useState(null);
   const [standings, setStandings] = useState([]);
   const [matchupsData, setMatchupsData] = useState(null);
@@ -150,17 +175,68 @@ export default function App() {
     }
   }, [theme]);
 
+  const isSleeper = source === 'sleeper';
+  const activeSourceCfg = SOURCE_MAP[source] || SOURCE_MAP.sleeper;
+  const hasActiveLeague = Boolean(leagueId && leagueId.trim());
+
+  function sourceQueryString(targetLeagueId = leagueId) {
+    const params = new URLSearchParams({ league_id: targetLeagueId });
+    if (!isSleeper) {
+      params.set('source', source);
+      params.set('season', String(externalSeason));
+    }
+    return `?${params.toString()}`;
+  }
+
   function fetchApi(url, fallbackError, signal) {
     const finalUrl = forceRefreshRef.current
       ? `${url}${url.includes('?') ? '&' : '?'}refresh=1`
       : url;
-    return fetchJson(finalUrl, fallbackError, signal);
+    const headers = isSleeper ? undefined : buildSourceHeaders(source, sourceAuth);
+    return fetchJson(finalUrl, fallbackError, signal, headers);
+  }
+
+  function handleChangeSource(nextSource) {
+    if (nextSource === source) return;
+    setSource(nextSource);
+    setError('');
+    setPlayoffsError('');
+    setWeeklyHistoryError('');
+    setAnalyticsError('');
+    setLeague(null);
+    setStandings([]);
+    setMatchupsData(null);
+    setPlayoffOdds(null);
+    setWeeklyHistory(null);
+    setAnalyticsData(null);
+    if (nextSource === 'sleeper') {
+      setLeagueId(DEFAULT_LEAGUE_ID);
+    } else {
+      setLeagueId('');
+      setExternalLeagueInput('');
+      setLoading(false);
+      setPlayoffsLoading(false);
+      const supported = SOURCE_MAP[nextSource]?.supportedTabs;
+      if (supported && !supported.has(activeTab)) {
+        setActiveTab('standings');
+      }
+    }
   }
 
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      params.set('league', leagueId);
+      params.set('source', source);
+      if (leagueId) {
+        params.set('league', leagueId);
+      } else {
+        params.delete('league');
+      }
+      if (!isSleeper) {
+        params.set('season', String(externalSeason));
+      } else {
+        params.delete('season');
+      }
       params.set('tab', activeTab);
       const nextSearch = `?${params.toString()}`;
       if (window.location.search !== nextSearch) {
@@ -169,12 +245,14 @@ export default function App() {
     } catch {
       // ignore history errors
     }
-  }, [leagueId, activeTab]);
+  }, [source, isSleeper, leagueId, externalSeason, activeTab]);
 
   useEffect(() => {
     function onPopState() {
       const next = readUrlState();
+      setSource(next.source);
       setLeagueId(next.leagueId);
+      setExternalSeason(next.season);
       setActiveTab(next.tab);
     }
     window.addEventListener('popstate', onPopState);
@@ -249,6 +327,10 @@ export default function App() {
   }, [selectedTeam, leagueId, modalLeagueId, refreshTick]);
 
   useEffect(() => {
+    if (!isSleeper || !hasActiveLeague) {
+      setSeasonsData(null);
+      return;
+    }
     const controller = new AbortController();
     fetchApi(
       `/api/seasons?league_id=${encodeURIComponent(leagueId)}`,
@@ -262,10 +344,10 @@ export default function App() {
         if (err.name !== 'AbortError') setSeasonsData(null);
       });
     return () => controller.abort();
-  }, [leagueId, refreshTick]);
+  }, [isSleeper, hasActiveLeague, leagueId, refreshTick]);
 
   useEffect(() => {
-    if (activeTab !== 'analytics') return;
+    if (activeTab !== 'analytics' || !hasActiveLeague) return;
     const controller = new AbortController();
 
     async function loadAnalytics() {
@@ -273,7 +355,7 @@ export default function App() {
       setAnalyticsError('');
       try {
         const json = await fetchApi(
-          `/api/analytics?league_id=${encodeURIComponent(leagueId)}`,
+          `/api/analytics${sourceQueryString()}`,
           'Failed to load manager analytics',
           controller.signal
         );
@@ -289,7 +371,7 @@ export default function App() {
 
     loadAnalytics();
     return () => controller.abort();
-  }, [activeTab, leagueId, refreshTick]);
+  }, [activeTab, source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
 
   useEffect(() => {
     setDraftTargetLeagueId('');
@@ -481,13 +563,17 @@ export default function App() {
   }, [selectedPlayer, leagueId, modalLeagueId, refreshTick]);
 
   useEffect(() => {
+    if (!hasActiveLeague) {
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
 
     async function loadOverview() {
       setLoading(true);
       setError('');
       try {
-        const query = `?league_id=${encodeURIComponent(leagueId)}`;
+        const query = sourceQueryString();
         const [leagueJson, standingsJson] = await Promise.all([
           fetchApi(`/api/league${query}`, 'Failed to load league', controller.signal),
           fetchApi(`/api/standings${query}`, 'Failed to load standings', controller.signal),
@@ -509,9 +595,13 @@ export default function App() {
 
     loadOverview();
     return () => controller.abort();
-  }, [leagueId, refreshTick]);
+  }, [source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
 
   useEffect(() => {
+    if (!hasActiveLeague) {
+      setPlayoffsLoading(false);
+      return;
+    }
     const controller = new AbortController();
 
     async function loadPlayoffs() {
@@ -519,7 +609,7 @@ export default function App() {
       setPlayoffsError('');
       try {
         const json = await fetchApi(
-          `/api/playoffs?league_id=${encodeURIComponent(leagueId)}`,
+          `/api/playoffs${sourceQueryString()}`,
           'Failed to load playoff odds',
           controller.signal
         );
@@ -535,10 +625,10 @@ export default function App() {
 
     loadPlayoffs();
     return () => controller.abort();
-  }, [leagueId, refreshTick]);
+  }, [source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
 
   useEffect(() => {
-    if (activeTab !== 'history') return;
+    if (activeTab !== 'history' || !hasActiveLeague) return;
     const controller = new AbortController();
 
     async function loadWeeklyHistory() {
@@ -546,7 +636,7 @@ export default function App() {
       setWeeklyHistoryError('');
       try {
         const json = await fetchApi(
-          `/api/weekly-history?league_id=${encodeURIComponent(leagueId)}`,
+          `/api/weekly-history${sourceQueryString()}`,
           'Failed to load weekly history',
           controller.signal
         );
@@ -570,7 +660,7 @@ export default function App() {
 
     loadWeeklyHistory();
     return () => controller.abort();
-  }, [activeTab, leagueId, refreshTick]);
+  }, [activeTab, source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'players') return;
@@ -609,7 +699,7 @@ export default function App() {
   }, [activeTab, leagueId, playerScope, playerWeek, refreshTick]);
 
   useEffect(() => {
-    if (activeTab !== 'matchups') return;
+    if (activeTab !== 'matchups' || !hasActiveLeague) return;
     const controller = new AbortController();
 
     async function loadMatchups() {
@@ -617,7 +707,7 @@ export default function App() {
       setError('');
       try {
         const json = await fetchApi(
-          `/api/matchups/${selectedWeek}?league_id=${encodeURIComponent(leagueId)}`,
+          `/api/matchups/${selectedWeek}${sourceQueryString()}`,
           'Failed to load matchups',
           controller.signal
         );
@@ -633,7 +723,7 @@ export default function App() {
 
     loadMatchups();
     return () => controller.abort();
-  }, [activeTab, selectedWeek, leagueId, refreshTick]);
+  }, [activeTab, selectedWeek, source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
 
   useEffect(() => {
     forceRefreshRef.current = false;
@@ -734,13 +824,14 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="league-identity">
-          <Avatar src={league?.avatar_url} name={league?.name || 'SL'} size="lg" />
+          <Avatar src={league?.avatar_url} name={league?.name || activeSourceCfg.label} size="lg" />
           <div>
-            <h1>{league?.name || 'Sleeper League Dashboard'}</h1>
+            <h1>{league?.name || `${activeSourceCfg.label} Fantasy Dashboard`}</h1>
             <div className="badges">
+              <span className="badge badge-accent">{activeSourceCfg.label}</span>
               {league?.season && <span className="badge">{league.season} Season</span>}
               {league?.league_type && <span className="badge">{league.league_type}</span>}
-              {league?.status && <span className="badge badge-accent">{league.status.replace('_', ' ')}</span>}
+              {league?.status && <span className="badge">{league.status.replace('_', ' ')}</span>}
               {league?.nfl_state?.week && (
                 <span className="badge">NFL Week {league.nfl_state.week}</span>
               )}
@@ -750,23 +841,36 @@ export default function App() {
         </div>
 
         <div className="controls">
-          <div className="scope-toggle" role="group" aria-label="Quick League Switcher">
-            <button
-              type="button"
-              className={`tab ${leagueId === DEFAULT_LEAGUE_ID ? 'active' : ''}`}
-              onClick={() => setLeagueId(DEFAULT_LEAGUE_ID)}
-            >
-              Redraft
-            </button>
-            <button
-              type="button"
-              className={`tab ${leagueId === dynastyLeagueId ? 'active' : ''}`}
-              onClick={() => setLeagueId(dynastyLeagueId)}
-            >
-              Dynasty
-            </button>
-          </div>
-          {seasonsData?.seasons?.length > 1 && (
+          <select
+            value={source}
+            onChange={(e) => handleChangeSource(e.target.value)}
+            aria-label="Select Fantasy Source"
+          >
+            {FANTASY_SOURCES.map((s) => (
+              <option key={s.id} value={s.id}>
+                Source: {s.label}
+              </option>
+            ))}
+          </select>
+          {isSleeper && (
+            <div className="scope-toggle" role="group" aria-label="Quick League Switcher">
+              <button
+                type="button"
+                className={`tab ${leagueId === DEFAULT_LEAGUE_ID ? 'active' : ''}`}
+                onClick={() => setLeagueId(DEFAULT_LEAGUE_ID)}
+              >
+                Redraft
+              </button>
+              <button
+                type="button"
+                className={`tab ${leagueId === dynastyLeagueId ? 'active' : ''}`}
+                onClick={() => setLeagueId(dynastyLeagueId)}
+              >
+                Dynasty
+              </button>
+            </div>
+          )}
+          {isSleeper && seasonsData?.seasons?.length > 1 && (
             <select
               value={leagueId}
               onChange={(e) => setLeagueId(e.target.value)}
@@ -786,7 +890,7 @@ export default function App() {
               forceRefreshRef.current = true;
               setRefreshTick((t) => t + 1);
             }}
-            disabled={loading || matchupsLoading}
+            disabled={loading || matchupsLoading || !hasActiveLeague}
           >
             Refresh
           </button>
@@ -801,6 +905,24 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      <SourceBar
+        source={source}
+        leagueInput={externalLeagueInput}
+        onChangeLeagueInput={setExternalLeagueInput}
+        season={externalSeason}
+        onChangeSeason={setExternalSeason}
+        authValues={sourceAuth}
+        onChangeAuth={(key, val) => setSourceAuth((prev) => ({ ...prev, [key]: val }))}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const trimmed = externalLeagueInput.trim();
+          if (!trimmed) return;
+          setLeagueId(trimmed);
+          setRefreshTick((t) => t + 1);
+        }}
+        loading={loading}
+      />
 
       {error && <div className="error-banner">{error}</div>}
 
@@ -847,94 +969,41 @@ export default function App() {
       )}
 
       <nav className="tabs">
-        <button
-          type="button"
-          className={`tab ${activeTab === 'standings' ? 'active' : ''}`}
-          onClick={() => setActiveTab('standings')}
-        >
-          Standings &amp; Scoring
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'matchups' ? 'active' : ''}`}
-          onClick={() => setActiveTab('matchups')}
-        >
-          Weekly Matchups
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'playoffs' ? 'active' : ''}`}
-          onClick={() => setActiveTab('playoffs')}
-        >
-          Playoff Odds
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'history' ? 'active' : ''}`}
-          onClick={() => setActiveTab('history')}
-        >
-          History
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'players' ? 'active' : ''}`}
-          onClick={() => setActiveTab('players')}
-        >
-          Top Players
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'analytics' ? 'active' : ''}`}
-          onClick={() => setActiveTab('analytics')}
-        >
-          Analytics &amp; Luck
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'draft' ? 'active' : ''}`}
-          onClick={() => setActiveTab('draft')}
-        >
-          Draft &amp; Brackets
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'trades' ? 'active' : ''}`}
-          onClick={() => setActiveTab('trades')}
-        >
-          Trades &amp; Waivers
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'advisor' ? 'active' : ''}`}
-          onClick={() => setActiveTab('advisor')}
-        >
-          Start / Sit
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'rivalries' ? 'active' : ''}`}
-          onClick={() => setActiveTab('rivalries')}
-        >
-          Rivalries &amp; Awards
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'dynasty' ? 'active' : ''}`}
-          onClick={() => setActiveTab('dynasty')}
-        >
-          Dynasty Hub
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'faq' ? 'active' : ''}`}
-          onClick={() => setActiveTab('faq')}
-        >
-          FAQ
-        </button>
+        {[
+          { id: 'standings', label: 'Standings & Scoring' },
+          { id: 'matchups', label: 'Weekly Matchups' },
+          { id: 'playoffs', label: 'Playoff Odds' },
+          { id: 'history', label: 'History' },
+          { id: 'players', label: 'Top Players' },
+          { id: 'analytics', label: 'Analytics & Luck' },
+          { id: 'draft', label: 'Draft & Brackets' },
+          { id: 'trades', label: 'Trades & Waivers' },
+          { id: 'advisor', label: 'Start / Sit' },
+          { id: 'rivalries', label: 'Rivalries & Awards' },
+          { id: 'dynasty', label: 'Dynasty Hub' },
+          { id: 'faq', label: 'FAQ' },
+        ]
+          .filter((tab) => activeSourceCfg.supportedTabs.has(tab.id))
+          .map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`tab ${activeTab === tab.id ? 'active' : ''}`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
       </nav>
 
-      {loading ? (
-        <div className="card empty-state">Loading Sleeper league data...</div>
+      {!hasActiveLeague && activeTab !== 'faq' ? (
+        <div className="card empty-state">
+          Enter your {activeSourceCfg.label} League ID above and click{' '}
+          <strong>Load {activeSourceCfg.label}</strong> to view Standings, Matchups, Playoff Odds,
+          Weekly History, and Luck Analytics.
+        </div>
+      ) : loading ? (
+        <div className="card empty-state">Loading {activeSourceCfg.label} league data...</div>
       ) : activeTab === 'standings' ? (
         <div className="dashboard-grid">
           <section className="card">
