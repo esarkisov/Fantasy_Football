@@ -88,11 +88,15 @@ export function InfoTip({ text, label = 'More info' }) {
 }
 
 export function Avatar({ src, name, size = 'md' }) {
+  const safeSrc =
+    typeof src === 'string' && src.startsWith('http://')
+      ? `https://${src.slice(7)}`
+      : src;
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+  }, [safeSrc]);
 
   const initials = (name || '?')
     .split(/\s+/)
@@ -102,11 +106,11 @@ export function Avatar({ src, name, size = 'md' }) {
 
   const sizeClass = size === 'lg' ? 'avatar avatar-lg' : 'avatar';
 
-  if (!src || failed) {
+  if (!safeSrc || failed) {
     return <span className={`${sizeClass} avatar-fallback`}>{initials || '?'}</span>;
   }
 
-  return <img className={sizeClass} src={src} alt={name} onError={() => setFailed(true)} />;
+  return <img className={sizeClass} src={safeSrc} alt={name} onError={() => setFailed(true)} />;
 }
 
 export function formatRecord(team) {

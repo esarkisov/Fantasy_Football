@@ -1579,6 +1579,16 @@ tr:last-child td {
 .champion-meta-row {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
+}
+
+.champion-meta-row > :first-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.champion-meta-row > :last-child {
+  text-align: right;
+  min-width: 0;
 }
