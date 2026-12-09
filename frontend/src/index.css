@@ -780,14 +780,11 @@ tr:last-child td {
   font-weight: 600;
   cursor: pointer;
   text-align: left;
-  text-decoration: underline;
-  text-decoration-color: rgba(56, 189, 248, 0.45);
-  text-underline-offset: 3px;
+  text-decoration: none;
 }
 
 .player-link-btn:hover {
   color: var(--secondary);
-  text-decoration-color: var(--secondary);
 }
 
 .player-history-sections {

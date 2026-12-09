@@ -66,7 +66,6 @@ async function fetchJson(url, fallbackError, signal) {
 export default function App() {
   const initialUrl = useMemo(() => readUrlState(), []);
   const [leagueId, setLeagueId] = useState(initialUrl.leagueId);
-  const [leagueInput, setLeagueInput] = useState(initialUrl.leagueId);
   const [league, setLeague] = useState(null);
   const [standings, setStandings] = useState([]);
   const [matchupsData, setMatchupsData] = useState(null);
@@ -176,7 +175,6 @@ export default function App() {
     function onPopState() {
       const next = readUrlState();
       setLeagueId(next.leagueId);
-      setLeagueInput(next.leagueId);
       setActiveTab(next.tab);
     }
     window.addEventListener('popstate', onPopState);
@@ -732,13 +730,6 @@ export default function App() {
     }));
   }
 
-  function handleLeagueSubmit(e) {
-    e.preventDefault();
-    const trimmed = leagueInput.trim();
-    if (!trimmed) return;
-    setLeagueId(trimmed);
-  }
-
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -763,43 +754,22 @@ export default function App() {
             <button
               type="button"
               className={`tab ${leagueId === DEFAULT_LEAGUE_ID ? 'active' : ''}`}
-              onClick={() => {
-                setLeagueId(DEFAULT_LEAGUE_ID);
-                setLeagueInput(DEFAULT_LEAGUE_ID);
-              }}
+              onClick={() => setLeagueId(DEFAULT_LEAGUE_ID)}
             >
               Redraft
             </button>
             <button
               type="button"
               className={`tab ${leagueId === dynastyLeagueId ? 'active' : ''}`}
-              onClick={() => {
-                setLeagueId(dynastyLeagueId);
-                setLeagueInput(dynastyLeagueId);
-              }}
+              onClick={() => setLeagueId(dynastyLeagueId)}
             >
               Dynasty
             </button>
           </div>
-          <form className="league-form" onSubmit={handleLeagueSubmit}>
-            <input
-              type="text"
-              value={leagueInput}
-              onChange={(e) => setLeagueInput(e.target.value)}
-              placeholder="Sleeper League ID"
-              aria-label="Sleeper League ID"
-            />
-            <button className="btn" type="submit" disabled={loading}>
-              Load League
-            </button>
-          </form>
           {seasonsData?.seasons?.length > 1 && (
             <select
               value={leagueId}
-              onChange={(e) => {
-                setLeagueId(e.target.value);
-                setLeagueInput(e.target.value);
-              }}
+              onChange={(e) => setLeagueId(e.target.value)}
               aria-label="Select Season"
             >
               {seasonsData.seasons.map((s) => (
@@ -1234,7 +1204,6 @@ export default function App() {
           onOpenInMainDashboard={(id) => {
             handleChangeDynastyLeagueId(id);
             setLeagueId(id);
-            setLeagueInput(id);
             setActiveTab('standings');
           }}
           dynastyData={dynastyData}
