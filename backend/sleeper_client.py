@@ -1,0 +1,380 @@
+"""Sleeper v1 HTTP client, pooling/retries, team/league loaders, and player cache."""
+
+from concurrent.futures import ThreadPoolExecutor
+import os
+import re
+import threading
+import time
+
+from dotenv import load_dotenv
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+import storage
+
+load_dotenv()
+
+SLEEPER_BASE_URL = "https://api.sleeper.app/v1"
+SLEEPER_AVATAR_THUMB_URL = "https://sleepercdn.com/avatars/thumbs"
+REQUEST_HEADERS = {"User-Agent": "MyFantasyApp/1.0"}
+REQUEST_TIMEOUT = (5, 10)
+DEFAULT_LEAGUE_ID = os.getenv("LEAGUE_ID", "1389533742569127936")
+DEFAULT_DYNASTY_LEAGUE_ID = os.getenv("DYNASTY_LEAGUE_ID", "1332078771972345856")
+POSITION_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF"]
+PLAYERS_MEM_CACHE_TTL_SECONDS = 6 * 3600
+_players_mem_lock = threading.Lock()
+_players_mem_cache: dict[str, tuple[float, dict[str, dict]]] = {}
+
+
+def _build_http_session() -> requests.Session:
+    session = requests.Session()
+    retry = Retry(
+        total=2,
+        backoff_factor=0.3,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset(["GET"]),
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16, max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    session.headers.update(REQUEST_HEADERS)
+    return session
+
+
+http_session = _build_http_session()
+
+
+class SleeperAPIError(Exception):
+    """Represents an upstream Sleeper API failure with an HTTP status code."""
+
+    def __init__(self, message: str, status_code: int = 502):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def sleeper_get(path: str):
+    """Fetch JSON data from the Sleeper v1 API with connection pooling and error handling."""
+    url = f"{SLEEPER_BASE_URL}{path}"
+    try:
+        response = http_session.get(url, headers=REQUEST_HEADERS, timeout=REQUEST_TIMEOUT)
+        if response.status_code == 404:
+            raise SleeperAPIError("League or resource not found on Sleeper", 404)
+        response.raise_for_status()
+        data = response.json()
+        if data is None:
+            raise SleeperAPIError("League or resource not found on Sleeper", 404)
+        return data
+    except SleeperAPIError:
+        raise
+    except requests.Timeout as exc:
+        raise SleeperAPIError("Sleeper API request timed out; please try again", 504) from exc
+    except requests.ConnectionError as exc:
+        raise SleeperAPIError(
+            "Could not connect to Sleeper API (network or DNS error)", 503
+        ) from exc
+    except requests.HTTPError as exc:
+        upstream_status = exc.response.status_code if exc.response is not None else None
+        if upstream_status == 429:
+            raise SleeperAPIError(
+                "Sleeper API rate limit exceeded; please try again shortly", 429
+            ) from exc
+        if upstream_status is not None and upstream_status >= 500:
+            raise SleeperAPIError(
+                f"Sleeper API is temporarily unavailable (HTTP {upstream_status})", 502
+            ) from exc
+        detail = f" (HTTP {upstream_status})" if upstream_status is not None else ""
+        raise SleeperAPIError(f"Sleeper API rejected request{detail}", 502) from exc
+    except requests.RequestException as exc:
+        raise SleeperAPIError(
+            "Unexpected network error while contacting Sleeper API", 502
+        ) from exc
+    except ValueError as exc:
+        raise SleeperAPIError("Invalid JSON response from Sleeper API", 502) from exc
+
+
+def validate_league_id(raw_league_id: str | None = None) -> str:
+    """Validate and return a numeric Sleeper league ID."""
+    league_id = (raw_league_id or DEFAULT_LEAGUE_ID or "").strip()
+    if not re.fullmatch(r"\d+", league_id):
+        raise SleeperAPIError("Invalid league_id; expected a numeric Sleeper league ID", 400)
+    return league_id
+
+
+def combine_points(settings: dict, whole_key: str, decimal_key: str) -> float:
+    """Combine Sleeper's integer and two-digit decimal point fields."""
+    whole = settings.get(whole_key) or 0
+    decimal = settings.get(decimal_key) or 0
+    return round(float(whole) + float(decimal) / 100.0, 2)
+
+
+def build_avatar_url(avatar_id: str | None) -> str | None:
+    """Return Sleeper's thumbnail avatar URL when an avatar ID exists."""
+    if not avatar_id:
+        return None
+    return f"{SLEEPER_AVATAR_THUMB_URL}/{avatar_id}"
+
+
+def build_team_profiles(league_id: str) -> tuple[list[dict], dict[int, dict]]:
+    """Fetch rosters and users for a league and return sorted profiles + lookup by roster_id."""
+    rosters = sleeper_get(f"/league/{league_id}/rosters")
+    users = sleeper_get(f"/league/{league_id}/users")
+
+    if not isinstance(rosters, list) or not isinstance(users, list):
+        raise SleeperAPIError("Unexpected response shape from Sleeper API", 502)
+
+    users_by_id = {
+        str(user.get("user_id")): user
+        for user in users
+        if isinstance(user, dict) and user.get("user_id") is not None
+    }
+
+    profiles = []
+    for roster in rosters:
+        if not isinstance(roster, dict):
+            continue
+        settings = roster.get("settings") or {}
+        metadata = roster.get("metadata") or {}
+        owner_id = str(roster.get("owner_id")) if roster.get("owner_id") is not None else None
+        user = users_by_id.get(owner_id, {}) if owner_id else {}
+        user_meta = user.get("metadata") or {}
+
+        display_name = user.get("display_name") or user.get("username") or f"Team {roster.get('roster_id', '?')}"
+        team_name = user_meta.get("team_name") or display_name
+        wins = int(settings.get("wins") or 0)
+        losses = int(settings.get("losses") or 0)
+        ties = int(settings.get("ties") or 0)
+        fpts = combine_points(settings, "fpts", "fpts_decimal")
+        fpts_against = combine_points(settings, "fpts_against", "fpts_against_decimal")
+
+        profiles.append({
+            "roster_id": roster.get("roster_id"),
+            "owner_id": owner_id,
+            "team_name": team_name,
+            "display_name": display_name,
+            "username": user.get("username"),
+            "avatar_url": build_avatar_url(user.get("avatar")),
+            "wins": wins,
+            "losses": losses,
+            "ties": ties,
+            "fpts": fpts,
+            "fpts_against": fpts_against,
+            "waiver_position": settings.get("waiver_position"),
+            "streak": metadata.get("streak"),
+            "record": metadata.get("record"),
+        })
+
+    profiles.sort(key=lambda team: (team["wins"], team["ties"], team["fpts"]), reverse=True)
+    ranked = [{"rank": idx, **team} for idx, team in enumerate(profiles, start=1)]
+    by_roster_id = {
+        team["roster_id"]: team
+        for team in ranked
+        if team["roster_id"] is not None
+    }
+    return ranked, by_roster_id
+
+
+def fetch_league_summary(league_id: str, include_nfl_state: bool = True) -> tuple[dict, dict]:
+    """Fetch and format a league summary along with the raw Sleeper league payload."""
+    league = sleeper_get(f"/league/{league_id}")
+    if not isinstance(league, dict):
+        raise SleeperAPIError("Unexpected league payload from Sleeper API", 502)
+
+    nfl_state = None
+    if include_nfl_state:
+        try:
+            state_data = sleeper_get("/state/nfl")
+            if isinstance(state_data, dict):
+                nfl_state = {
+                    "week": state_data.get("week"),
+                    "season": state_data.get("season"),
+                    "season_type": state_data.get("season_type"),
+                }
+        except SleeperAPIError:
+            nfl_state = None
+
+    league_settings = league.get("settings") or {}
+    raw_type = league_settings.get("type")
+    league_type = {0: "redraft", 1: "keeper", 2: "dynasty"}.get(raw_type, "redraft")
+    summary = {
+        "league_id": league.get("league_id", league_id),
+        "name": league.get("name"),
+        "season": league.get("season"),
+        "status": league.get("status"),
+        "sport": league.get("sport"),
+        "league_type": league_type,
+        "total_rosters": league.get("total_rosters"),
+        "avatar_url": build_avatar_url(league.get("avatar")),
+        "playoff_week_start": league_settings.get("playoff_week_start"),
+        "playoff_teams": league_settings.get("playoff_teams"),
+        "taxi_slots": league_settings.get("taxi_slots") or 0,
+        "leg": league_settings.get("leg"),
+        "previous_league_id": league.get("previous_league_id"),
+        "roster_positions": league.get("roster_positions") or [],
+        "nfl_state": nfl_state,
+    }
+    return summary, league
+
+
+def format_matchups_payload(
+    league_id: str,
+    week: int,
+    matchups_raw: list,
+    teams_by_roster: dict[int, dict],
+) -> dict:
+    """Group raw Sleeper matchup entries by matchup_id and enrich with team metadata."""
+    grouped: dict[int, list[dict]] = {}
+    byes: list[dict] = []
+
+    for entry in matchups_raw:
+        if not isinstance(entry, dict):
+            continue
+        roster_id = entry.get("roster_id")
+        team = teams_by_roster.get(roster_id, {})
+        formatted_entry = {
+            "roster_id": roster_id,
+            "matchup_id": entry.get("matchup_id"),
+            "points": round(float(entry.get("points") or 0), 2),
+            "team_name": team.get("team_name") or f"Team {roster_id}",
+            "display_name": team.get("display_name") or f"Team {roster_id}",
+            "avatar_url": team.get("avatar_url"),
+            "rank": team.get("rank"),
+            "wins": team.get("wins"),
+            "losses": team.get("losses"),
+            "ties": team.get("ties"),
+        }
+
+        matchup_id = entry.get("matchup_id")
+        if matchup_id is None:
+            byes.append(formatted_entry)
+        else:
+            grouped.setdefault(int(matchup_id), []).append(formatted_entry)
+
+    matchups = [
+        {
+            "matchup_id": matchup_id,
+            "teams": sorted(grouped[matchup_id], key=lambda item: item["points"], reverse=True),
+        }
+        for matchup_id in sorted(grouped)
+    ]
+
+    return {
+        "league_id": league_id,
+        "week": week,
+        "matchups": matchups,
+        "byes": byes,
+    }
+
+
+def fetch_week_matchups_safe(league_id: str, week: int) -> tuple[int, list[dict]]:
+    """Fetch weekly matchups, returning an empty list if a future week isn't populated."""
+    try:
+        data = sleeper_get(f"/league/{league_id}/matchups/{week}")
+        return week, data if isinstance(data, list) else []
+    except SleeperAPIError:
+        return week, []
+
+
+def fetch_weeks_matchups(league_id: str, weeks: list[int]) -> dict[int, list[dict]]:
+    """Concurrently fetch matchup payloads for an explicit list of weeks."""
+    if not weeks:
+        return {}
+    weekly_data: dict[int, list[dict]] = {}
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        for week, payload in executor.map(
+            lambda w: fetch_week_matchups_safe(league_id, w), weeks
+        ):
+            weekly_data[week] = payload
+    return weekly_data
+
+
+def fetch_weeks_transactions(league_id: str, weeks: list[int]) -> dict[int, list[dict]]:
+    """Concurrently fetch transaction payloads for an explicit list of weeks."""
+    if not weeks:
+        return {}
+    weekly_transactions: dict[int, list[dict]] = {}
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        for week, payload in executor.map(
+            lambda w: fetch_week_transactions_safe(league_id, w), weeks
+        ):
+            weekly_transactions[week] = payload
+    return weekly_transactions
+
+
+def fetch_week_transactions_safe(league_id: str, week: int) -> tuple[int, list[dict]]:
+    """Fetch weekly league transactions, returning an empty list if unavailable."""
+    try:
+        data = sleeper_get(f"/league/{league_id}/transactions/{week}")
+        return week, data if isinstance(data, list) else []
+    except SleeperAPIError:
+        return week, []
+
+
+def fetch_league_weekly_matchups(league_id: str, max_week: int) -> dict[int, list[dict]]:
+    """Concurrently fetch matchup payloads for weeks 1..max_week."""
+    return fetch_weeks_matchups(league_id, list(range(1, max(1, max_week) + 1)))
+
+
+def get_nfl_players_map() -> dict[str, dict]:
+    """Return trimmed NFL player metadata, cached in memory (6h) and SQLite (24h)."""
+    db_key = storage.get_db_path()
+    now = time.monotonic()
+    with _players_mem_lock:
+        mem_entry = _players_mem_cache.get(db_key)
+        if mem_entry is not None and now < mem_entry[0]:
+            return mem_entry[1]
+
+    cached = storage.get_cached_players(max_age_hours=24.0)
+    if cached is not None and (not cached or any("age" in v for v in cached.values())):
+        with _players_mem_lock:
+            _players_mem_cache[db_key] = (now + PLAYERS_MEM_CACHE_TTL_SECONDS, cached)
+        return cached
+
+    raw_players = sleeper_get("/players/nfl")
+    if not isinstance(raw_players, dict):
+        raise SleeperAPIError("Unexpected players payload from Sleeper API", 502)
+
+    trimmed: dict[str, dict] = {}
+    for player_id, info in raw_players.items():
+        if not isinstance(info, dict):
+            continue
+        full_name = (
+            info.get("full_name")
+            or " ".join(
+                part for part in (info.get("first_name"), info.get("last_name")) if part
+            ).strip()
+            or str(player_id)
+        )
+        position = info.get("position") or ("DEF" if str(player_id).isalpha() else "OTHER")
+        team = info.get("team") or (str(player_id) if position == "DEF" else None)
+        trimmed[str(player_id)] = {
+            "name": full_name,
+            "position": position,
+            "team": team,
+            "age": info.get("age"),
+            "years_exp": info.get("years_exp"),
+        }
+
+    storage.save_cached_players(trimmed)
+    with _players_mem_lock:
+        _players_mem_cache[db_key] = (time.monotonic() + PLAYERS_MEM_CACHE_TTL_SECONDS, trimmed)
+    return trimmed
+
+
+def _load_league_transactions_and_matchups(league_id: str) -> tuple[dict, dict, dict, dict, dict]:
+    """Fetch summary, teams, players_map, weekly matchups, and weekly transactions for a league."""
+    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+    standings, teams_by_roster = build_team_profiles(league_id)
+    players_map = get_nfl_players_map()
+
+    settings = league.get("settings") or {}
+    games_played = max((t["wins"] + t["losses"] + t["ties"]) for t in standings) if standings else 0
+    max_week = max(1, min(18, max(games_played, int(settings.get("leg") or 1))))
+
+    weeks = list(range(1, max_week + 1))
+    weekly_data = fetch_league_weekly_matchups(league_id, max_week)
+    weekly_transactions = fetch_weeks_transactions(league_id, weeks)
+
+    return summary, teams_by_roster, players_map, weekly_data, weekly_transactions
