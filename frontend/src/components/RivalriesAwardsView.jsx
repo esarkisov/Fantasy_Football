@@ -243,11 +243,23 @@ function RivalryMatchupDrilldown({ managers, matrix, selectedPair, onClose }) {
   );
 }
 
-export default function RivalriesAwardsView({ data, loading, error, Avatar }) {
+export default function RivalriesAwardsView({
+  data,
+  loading,
+  error,
+  Avatar,
+  source,
+  onSelectSleeperEra,
+  onSelectEspnArchiveEra,
+}) {
   const [expanded, setExpanded] = useState(false);
   const [selectedPair, setSelectedPair] = useState(null);
   const inlineBox = useResizableBox();
   const modalBox = useResizableBox();
+
+  useEffect(() => {
+    setSelectedPair(null);
+  }, [source, data?.league_id, data?.season]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -361,31 +373,56 @@ export default function RivalriesAwardsView({ data, loading, error, Avatar }) {
       >
         <div className="card-header">
           <div>
-            <h2>Head-to-Head Rivalry Matrix</h2>
+            <h2>
+              Head-to-Head Rivalry Matrix
+              {source === 'archive' ? ' · ESPN Era (2013–2023)' : ''}
+            </h2>
             <div className="manager-name">
-              Row manager&apos;s career record vs. column opponent across {data.seasons_counted} season(s) · drag borders to resize or click a cell
+              Row manager&apos;s career record vs. column opponent across{' '}
+              {data.seasons_counted ?? data.seasons_included?.length ?? 1} season(s) · drag borders
+              to resize or click a cell
             </div>
           </div>
-          {managers.length > 0 && (
-            <div className="controls">
-              {(inlineBox.size.width != null || inlineBox.size.height != null) && (
+          <div className="controls">
+            {onSelectSleeperEra && onSelectEspnArchiveEra && (
+              <div className="scope-toggle" role="group" aria-label="Rivalry Era">
+                <button
+                  type="button"
+                  className={`tab ${source === 'sleeper' ? 'active' : ''}`}
+                  onClick={onSelectSleeperEra}
+                >
+                  Sleeper Era
+                </button>
+                <button
+                  type="button"
+                  className={`tab ${source === 'archive' ? 'active' : ''}`}
+                  onClick={onSelectEspnArchiveEra}
+                >
+                  ESPN Era (2013–2023)
+                </button>
+              </div>
+            )}
+            {managers.length > 0 && (
+              <>
+                {(inlineBox.size.width != null || inlineBox.size.height != null) && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary modal-close"
+                    onClick={inlineBox.resetSize}
+                  >
+                    Reset Size ({inlineBox.size.width || 'auto'}×{inlineBox.size.height || 'auto'})
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-secondary modal-close"
-                  onClick={inlineBox.resetSize}
+                  onClick={() => setExpanded(true)}
                 >
-                  Reset Size ({inlineBox.size.width || 'auto'}×{inlineBox.size.height || 'auto'})
+                  Expand Matrix
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary modal-close"
-                onClick={() => setExpanded(true)}
-              >
-                Expand Matrix
-              </button>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
 
         {managers.length === 0 ? (

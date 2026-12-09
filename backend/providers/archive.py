@@ -347,6 +347,7 @@ class ArchiveProvider(FantasyProvider):
             "league_name": summary.get("name"),
             "season": str(season),
             "completed_weeks": reg_weeks,
+            "seasons_counted": len(seasons_matchups),
             "seasons_included": [yr for yr, _, _ in seasons_matchups],
             "awards": awards,
             "h2h": h2h,

@@ -1360,6 +1360,17 @@ export default function App() {
           loading={rivalriesAwardsLoading}
           error={rivalriesAwardsError}
           Avatar={Avatar}
+          source={source}
+          onSelectSleeperEra={() => {
+            setSource('sleeper');
+            setLeagueId(DEFAULT_LEAGUE_ID);
+          }}
+          onSelectEspnArchiveEra={() => {
+            setSource('archive');
+            setLeagueId('384444');
+            setExternalLeagueInput('384444');
+            setExternalSeason((prev) => (prev >= 2013 && prev <= 2023 ? prev : 2023));
+          }}
         />
       ) : activeTab === 'champions' ? (
         <ChampionsView
