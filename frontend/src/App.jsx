@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AdvisorView from './components/AdvisorView.jsx';
 import AnalyticsView from './components/AnalyticsView.jsx';
+import ChampionsView from './components/ChampionsView.jsx';
 import DashboardModals from './components/DashboardModals.jsx';
 import DraftBracketsView from './components/DraftBracketsView.jsx';
 import DynastyView from './components/DynastyView.jsx';
@@ -30,6 +31,7 @@ const VALID_TABS = new Set([
   'trades',
   'advisor',
   'rivalries',
+  'champions',
   'dynasty',
   'faq',
 ]);
@@ -980,6 +982,7 @@ export default function App() {
           { id: 'trades', label: 'Trades & Waivers' },
           { id: 'advisor', label: 'Start / Sit' },
           { id: 'rivalries', label: 'Rivalries & Awards' },
+          { id: 'champions', label: 'Past Champions' },
           { id: 'dynasty', label: 'Dynasty Hub' },
           { id: 'faq', label: 'FAQ' },
         ]
@@ -1318,6 +1321,16 @@ export default function App() {
           loading={rivalriesAwardsLoading}
           error={rivalriesAwardsError}
           Avatar={Avatar}
+        />
+      ) : activeTab === 'champions' ? (
+        <ChampionsView
+          seasonsData={seasonsData}
+          loading={loading}
+          onSelectSeason={(id) => {
+            setLeagueId(id);
+            setActiveTab('standings');
+          }}
+          onSelectTeam={(team, lgId) => openTeamModal(team, lgId)}
         />
       ) : activeTab === 'dynasty' ? (
         <DynastyView

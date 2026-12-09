@@ -904,6 +904,24 @@ def get_brackets():
     })
 
 
+def _compact_team_badge(team: dict | None) -> dict | None:
+    if not team:
+        return None
+    return {
+        "roster_id": team.get("roster_id"),
+        "owner_id": team.get("owner_id"),
+        "team_name": team.get("team_name"),
+        "display_name": team.get("display_name"),
+        "avatar_url": team.get("avatar_url"),
+        "rank": team.get("rank"),
+        "wins": team.get("wins"),
+        "losses": team.get("losses"),
+        "ties": team.get("ties"),
+        "fpts": team.get("fpts"),
+        "fpts_against": team.get("fpts_against"),
+    }
+
+
 @api_bp.route('/api/seasons', methods=['GET'])
 def get_seasons_history():
     league_id = resolve_league_id()
@@ -912,7 +930,7 @@ def get_seasons_history():
     visited: set[str] = set()
     current_id: str | None = league_id
 
-    for _ in range(8):
+    for _ in range(12):
         if not current_id or current_id in visited:
             break
         visited.add(current_id)
@@ -922,7 +940,9 @@ def get_seasons_history():
         except SleeperAPIError:
             break
 
-        champion_name = None
+        champion_team = None
+        runner_up_team = None
+        third_place_team = None
         if league.get("status") == "complete":
             try:
                 wb = sleeper_get(f"/league/{current_id}/winners_bracket")
@@ -932,19 +952,46 @@ def get_seasons_history():
                         None,
                     )
                     if final_match:
-                        champ = teams_by_roster.get(final_match["w"], {})
-                        champion_name = champ.get("team_name")
+                        champion_team = teams_by_roster.get(final_match["w"])
+                        if final_match.get("l") is not None:
+                            runner_up_team = teams_by_roster.get(final_match["l"])
+                    third_match = next(
+                        (m for m in wb if isinstance(m, dict) and m.get("p") == 3 and m.get("w")),
+                        None,
+                    )
+                    if third_match:
+                        third_place_team = teams_by_roster.get(third_match["w"])
             except SleeperAPIError:
-                champion_name = None
-            if not champion_name and standings:
-                champion_name = standings[0]["team_name"]
+                champion_team = None
+            if not champion_team and standings:
+                champion_team = standings[0]
+
+        champion_name = champion_team.get("team_name") if champion_team else None
+        champion_key = (
+            str(champion_team.get("owner_id") or champion_team.get("team_name"))
+            if champion_team
+            else None
+        )
+        runner_up_key = (
+            str(runner_up_team.get("owner_id") or runner_up_team.get("team_name"))
+            if runner_up_team
+            else None
+        )
+        reg_leader = standings[0] if standings else None
+        top_scorer = max(standings, key=lambda t: t.get("fpts") or 0.0) if standings else None
 
         seasons.append({
             "league_id": current_id,
             "season": summary.get("season"),
             "name": summary.get("name"),
             "status": summary.get("status"),
+            "total_rosters": summary.get("total_rosters") or len(standings),
             "champion_name": champion_name,
+            "champion": _compact_team_badge(champion_team),
+            "runner_up": _compact_team_badge(runner_up_team),
+            "third_place": _compact_team_badge(third_place_team),
+            "regular_season_leader": _compact_team_badge(reg_leader),
+            "top_scorer": _compact_team_badge(top_scorer),
         })
 
         for team in standings:
@@ -961,6 +1008,8 @@ def get_seasons_history():
                     "ties": 0,
                     "fpts": 0.0,
                     "championships": 0,
+                    "runner_ups": 0,
+                    "title_years": [],
                 }
             entry = career[key]
             entry["seasons_played"] += 1
@@ -968,8 +1017,12 @@ def get_seasons_history():
             entry["losses"] += team["losses"]
             entry["ties"] += team["ties"]
             entry["fpts"] += team["fpts"]
-            if champion_name and team["team_name"] == champion_name:
+            if champion_key and key == champion_key:
                 entry["championships"] += 1
+                if summary.get("season"):
+                    entry["title_years"].append(str(summary["season"]))
+            elif runner_up_key and key == runner_up_key:
+                entry["runner_ups"] += 1
 
         prev_id = summary.get("previous_league_id")
         current_id = str(prev_id) if prev_id else None
@@ -983,7 +1036,10 @@ def get_seasons_history():
             "fpts": round(entry["fpts"], 2),
             "win_pct": round(win_pct, 1),
         })
-    all_time.sort(key=lambda x: (x["championships"], x["wins"], x["fpts"]), reverse=True)
+    all_time.sort(
+        key=lambda x: (x["championships"], x["runner_ups"], x["wins"], x["fpts"]),
+        reverse=True,
+    )
 
     return jsonify({
         "league_id": league_id,

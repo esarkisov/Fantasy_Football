@@ -1508,3 +1508,65 @@ tr:last-child td {
   border-color: var(--secondary);
   box-shadow: 0 0 0 2px var(--secondary-soft);
 }
+
+.champion-kpi-card {
+  border-color: rgba(250, 204, 21, 0.35);
+}
+
+.champion-year-badge {
+  background: var(--gold-soft);
+  border-color: rgba(250, 204, 21, 0.38);
+  color: var(--gold);
+}
+
+.champions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.champion-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--gold);
+  border-radius: 8px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.champion-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.champion-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.champion-team-name {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.champion-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 0.83rem;
+}
+
+.champion-meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
