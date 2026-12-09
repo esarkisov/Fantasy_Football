@@ -1324,6 +1324,8 @@ export default function App() {
         />
       ) : activeTab === 'champions' ? (
         <ChampionsView
+          league={league}
+          leagueId={leagueId}
           seasonsData={seasonsData}
           loading={loading}
           onSelectSeason={(id) => {
