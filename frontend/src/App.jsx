@@ -1,53 +1,50 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AdvisorView from './components/AdvisorView.jsx';
 import AnalyticsView from './components/AnalyticsView.jsx';
+import DashboardModals from './components/DashboardModals.jsx';
 import DraftBracketsView from './components/DraftBracketsView.jsx';
 import DynastyView from './components/DynastyView.jsx';
 import FaqView from './components/FaqView.jsx';
-import PlayoffTrendChart from './components/PlayoffTrendChart.jsx';
+import PlayoffsView from './components/PlayoffsView.jsx';
 import RivalriesAwardsView from './components/RivalriesAwardsView.jsx';
+import { Avatar, formatRecord, winPct } from './components/SharedUI.jsx';
 import TradesWaiversView from './components/TradesWaiversView.jsx';
+import WeeklyHistoryView from './components/WeeklyHistoryView.jsx';
 import { downloadCsv } from './utils/csv.js';
 
 const DEFAULT_LEAGUE_ID = '1389533742569127936';
 const DEFAULT_DYNASTY_LEAGUE_ID = '1332078771972345856';
+const VALID_TABS = new Set([
+  'standings',
+  'matchups',
+  'playoffs',
+  'history',
+  'players',
+  'analytics',
+  'draft',
+  'trades',
+  'advisor',
+  'rivalries',
+  'dynasty',
+  'faq',
+]);
 
-function Avatar({ src, name, size = 'md' }) {
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [src]);
-
-  const initials = (name || '?')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || '')
-    .join('');
-
-  const sizeClass = size === 'lg' ? 'avatar avatar-lg' : 'avatar';
-
-  if (!src || failed) {
-    return <span className={`${sizeClass} avatar-fallback`}>{initials || '?'}</span>;
+function readUrlState() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawLeague = (params.get('league') || '').trim();
+    const rawTab = (params.get('tab') || '').trim().toLowerCase();
+    return {
+      leagueId: /^\d+$/.test(rawLeague) ? rawLeague : DEFAULT_LEAGUE_ID,
+      tab: VALID_TABS.has(rawTab) ? rawTab : 'standings',
+    };
+  } catch {
+    return { leagueId: DEFAULT_LEAGUE_ID, tab: 'standings' };
   }
-
-  return <img className={sizeClass} src={src} alt={name} onError={() => setFailed(true)} />;
 }
 
-function formatRecord(team) {
-  return team.ties > 0
-    ? `${team.wins}-${team.losses}-${team.ties}`
-    : `${team.wins}-${team.losses}`;
-}
-
-function winPct(team) {
-  const games = team.wins + team.losses + team.ties;
-  if (games === 0) return '0.0%';
-  return `${(((team.wins + team.ties * 0.5) / games) * 100).toFixed(1)}%`;
-}
-
-async function fetchJson(url, fallbackError) {
-  const res = await fetch(url);
+async function fetchJson(url, fallbackError, signal) {
+  const res = await fetch(url, signal ? { signal } : undefined);
   const text = await res.text();
   let data = null;
   if (text) {
@@ -67,13 +64,14 @@ async function fetchJson(url, fallbackError) {
 }
 
 export default function App() {
-  const [leagueId, setLeagueId] = useState(DEFAULT_LEAGUE_ID);
-  const [leagueInput, setLeagueInput] = useState(DEFAULT_LEAGUE_ID);
+  const initialUrl = useMemo(() => readUrlState(), []);
+  const [leagueId, setLeagueId] = useState(initialUrl.leagueId);
+  const [leagueInput, setLeagueInput] = useState(initialUrl.leagueId);
   const [league, setLeague] = useState(null);
   const [standings, setStandings] = useState([]);
   const [matchupsData, setMatchupsData] = useState(null);
   const [selectedWeek, setSelectedWeek] = useState(1);
-  const [activeTab, setActiveTab] = useState('standings');
+  const [activeTab, setActiveTab] = useState(initialUrl.tab);
   const [sortBy, setSortBy] = useState({ key: 'rank', dir: 'asc' });
   const [loading, setLoading] = useState(true);
   const [matchupsLoading, setMatchupsLoading] = useState(false);
@@ -153,12 +151,37 @@ export default function App() {
     }
   }, [theme]);
 
-  function fetchApi(url, fallbackError) {
+  function fetchApi(url, fallbackError, signal) {
     const finalUrl = forceRefreshRef.current
       ? `${url}${url.includes('?') ? '&' : '?'}refresh=1`
       : url;
-    return fetchJson(finalUrl, fallbackError);
+    return fetchJson(finalUrl, fallbackError, signal);
   }
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      params.set('league', leagueId);
+      params.set('tab', activeTab);
+      const nextSearch = `?${params.toString()}`;
+      if (window.location.search !== nextSearch) {
+        window.history.replaceState(null, '', `${window.location.pathname}${nextSearch}`);
+      }
+    } catch {
+      // ignore history errors
+    }
+  }, [leagueId, activeTab]);
+
+  useEffect(() => {
+    function onPopState() {
+      const next = readUrlState();
+      setLeagueId(next.leagueId);
+      setLeagueInput(next.leagueId);
+      setActiveTab(next.tab);
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   function openPlayerModal(player, explicitLeagueId = null) {
     setModalLeagueId(explicitLeagueId);
@@ -200,7 +223,7 @@ export default function App() {
 
   useEffect(() => {
     if (!selectedTeam) return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadTeamProfile() {
       setTeamProfileLoading(true);
@@ -208,41 +231,44 @@ export default function App() {
       setTeamProfile(null);
       try {
         const targetLeague = modalLeagueId || leagueId;
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/teams/${selectedTeam.roster_id}?league_id=${encodeURIComponent(targetLeague)}`,
-          'Failed to load team profile'
+          'Failed to load team profile',
+          controller.signal
         );
-        if (!ignore) setTeamProfile(json);
+        setTeamProfile(json);
       } catch (err) {
-        if (!ignore) setTeamProfileError(err.message || 'Unable to load team profile');
+        if (err.name !== 'AbortError') {
+          setTeamProfileError(err.message || 'Unable to load team profile');
+        }
       } finally {
-        if (!ignore) setTeamProfileLoading(false);
+        if (!controller.signal.aborted) setTeamProfileLoading(false);
       }
     }
 
     loadTeamProfile();
-    return () => {
-      ignore = true;
-    };
-  }, [selectedTeam, leagueId, modalLeagueId]);
+    return () => controller.abort();
+  }, [selectedTeam, leagueId, modalLeagueId, refreshTick]);
 
   useEffect(() => {
-    let ignore = false;
-    fetchJson(`/api/seasons?league_id=${encodeURIComponent(leagueId)}`, 'Failed to load seasons')
+    const controller = new AbortController();
+    fetchApi(
+      `/api/seasons?league_id=${encodeURIComponent(leagueId)}`,
+      'Failed to load seasons',
+      controller.signal
+    )
       .then((json) => {
-        if (!ignore) setSeasonsData(json);
+        setSeasonsData(json);
       })
-      .catch(() => {
-        if (!ignore) setSeasonsData(null);
+      .catch((err) => {
+        if (err.name !== 'AbortError') setSeasonsData(null);
       });
-    return () => {
-      ignore = true;
-    };
-  }, [leagueId]);
+    return () => controller.abort();
+  }, [leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'analytics') return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadAnalytics() {
       setAnalyticsLoading(true);
@@ -250,20 +276,21 @@ export default function App() {
       try {
         const json = await fetchApi(
           `/api/analytics?league_id=${encodeURIComponent(leagueId)}`,
-          'Failed to load manager analytics'
+          'Failed to load manager analytics',
+          controller.signal
         );
-        if (!ignore) setAnalyticsData(json);
+        setAnalyticsData(json);
       } catch (err) {
-        if (!ignore) setAnalyticsError(err.message || 'Unable to load manager analytics');
+        if (err.name !== 'AbortError') {
+          setAnalyticsError(err.message || 'Unable to load manager analytics');
+        }
       } finally {
-        if (!ignore) setAnalyticsLoading(false);
+        if (!controller.signal.aborted) setAnalyticsLoading(false);
       }
     }
 
     loadAnalytics();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, leagueId, refreshTick]);
 
   useEffect(() => {
@@ -272,7 +299,7 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab !== 'draft') return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadDraftAndBrackets() {
       setDraftBracketsLoading(true);
@@ -285,27 +312,30 @@ export default function App() {
         const bracketLeagueId =
           draftTargetLeagueId && draftTargetLeagueId !== 'all' ? draftTargetLeagueId : leagueId;
         const [draftJson, bracketsJson] = await Promise.all([
-          fetchApi(`/api/draft-report?${draftParams.toString()}`, 'Failed to load draft report'),
+          fetchApi(
+            `/api/draft-report?${draftParams.toString()}`,
+            'Failed to load draft report',
+            controller.signal
+          ),
           fetchApi(
             `/api/brackets?league_id=${encodeURIComponent(bracketLeagueId)}`,
-            'Failed to load playoff brackets'
+            'Failed to load playoff brackets',
+            controller.signal
           ),
         ]);
-        if (!ignore) {
-          setDraftData(draftJson);
-          setBracketsData(bracketsJson);
-        }
+        setDraftData(draftJson);
+        setBracketsData(bracketsJson);
       } catch (err) {
-        if (!ignore) setDraftBracketsError(err.message || 'Unable to load draft and brackets');
+        if (err.name !== 'AbortError') {
+          setDraftBracketsError(err.message || 'Unable to load draft and brackets');
+        }
       } finally {
-        if (!ignore) setDraftBracketsLoading(false);
+        if (!controller.signal.aborted) setDraftBracketsLoading(false);
       }
     }
 
     loadDraftAndBrackets();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, leagueId, draftTargetLeagueId, refreshTick]);
 
   useEffect(() => {
@@ -316,7 +346,7 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab !== 'trades') return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadTradesAndWaivers() {
       setTradesWaiversLoading(true);
@@ -324,29 +354,27 @@ export default function App() {
       try {
         const query = `?league_id=${encodeURIComponent(leagueId)}`;
         const [tradesJson, waiversJson] = await Promise.all([
-          fetchApi(`/api/trades${query}`, 'Failed to load trades'),
-          fetchApi(`/api/waivers${query}`, 'Failed to load waiver gems'),
+          fetchApi(`/api/trades${query}`, 'Failed to load trades', controller.signal),
+          fetchApi(`/api/waivers${query}`, 'Failed to load waiver gems', controller.signal),
         ]);
-        if (!ignore) {
-          setTradesData(tradesJson);
-          setWaiversData(waiversJson);
-        }
+        setTradesData(tradesJson);
+        setWaiversData(waiversJson);
       } catch (err) {
-        if (!ignore) setTradesWaiversError(err.message || 'Unable to load trades and waivers');
+        if (err.name !== 'AbortError') {
+          setTradesWaiversError(err.message || 'Unable to load trades and waivers');
+        }
       } finally {
-        if (!ignore) setTradesWaiversLoading(false);
+        if (!controller.signal.aborted) setTradesWaiversLoading(false);
       }
     }
 
     loadTradesAndWaivers();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'advisor' || !advisorRosterId) return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadAdvisor() {
       setAdvisorLoading(true);
@@ -354,25 +382,26 @@ export default function App() {
       try {
         const json = await fetchApi(
           `/api/advisor/${advisorRosterId}?league_id=${encodeURIComponent(leagueId)}`,
-          'Failed to load lineup advisor'
+          'Failed to load lineup advisor',
+          controller.signal
         );
-        if (!ignore) setAdvisorData(json);
+        setAdvisorData(json);
       } catch (err) {
-        if (!ignore) setAdvisorError(err.message || 'Unable to load lineup advisor');
+        if (err.name !== 'AbortError') {
+          setAdvisorError(err.message || 'Unable to load lineup advisor');
+        }
       } finally {
-        if (!ignore) setAdvisorLoading(false);
+        if (!controller.signal.aborted) setAdvisorLoading(false);
       }
     }
 
     loadAdvisor();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, advisorRosterId, leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'rivalries') return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadRivalriesAwards() {
       setRivalriesAwardsLoading(true);
@@ -380,25 +409,26 @@ export default function App() {
       try {
         const json = await fetchApi(
           `/api/rivalries-awards?league_id=${encodeURIComponent(leagueId)}`,
-          'Failed to load rivalries and awards'
+          'Failed to load rivalries and awards',
+          controller.signal
         );
-        if (!ignore) setRivalriesAwardsData(json);
+        setRivalriesAwardsData(json);
       } catch (err) {
-        if (!ignore) setRivalriesAwardsError(err.message || 'Unable to load rivalries and awards');
+        if (err.name !== 'AbortError') {
+          setRivalriesAwardsError(err.message || 'Unable to load rivalries and awards');
+        }
       } finally {
-        if (!ignore) setRivalriesAwardsLoading(false);
+        if (!controller.signal.aborted) setRivalriesAwardsLoading(false);
       }
     }
 
     loadRivalriesAwards();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'dynasty' || !dynastyLeagueId) return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadDynasty() {
       setDynastyLoading(true);
@@ -406,25 +436,26 @@ export default function App() {
       try {
         const json = await fetchApi(
           `/api/dynasty?league_id=${encodeURIComponent(dynastyLeagueId)}`,
-          'Failed to load dynasty league'
+          'Failed to load dynasty league',
+          controller.signal
         );
-        if (!ignore) setDynastyData(json);
+        setDynastyData(json);
       } catch (err) {
-        if (!ignore) setDynastyError(err.message || 'Unable to load dynasty league');
+        if (err.name !== 'AbortError') {
+          setDynastyError(err.message || 'Unable to load dynasty league');
+        }
       } finally {
-        if (!ignore) setDynastyLoading(false);
+        if (!controller.signal.aborted) setDynastyLoading(false);
       }
     }
 
     loadDynasty();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, dynastyLeagueId, refreshTick]);
 
   useEffect(() => {
     if (!selectedPlayer) return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadPlayerHistory() {
       setPlayerHistoryLoading(true);
@@ -432,26 +463,27 @@ export default function App() {
       setPlayerHistory(null);
       try {
         const targetLeague = modalLeagueId || leagueId;
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/players/${encodeURIComponent(selectedPlayer.player_id)}/history?league_id=${encodeURIComponent(targetLeague)}`,
-          'Failed to load player history'
+          'Failed to load player history',
+          controller.signal
         );
-        if (!ignore) setPlayerHistory(json);
+        setPlayerHistory(json);
       } catch (err) {
-        if (!ignore) setPlayerHistoryError(err.message || 'Unable to load player history');
+        if (err.name !== 'AbortError') {
+          setPlayerHistoryError(err.message || 'Unable to load player history');
+        }
       } finally {
-        if (!ignore) setPlayerHistoryLoading(false);
+        if (!controller.signal.aborted) setPlayerHistoryLoading(false);
       }
     }
 
     loadPlayerHistory();
-    return () => {
-      ignore = true;
-    };
-  }, [selectedPlayer, leagueId, modalLeagueId]);
+    return () => controller.abort();
+  }, [selectedPlayer, leagueId, modalLeagueId, refreshTick]);
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadOverview() {
       setLoading(true);
@@ -459,31 +491,30 @@ export default function App() {
       try {
         const query = `?league_id=${encodeURIComponent(leagueId)}`;
         const [leagueJson, standingsJson] = await Promise.all([
-          fetchApi(`/api/league${query}`, 'Failed to load league'),
-          fetchApi(`/api/standings${query}`, 'Failed to load standings'),
+          fetchApi(`/api/league${query}`, 'Failed to load league', controller.signal),
+          fetchApi(`/api/standings${query}`, 'Failed to load standings', controller.signal),
         ]);
 
-        if (ignore) return;
         setLeague(leagueJson);
         setStandings(standingsJson);
 
         const defaultWeek = leagueJson.leg || leagueJson.nfl_state?.week || 1;
         setSelectedWeek(Math.min(18, Math.max(1, Number(defaultWeek) || 1)));
       } catch (err) {
-        if (!ignore) setError(err.message || 'Unable to connect to backend');
+        if (err.name !== 'AbortError') {
+          setError(err.message || 'Unable to connect to backend');
+        }
       } finally {
-        if (!ignore) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     loadOverview();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [leagueId, refreshTick]);
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadPlayoffs() {
       setPlayoffsLoading(true);
@@ -491,25 +522,26 @@ export default function App() {
       try {
         const json = await fetchApi(
           `/api/playoffs?league_id=${encodeURIComponent(leagueId)}`,
-          'Failed to load playoff odds'
+          'Failed to load playoff odds',
+          controller.signal
         );
-        if (!ignore) setPlayoffOdds(json);
+        setPlayoffOdds(json);
       } catch (err) {
-        if (!ignore) setPlayoffsError(err.message || 'Unable to calculate playoff odds');
+        if (err.name !== 'AbortError') {
+          setPlayoffsError(err.message || 'Unable to calculate playoff odds');
+        }
       } finally {
-        if (!ignore) setPlayoffsLoading(false);
+        if (!controller.signal.aborted) setPlayoffsLoading(false);
       }
     }
 
     loadPlayoffs();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'history') return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadWeeklyHistory() {
       setWeeklyHistoryLoading(true);
@@ -517,9 +549,9 @@ export default function App() {
       try {
         const json = await fetchApi(
           `/api/weekly-history?league_id=${encodeURIComponent(leagueId)}`,
-          'Failed to load weekly history'
+          'Failed to load weekly history',
+          controller.signal
         );
-        if (ignore) return;
         setWeeklyHistory(json);
         const weeks = json?.weeks || [];
         if (weeks.length) {
@@ -530,21 +562,21 @@ export default function App() {
           setSelectedHistoryWeek(1);
         }
       } catch (err) {
-        if (!ignore) setWeeklyHistoryError(err.message || 'Unable to load weekly history');
+        if (err.name !== 'AbortError') {
+          setWeeklyHistoryError(err.message || 'Unable to load weekly history');
+        }
       } finally {
-        if (!ignore) setWeeklyHistoryLoading(false);
+        if (!controller.signal.aborted) setWeeklyHistoryLoading(false);
       }
     }
 
     loadWeeklyHistory();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'players') return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadTopPlayers() {
       setTopPlayersLoading(true);
@@ -560,28 +592,27 @@ export default function App() {
         }
         const json = await fetchApi(
           `/api/top-players?${params.toString()}`,
-          'Failed to load top players'
+          'Failed to load top players',
+          controller.signal
         );
-        if (!ignore) {
-          setTopPlayersData(json);
-          setPlayerPages({});
-        }
+        setTopPlayersData(json);
+        setPlayerPages({});
       } catch (err) {
-        if (!ignore) setTopPlayersError(err.message || 'Unable to load top players');
+        if (err.name !== 'AbortError') {
+          setTopPlayersError(err.message || 'Unable to load top players');
+        }
       } finally {
-        if (!ignore) setTopPlayersLoading(false);
+        if (!controller.signal.aborted) setTopPlayersLoading(false);
       }
     }
 
     loadTopPlayers();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, leagueId, playerScope, playerWeek, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'matchups') return;
-    let ignore = false;
+    const controller = new AbortController();
 
     async function loadMatchups() {
       setMatchupsLoading(true);
@@ -589,20 +620,21 @@ export default function App() {
       try {
         const json = await fetchApi(
           `/api/matchups/${selectedWeek}?league_id=${encodeURIComponent(leagueId)}`,
-          'Failed to load matchups'
+          'Failed to load matchups',
+          controller.signal
         );
-        if (!ignore) setMatchupsData(json);
+        setMatchupsData(json);
       } catch (err) {
-        if (!ignore) setError(err.message || 'Unable to load matchups');
+        if (err.name !== 'AbortError') {
+          setError(err.message || 'Unable to load matchups');
+        }
       } finally {
-        if (!ignore) setMatchupsLoading(false);
+        if (!controller.signal.aborted) setMatchupsLoading(false);
       }
     }
 
     loadMatchups();
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [activeTab, selectedWeek, leagueId, refreshTick]);
 
   useEffect(() => {
@@ -692,8 +724,6 @@ export default function App() {
     if (!weeks.length) return null;
     return weeks.find((w) => w.week === selectedHistoryWeek) || weeks[weeks.length - 1];
   }, [weeklyHistory, selectedHistoryWeek]);
-
-  const historyTrend = weeklyHistory?.trend || { weekKeys: [], teams: [] };
 
   function handleSort(key) {
     setSortBy((prev) => ({
@@ -1134,436 +1164,24 @@ export default function App() {
           )}
         </section>
       ) : activeTab === 'playoffs' ? (
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2>Playoff Probability</h2>
-              <div className="manager-name">
-                {playoffOdds
-                  ? playoffOdds.remaining_weeks > 0
-                    ? `${playoffOdds.simulations.toLocaleString()} Monte Carlo simulations across ${playoffOdds.remaining_weeks} remaining regular-season week(s) · Top ${playoffOdds.playoff_teams} qualify`
-                    : `Regular season complete (${playoffOdds.regular_season_weeks} weeks) · Top ${playoffOdds.playoff_teams} qualify`
-                  : 'Simulating remaining regular-season matchups...'}
-              </div>
-            </div>
-          </div>
-
-          {playoffsError ? (
-            <div className="error-banner">{playoffsError}</div>
-          ) : playoffsLoading && !playoffOdds ? (
-            <div className="empty-state">Running playoff simulations...</div>
-          ) : !playoffOdds?.teams?.length ? (
-            <div className="empty-state">No playoff projection data available.</div>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Team</th>
-                    <th className="num">Record</th>
-                    <th className="num">Avg / Wk</th>
-                    <th className="num">StDev</th>
-                    <th className="num">Proj. Wins</th>
-                    <th className="num">Proj. PF</th>
-                    <th className="num">1st Seed %</th>
-                    <th>Playoff Chance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...playoffOdds.teams]
-                    .sort((a, b) => (b.playoff_pct - a.playoff_pct) || (a.rank - b.rank))
-                    .map((team) => {
-                      const oddsClass =
-                        team.playoff_pct >= 75
-                          ? 'odds-high'
-                          : team.playoff_pct >= 25
-                          ? 'odds-mid'
-                          : 'odds-low';
-                      return (
-                        <tr key={team.roster_id}>
-                          <td>
-                            <span className={`rank-pill ${team.rank === 1 ? 'rank-1' : ''}`}>
-                              {team.rank}
-                            </span>
-                          </td>
-                          <td>
-                            <div className="team-cell">
-                              <Avatar src={team.avatar_url} name={team.team_name} />
-                              <div>
-                                <button
-                                  type="button"
-                                  className="player-link-btn"
-                                  onClick={() => setSelectedTeam(team)}
-                                >
-                                  {team.team_name}
-                                </button>
-                                <div className="manager-name">{team.display_name}</div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="num">
-                            {team.wins != null
-                              ? formatRecord(team)
-                              : standings.find((s) => s.roster_id === team.roster_id)
-                              ? formatRecord(standings.find((s) => s.roster_id === team.roster_id))
-                              : '—'}
-                          </td>
-                          <td className="num">{team.avg_weekly_points.toFixed(1)}</td>
-                          <td className="num">±{team.weekly_stdev.toFixed(1)}</td>
-                          <td className="num">{team.projected_wins.toFixed(1)}</td>
-                          <td className="num">{team.projected_fpts.toFixed(1)}</td>
-                          <td className="num">{team.top_seed_pct.toFixed(1)}%</td>
-                          <td>
-                            <div className="odds-bar-cell">
-                              <div className="bar-track odds-track">
-                                <div
-                                  className={`bar-fill-odds ${oddsClass}`}
-                                  style={{ width: `${team.playoff_pct}%` }}
-                                />
-                              </div>
-                              <span className={`odds-pill ${oddsClass}`}>
-                                {team.playoff_pct.toFixed(1)}%
-                              </span>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        <PlayoffsView
+          playoffOdds={playoffOdds}
+          loading={playoffsLoading}
+          error={playoffsError}
+          standings={standings}
+          onSelectTeam={openTeamModal}
+        />
       ) : activeTab === 'history' ? (
-        <div className="history-stack">
-          <section className="card">
-            <div className="card-header">
-              <div>
-                <h2>Weekly History &amp; Standings Progression</h2>
-                <div className="manager-name">
-                  {weeklyHistory?.season ? `${weeklyHistory.season} Season · ` : ''}
-                  Toggle any completed week to inspect weekly scores, matchups, and standings
-                </div>
-              </div>
-              {weeklyHistory?.weeks?.length > 0 && activeHistoryWeekObj && (
-                <div className="controls">
-                  <button
-                    type="button"
-                    className="btn btn-secondary modal-close"
-                    disabled={activeHistoryWeekObj.week <= weeklyHistory.weeks[0].week}
-                    onClick={() => {
-                      const idx = weeklyHistory.weeks.findIndex(
-                        (w) => w.week === activeHistoryWeekObj.week
-                      );
-                      if (idx > 0) setSelectedHistoryWeek(weeklyHistory.weeks[idx - 1].week);
-                    }}
-                  >
-                    &larr; Prev Week
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary modal-close"
-                    disabled={
-                      activeHistoryWeekObj.week >=
-                      weeklyHistory.weeks[weeklyHistory.weeks.length - 1].week
-                    }
-                    onClick={() => {
-                      const idx = weeklyHistory.weeks.findIndex(
-                        (w) => w.week === activeHistoryWeekObj.week
-                      );
-                      if (idx >= 0 && idx < weeklyHistory.weeks.length - 1) {
-                        setSelectedHistoryWeek(weeklyHistory.weeks[idx + 1].week);
-                      }
-                    }}
-                  >
-                    Next Week &rarr;
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary modal-close"
-                    onClick={() =>
-                      downloadCsv(
-                        `weekly-history-${weeklyHistory.season || leagueId}-week-${activeHistoryWeekObj.week}.csv`,
-                        [
-                          'Rank',
-                          'Team',
-                          'Manager',
-                          `Week ${activeHistoryWeekObj.week} Pts`,
-                          'Matchup Result',
-                          'Opponent',
-                          'Wins',
-                          'Losses',
-                          'Ties',
-                          'Cumulative PF',
-                          'Cumulative PA',
-                          'Playoff %',
-                        ],
-                        activeHistoryWeekObj.teams.map((t) => [
-                          t.rank,
-                          t.team_name,
-                          t.display_name,
-                          t.week_points.toFixed(2),
-                          t.week_result,
-                          t.opponent_name || 'BYE',
-                          t.wins,
-                          t.losses,
-                          t.ties,
-                          t.fpts.toFixed(2),
-                          t.fpts_against.toFixed(2),
-                          t.playoff_pct ?? '',
-                        ])
-                      )
-                    }
-                  >
-                    Export CSV
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {weeklyHistoryError && <div className="error-banner">{weeklyHistoryError}</div>}
-
-            {weeklyHistoryLoading ? (
-              <div className="empty-state">Loading week-by-week history...</div>
-            ) : !weeklyHistory?.weeks?.length ? (
-              <div className="empty-state">No completed regular-season weeks found yet.</div>
-            ) : (
-              <>
-                <div className="position-filters">
-                  {weeklyHistory.weeks.map((wk) => (
-                    <button
-                      type="button"
-                      key={wk.week}
-                      className={`badge filter-pill ${
-                        activeHistoryWeekObj?.week === wk.week ? 'active' : ''
-                      }`}
-                      onClick={() => setSelectedHistoryWeek(wk.week)}
-                    >
-                      Week {wk.week}
-                    </button>
-                  ))}
-                </div>
-
-                {activeHistoryWeekObj && (
-                  <>
-                    <div className="badges" style={{ marginBottom: 14 }}>
-                      <span className="badge badge-accent">
-                        Standings Through Week {activeHistoryWeekObj.week}
-                      </span>
-                      {activeHistoryWeekObj.leader_name && (
-                        <span className="badge">
-                          1st Place: {activeHistoryWeekObj.leader_name}
-                        </span>
-                      )}
-                      {activeHistoryWeekObj.top_scorer && (
-                        <span className="badge">
-                          Week {activeHistoryWeekObj.week} High Score:{' '}
-                          {activeHistoryWeekObj.top_scorer.team_name} (
-                          {activeHistoryWeekObj.top_scorer.points.toFixed(2)})
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>#</th>
-                            <th>Team</th>
-                            <th className="num">Wk {activeHistoryWeekObj.week} Pts</th>
-                            <th>Wk {activeHistoryWeekObj.week} Matchup</th>
-                            <th className="num">Record</th>
-                            <th className="num">PF</th>
-                            <th className="num">PA</th>
-                            <th className="num">Playoff %</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {activeHistoryWeekObj.teams.map((team) => {
-                            const oddsClass =
-                              team.playoff_pct == null
-                                ? ''
-                                : team.playoff_pct >= 70
-                                ? 'odds-high'
-                                : team.playoff_pct >= 30
-                                ? 'odds-mid'
-                                : 'odds-low';
-                            return (
-                              <tr key={team.roster_id}>
-                                <td>
-                                  <span
-                                    className={`rank-pill ${team.rank === 1 ? 'rank-1' : ''}`}
-                                  >
-                                    {team.rank}
-                                  </span>
-                                  {team.rank_change !== 0 && (
-                                    <span
-                                      className={`manager-name ${
-                                        team.rank_change > 0 ? 'positive' : 'negative'
-                                      }`}
-                                      style={{ marginLeft: 6, fontWeight: 700 }}
-                                    >
-                                      {team.rank_change > 0
-                                        ? `▲${team.rank_change}`
-                                        : `▼${Math.abs(team.rank_change)}`}
-                                    </span>
-                                  )}
-                                </td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className="team-cell player-link-btn"
-                                    onClick={() => openTeamModal(team)}
-                                  >
-                                    <Avatar src={team.avatar_url} name={team.team_name} />
-                                    <div>
-                                      <div className="team-name">{team.team_name}</div>
-                                      <div className="manager-name">{team.display_name}</div>
-                                    </div>
-                                  </button>
-                                </td>
-                                <td className="num">{team.week_points.toFixed(2)}</td>
-                                <td>
-                                  {team.opponent_name ? (
-                                    <span>
-                                      <strong
-                                        className={
-                                          team.week_result === 'W'
-                                            ? 'positive'
-                                            : team.week_result === 'L'
-                                            ? 'negative'
-                                            : ''
-                                        }
-                                      >
-                                        {team.week_result}
-                                      </strong>{' '}
-                                      vs {team.opponent_name} (
-                                      {team.opponent_points?.toFixed(2) ?? '0.00'})
-                                    </span>
-                                  ) : (
-                                    <span className="manager-name">BYE</span>
-                                  )}
-                                </td>
-                                <td className="num">{formatRecord(team)}</td>
-                                <td className="num">{team.fpts.toFixed(2)}</td>
-                                <td className="num">{team.fpts_against.toFixed(2)}</td>
-                                <td className="num">
-                                  {team.playoff_pct != null ? (
-                                    <span className={`odds-pill ${oddsClass}`}>
-                                      {team.playoff_pct.toFixed(1)}%
-                                    </span>
-                                  ) : (
-                                    '—'
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-          </section>
-
-          {historyTrend.weekKeys.length > 0 && (
-            <section className="card">
-              <div className="card-header">
-                <div>
-                  <h2>Playoff % Trend Across Weeks</h2>
-                  <div className="manager-name">
-                    Tracks how each team&apos;s simulated playoff odds evolved week by week
-                  </div>
-                </div>
-              </div>
-              <PlayoffTrendChart weekKeys={historyTrend.weekKeys} teams={historyTrend.teams} />
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Team</th>
-                      {historyTrend.weekKeys.map((wk) => (
-                        <th className="num" key={wk.key}>
-                          {wk.label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {historyTrend.teams.map((team) => (
-                      <tr key={team.roster_id}>
-                        <td className="team-name">{team.team_name}</td>
-                        {historyTrend.weekKeys.map((wk) => {
-                          const entry = team.byWeek[wk.key];
-                          return (
-                            <td className="num" key={wk.key}>
-                              {entry?.playoff_pct != null
-                                ? `${entry.playoff_pct.toFixed(1)}%`
-                                : '—'}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-
-          {seasonsData?.all_time?.length > 0 && seasonsData.seasons.length > 1 && (
-            <section className="card">
-              <div className="card-header">
-                <div>
-                  <h2>All-Time League Records ({seasonsData.seasons.length} Seasons)</h2>
-                  <div className="manager-name">
-                    Career totals chained across linked Sleeper seasons
-                  </div>
-                </div>
-              </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Manager / Team</th>
-                      <th className="num">Seasons</th>
-                      <th className="num">Titles</th>
-                      <th className="num">Career Record</th>
-                      <th className="num">Win %</th>
-                      <th className="num">Career PF</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {seasonsData.all_time.map((entry) => (
-                      <tr key={entry.owner_id || entry.team_name}>
-                        <td>
-                          <div className="team-cell">
-                            <Avatar src={entry.avatar_url} name={entry.team_name} />
-                            <div>
-                              <div className="team-name">{entry.team_name}</div>
-                              <div className="manager-name">{entry.display_name}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="num">{entry.seasons_played}</td>
-                        <td className="num">{entry.championships}</td>
-                        <td className="num">
-                          {entry.wins}-{entry.losses}
-                          {entry.ties > 0 ? `-${entry.ties}` : ''}
-                        </td>
-                        <td className="num">{entry.win_pct.toFixed(1)}%</td>
-                        <td className="num">{entry.fpts.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-        </div>
+        <WeeklyHistoryView
+          leagueId={leagueId}
+          weeklyHistory={weeklyHistory}
+          loading={weeklyHistoryLoading}
+          error={weeklyHistoryError}
+          activeWeekObj={activeHistoryWeekObj}
+          onSelectWeek={setSelectedHistoryWeek}
+          onSelectTeam={openTeamModal}
+          seasonsData={seasonsData}
+        />
       ) : activeTab === 'analytics' ? (
         <AnalyticsView
           analyticsData={analyticsData}
@@ -1851,398 +1469,25 @@ export default function App() {
         </section>
       )}
 
-      {scheduleModalOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="schedule-modal-title"
-          onClick={() => setScheduleModalOpen(false)}
-        >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="card-header">
-              <div>
-                <h2 id="schedule-modal-title">Schedule Difficulty</h2>
-                <div className="manager-name">
-                  Ranked easiest to toughest by Points Against (League avg: {scheduleModel.avgPA.toFixed(2)} PA)
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary modal-close"
-                onClick={() => setScheduleModalOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Ease #</th>
-                    <th>Team</th>
-                    <th className="num">Record</th>
-                    <th className="num">PA</th>
-                    <th className="num">PA / Gm</th>
-                    <th className="num">vs Avg PA</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {scheduleModel.teams.map((team) => (
-                    <tr key={team.roster_id}>
-                      <td>
-                        <span className={`rank-pill ${team.scheduleRank === 1 ? 'easiest-pill' : ''}`}>
-                          {team.scheduleRank}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="team-cell">
-                          <Avatar src={team.avatar_url} name={team.team_name} />
-                          <div>
-                            <div className="team-name">{team.team_name}</div>
-                            <div className="manager-name">{team.display_name}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="num">{formatRecord(team)}</td>
-                      <td className="num">{team.fpts_against.toFixed(2)}</td>
-                      <td className="num">{team.paPerGame.toFixed(2)}</td>
-                      <td className={`num ${team.vsAvgPA <= 0 ? 'positive' : 'negative'}`}>
-                        {team.vsAvgPA >= 0 ? `+${team.vsAvgPA.toFixed(2)}` : team.vsAvgPA.toFixed(2)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {selectedPlayer && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="player-modal-title"
-          onClick={() => setSelectedPlayer(null)}
-        >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="card-header">
-              <div>
-                <h2 id="player-modal-title">
-                  {playerHistory?.player?.name || selectedPlayer.name}
-                </h2>
-                <div className="manager-name">
-                  {(playerHistory?.player?.position || selectedPlayer.position)}
-                  {(playerHistory?.player?.nfl_team || selectedPlayer.nfl_team)
-                    ? ` · ${playerHistory?.player?.nfl_team || selectedPlayer.nfl_team}`
-                    : ''}
-                  {playerHistory?.player?.total_points != null
-                    ? ` · ${playerHistory.player.total_points.toFixed(2)} season pts`
-                    : ''}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary modal-close"
-                onClick={() => setSelectedPlayer(null)}
-              >
-                Close
-              </button>
-            </div>
-
-            {playerHistoryLoading ? (
-              <div className="empty-state">Loading draft &amp; league history...</div>
-            ) : playerHistoryError ? (
-              <div className="error-banner">{playerHistoryError}</div>
-            ) : playerHistory ? (
-              <div className="player-history-sections">
-                {playerHistory.career?.projected_ppg != null && (
-                  <div className="history-block">
-                    <h3>Projection &amp; Career Consistency</h3>
-                    <div className="career-kpi-grid">
-                      <div className="career-kpi">
-                        <span className="manager-name">Proj. PPG</span>
-                        <strong>{playerHistory.career.projected_ppg.toFixed(1)}</strong>
-                      </div>
-                      <div className="career-kpi">
-                        <span className="manager-name">Range (Floor–Ceil)</span>
-                        <strong>
-                          {playerHistory.career.floor.toFixed(1)}–{playerHistory.career.ceiling.toFixed(1)}
-                        </strong>
-                      </div>
-                      <div className="career-kpi">
-                        <span className="manager-name">Career PPG</span>
-                        <strong>{playerHistory.career.career_ppg.toFixed(1)}</strong>
-                      </div>
-                      <div className="career-kpi">
-                        <span className="manager-name">Boom (20+) / Bust (&lt;8)</span>
-                        <strong>
-                          {playerHistory.career.boom_pct.toFixed(0)}% / {playerHistory.career.bust_pct.toFixed(0)}%
-                        </strong>
-                      </div>
-                      {playerHistory.career.yoy_delta_pct != null && (
-                        <div className="career-kpi">
-                          <span className="manager-name">YoY PPG Trend</span>
-                          <strong className={playerHistory.career.yoy_delta_pct >= 0 ? 'positive' : 'negative'}>
-                            {playerHistory.career.yoy_delta_pct >= 0
-                              ? `+${playerHistory.career.yoy_delta_pct.toFixed(1)}%`
-                              : `${playerHistory.career.yoy_delta_pct.toFixed(1)}%`}
-                          </strong>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {playerHistory.career?.seasons?.length > 0 && (
-                  <div className="history-block">
-                    <h3>Season-by-Season Stats</h3>
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Season</th>
-                            <th className="num">Gm</th>
-                            <th className="num">Total Pts</th>
-                            <th className="num">PPG</th>
-                            <th className="num">StDev</th>
-                            <th className="num">Boom %</th>
-                            <th className="num">Best Wk</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {playerHistory.career.seasons.map((s) => (
-                            <tr key={s.season}>
-                              <td className="team-name">{s.season}</td>
-                              <td className="num">{s.games}</td>
-                              <td className="num player-pts">{s.total_points.toFixed(2)}</td>
-                              <td className="num">{s.ppg.toFixed(2)}</td>
-                              <td className="num">±{s.stdev.toFixed(1)}</td>
-                              <td className="num">{s.boom_pct.toFixed(0)}%</td>
-                              <td className="num">
-                                W{s.best_week} ({s.best_week_points.toFixed(1)})
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                <div className="history-block">
-                  <h3>Draft History</h3>
-                  {playerHistory.draft?.length ? (
-                    <div className="draft-cards">
-                      {playerHistory.draft.map((pick) => (
-                        <div className="draft-pick-card" key={`${pick.draft_id}-${pick.pick_no}`}>
-                          <div className="team-cell">
-                            <Avatar src={pick.avatar_url} name={pick.team_name} />
-                            <div>
-                              <div className="team-name">{pick.team_name}</div>
-                              <div className="manager-name">Drafted by {pick.display_name}</div>
-                            </div>
-                          </div>
-                          <div className="draft-badges">
-                            <span className="badge badge-accent">Round {pick.round}</span>
-                            {pick.pick_no != null && (
-                              <span className="badge">Pick #{pick.pick_no}</span>
-                            )}
-                            {pick.season && <span className="badge">{pick.season}</span>}
-                            {pick.draft_type && <span className="badge">{pick.draft_type}</span>}
-                            {pick.is_keeper && <span className="badge">Keeper</span>}
-                            {pick.amount && <span className="badge">${pick.amount}</span>}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="manager-name">
-                      Undrafted in this league (Free Agent / Waiver Pickup)
-                    </div>
-                  )}
-                </div>
-
-                <div className="history-block">
-                  <h3>League Transactions</h3>
-                  {playerHistory.transactions?.length ? (
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Week</th>
-                            <th>Type</th>
-                            <th>Details</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {playerHistory.transactions.map((tx) => (
-                            <tr key={tx.transaction_id}>
-                              <td>Week {tx.week}</td>
-                              <td>
-                                <span className="badge">
-                                  {tx.type.replace('_', ' ')}
-                                  {tx.waiver_bid != null ? ` ($${tx.waiver_bid})` : ''}
-                                </span>
-                              </td>
-                              <td>
-                                {tx.added_to_team && tx.dropped_from_team
-                                  ? `${tx.dropped_from_team} → ${tx.added_to_team}`
-                                  : tx.added_to_team
-                                  ? `Added by ${tx.added_to_team}`
-                                  : tx.dropped_from_team
-                                  ? `Dropped by ${tx.dropped_from_team}`
-                                  : '—'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div className="manager-name">No waiver, free agent, or trade activity recorded.</div>
-                  )}
-                </div>
-
-                {playerHistory.weekly_scores?.length > 0 && (
-                  <div className="history-block">
-                    <h3>Weekly Scoring Log</h3>
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Week</th>
-                            <th>Fantasy Team</th>
-                            <th>Role</th>
-                            <th className="num">Points</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {playerHistory.weekly_scores.map((wk) => (
-                            <tr key={wk.week}>
-                              <td>Week {wk.week}</td>
-                              <td>{wk.fantasy_team}</td>
-                              <td>{wk.started ? 'Starter' : 'Bench'}</td>
-                              <td className="num player-pts">{wk.points.toFixed(2)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      )}
-
-      {selectedTeam && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="team-modal-title"
-          onClick={() => setSelectedTeam(null)}
-        >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="card-header">
-              <div className="team-cell">
-                <Avatar src={selectedTeam.avatar_url} name={selectedTeam.team_name} size="lg" />
-                <div>
-                  <h2 id="team-modal-title">{selectedTeam.team_name}</h2>
-                  <div className="manager-name">
-                    {selectedTeam.display_name}
-                    {teamProfile?.team
-                      ? ` · ${formatRecord(teamProfile.team)} · ${teamProfile.team.fpts.toFixed(2)} PF`
-                      : ''}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary modal-close"
-                onClick={() => setSelectedTeam(null)}
-              >
-                Close
-              </button>
-            </div>
-
-            {teamProfileLoading ? (
-              <div className="empty-state">Loading roster &amp; positional breakdown...</div>
-            ) : teamProfileError ? (
-              <div className="error-banner">{teamProfileError}</div>
-            ) : teamProfile ? (
-              <div className="player-history-sections">
-                {teamProfile.positional_breakdown?.length > 0 && (
-                  <div className="history-block">
-                    <h3>Season Points by Position</h3>
-                    <div className="pos-breakdown-grid">
-                      {teamProfile.positional_breakdown.map((item) => (
-                        <div className="pos-chip" key={item.position}>
-                          <span className="badge badge-accent">{item.position}</span>
-                          <strong>{item.points.toFixed(1)}</strong>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {[
-                  { title: 'Current Starters', list: teamProfile.starters },
-                  { title: 'Bench', list: teamProfile.bench },
-                  { title: 'IR / Reserve', list: teamProfile.reserve },
-                ]
-                  .filter((grp) => grp.list?.length > 0)
-                  .map((grp) => (
-                    <div className="history-block" key={grp.title}>
-                      <h3>{grp.title}</h3>
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Pos</th>
-                              <th>Player</th>
-                              <th className="num">Season Pts</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {grp.list.map((player) => (
-                              <tr key={player.player_id}>
-                                <td>
-                                  <span className="badge">{player.position}</span>
-                                </td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className="player-link-btn"
-                                    onClick={() => {
-                                      setSelectedTeam(null);
-                                      setSelectedPlayer(player);
-                                    }}
-                                  >
-                                    {player.name}
-                                  </button>
-                                  {player.nfl_team ? (
-                                    <span className="nfl-team-tag"> · {player.nfl_team}</span>
-                                  ) : null}
-                                </td>
-                                <td className="num player-pts">{player.points.toFixed(2)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      )}
+      <DashboardModals
+        scheduleModalOpen={scheduleModalOpen}
+        onCloseSchedule={() => setScheduleModalOpen(false)}
+        scheduleModel={scheduleModel}
+        selectedPlayer={selectedPlayer}
+        onClosePlayer={() => setSelectedPlayer(null)}
+        playerHistory={playerHistory}
+        playerHistoryLoading={playerHistoryLoading}
+        playerHistoryError={playerHistoryError}
+        selectedTeam={selectedTeam}
+        onCloseTeam={() => setSelectedTeam(null)}
+        teamProfile={teamProfile}
+        teamProfileLoading={teamProfileLoading}
+        teamProfileError={teamProfileError}
+        onSwitchToPlayer={(player) => {
+          setSelectedTeam(null);
+          setSelectedPlayer(player);
+        }}
+      />
     </div>
   );
 }

@@ -13,6 +13,9 @@ def main() -> int:
     except backend_app.SleeperAPIError as exc:
         print(f"Snapshot failed ({exc.status_code}): {exc.message}", file=sys.stderr)
         return 1
+    except Exception as exc:  # pragma: no cover - defensive CLI guard
+        print(f"Unexpected snapshot error: {exc}", file=sys.stderr)
+        return 1
 
     snap = payload.get("snapshot") or {}
     action = "Created" if snap.get("created") else "Updated"

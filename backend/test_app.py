@@ -96,10 +96,12 @@ class BackendAppTests(unittest.TestCase):
         os.environ["SNAPSHOT_DB_PATH"] = os.path.join(self._tmpdir.name, "test_sleeper.db")
         backend_app.app.config["TESTING"] = True
         backend_app.response_cache.clear()
+        backend_app._players_mem_cache.clear()
         self.client = backend_app.app.test_client()
 
     def tearDown(self):
         backend_app.response_cache.clear()
+        backend_app._players_mem_cache.clear()
         if self._prev_db is None:
             os.environ.pop("SNAPSHOT_DB_PATH", None)
         else:
@@ -111,7 +113,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.get_json(), {"status": "ok"})
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_league(self, mock_get):
         def side_effect(url, **kwargs):
             if url.endswith("/state/nfl"):
@@ -126,7 +128,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(data["nfl_state"]["week"], 8)
         self.assertEqual(data["avatar_url"], "https://sleepercdn.com/avatars/thumbs/league_avatar_1")
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_standings_joins_users_and_sorts(self, mock_get):
         def side_effect(url, **kwargs):
             if url.endswith("/rosters"):
@@ -148,7 +150,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(data[1]["fpts_against"], 810.12)
         self.assertEqual(data[1]["avatar_url"], "https://sleepercdn.com/avatars/thumbs/av1")
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_matchups_pairs_teams(self, mock_get):
         def side_effect(url, **kwargs):
             if url.endswith("/matchups/8"):
@@ -178,12 +180,50 @@ class BackendAppTests(unittest.TestCase):
         res = self.client.get("/api/matchups/25")
         self.assertEqual(res.status_code, 400)
 
-    @patch("app.requests.get", side_effect=requests.Timeout("timed out"))
+    @patch("app.http_session.get", side_effect=requests.Timeout("timed out"))
     def test_timeout_returns_504(self, _mock_get):
         res = self.client.get("/api/standings")
         self.assertEqual(res.status_code, 504)
+        self.assertIn("timed out", res.get_json()["error"].lower())
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get", side_effect=requests.ConnectionError("dns failed"))
+    def test_connection_error_returns_503(self, _mock_get):
+        res = self.client.get("/api/standings")
+        self.assertEqual(res.status_code, 503)
+        self.assertIn("connect", res.get_json()["error"].lower())
+
+    @patch("app.http_session.get")
+    def test_http_errors_return_meaningful_messages(self, mock_get):
+        # 429 rate limit
+        resp_429 = MagicMock()
+        resp_429.status_code = 429
+        resp_429.raise_for_status.side_effect = requests.HTTPError(response=resp_429)
+        mock_get.return_value = resp_429
+        r429 = self.client.get("/api/standings")
+        self.assertEqual(r429.status_code, 429)
+        self.assertIn("rate limit", r429.get_json()["error"].lower())
+
+        # 503 upstream failure
+        resp_503 = MagicMock()
+        resp_503.status_code = 503
+        resp_503.raise_for_status.side_effect = requests.HTTPError(response=resp_503)
+        mock_get.return_value = resp_503
+        r503 = self.client.get("/api/standings")
+        self.assertEqual(r503.status_code, 502)
+        self.assertIn("503", r503.get_json()["error"])
+
+    @patch("app.http_session.get")
+    def test_invalid_json_returns_502(self, mock_get):
+        bad_resp = MagicMock()
+        bad_resp.status_code = 200
+        bad_resp.raise_for_status.return_value = None
+        bad_resp.json.side_effect = ValueError("not json")
+        mock_get.return_value = bad_resp
+        res = self.client.get("/api/standings")
+        self.assertEqual(res.status_code, 502)
+        self.assertIn("json", res.get_json()["error"].lower())
+
+    @patch("app.http_session.get")
     def test_get_playoff_odds_in_season(self, mock_get):
         league_payload = {
             **SAMPLE_LEAGUE,
@@ -222,7 +262,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertGreater(bob["playoff_pct"], alice["playoff_pct"])
         self.assertAlmostEqual(bob["playoff_pct"] + alice["playoff_pct"], 100.0, places=0)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_playoff_odds_completed_season(self, mock_get):
         league_payload = {
             **SAMPLE_LEAGUE,
@@ -269,7 +309,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(len(detail["teams"]), 2)
         self.assertEqual(detail["matchups"]["week"], 8)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_post_snapshot_and_missing_snapshot_404(self, mock_get):
         def side_effect(url, **kwargs):
             if url.endswith("/rosters"):
@@ -288,7 +328,7 @@ class BackendAppTests(unittest.TestCase):
         missing_res = self.client.get("/api/snapshots/9999")
         self.assertEqual(missing_res.status_code, 404)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_top_players_by_position_and_caches_players(self, mock_get):
         players_payload = {
             "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
@@ -371,7 +411,7 @@ class BackendAppTests(unittest.TestCase):
         res = self.client.get("/api/top-players?scope=invalid")
         self.assertEqual(res.status_code, 400)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_player_history_drafted_and_transactions(self, mock_get):
         players_payload = {
             "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
@@ -447,7 +487,7 @@ class BackendAppTests(unittest.TestCase):
         res = self.client.get("/api/players/bad-id!/history")
         self.assertEqual(res.status_code, 400)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_analytics_coach_efficiency_and_luck(self, mock_get):
         players_payload = {
             "qb1": {"full_name": "QB One", "position": "QB", "team": "BUF"},
@@ -496,7 +536,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(team1["all_play_wins"], 1)
         self.assertEqual(team1["all_play_win_pct"], 100.0)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_team_profile_and_missing_404(self, mock_get):
         players_payload = {
             "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
@@ -536,7 +576,7 @@ class BackendAppTests(unittest.TestCase):
         missing = self.client.get("/api/teams/99")
         self.assertEqual(missing.status_code, 404)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_draft_report_brackets_and_seasons(self, mock_get):
         players_payload = {
             "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
@@ -602,7 +642,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(seasons_data["seasons"][1]["season"], "2025")
         self.assertEqual(seasons_data["all_time"][0]["championships"], 2)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_multi_season_player_stats_sync_and_projections(self, mock_get):
         players_payload = {
             "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
@@ -674,7 +714,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(sync_res.status_code, 200)
         self.assertEqual(prev_matchup_fetches, 4)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_trades_waivers_advisor_and_rivalries_awards(self, mock_get):
         players_payload = {
             "qb1": {"full_name": "Starter QB", "position": "QB", "team": "BUF"},
@@ -823,7 +863,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(ra["h2h"]["matrix"]["u1"]["u2"]["games"][0]["week"], 2)
         self.assertEqual(ra["h2h"]["matrix"]["u1"]["u2"]["games"][0]["result"], "W")
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_multi_season_draft_report_history(self, mock_get):
         players_payload = {
             "p1": {"full_name": "QB One", "position": "QB", "team": "BUF"},
@@ -918,7 +958,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(len(dall["manager_grades"]), 2)
         self.assertEqual(dall["manager_grades"][0]["picks_count"], 3)
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_dynasty_hub_and_user_leagues_lookup(self, mock_get):
         players_payload = {
             "p1": {"full_name": "Young WR", "position": "WR", "team": "CIN", "age": 23, "years_exp": 2},
@@ -1005,17 +1045,17 @@ class BackendAppTests(unittest.TestCase):
         prev_dist = backend_app.app.config.get("FRONTEND_DIST_DIR")
         backend_app.app.config["FRONTEND_DIST_DIR"] = dist_dir
         try:
-            root_res = self.client.get("/")
-            self.assertEqual(root_res.status_code, 200)
-            self.assertIn(b"Dashboard SPA", root_res.data)
+            with self.client.get("/") as root_res:
+                self.assertEqual(root_res.status_code, 200)
+                self.assertIn(b"Dashboard SPA", root_res.data)
 
-            asset_res = self.client.get("/assets/app.js")
-            self.assertEqual(asset_res.status_code, 200)
-            self.assertIn(b"console.log", asset_res.data)
+            with self.client.get("/assets/app.js") as asset_res:
+                self.assertEqual(asset_res.status_code, 200)
+                self.assertIn(b"console.log", asset_res.data)
 
-            spa_res = self.client.get("/dynasty")
-            self.assertEqual(spa_res.status_code, 200)
-            self.assertIn(b"Dashboard SPA", spa_res.data)
+            with self.client.get("/dynasty") as spa_res:
+                self.assertEqual(spa_res.status_code, 200)
+                self.assertIn(b"Dashboard SPA", spa_res.data)
 
             api_missing = self.client.get("/api/does-not-exist")
             self.assertEqual(api_missing.status_code, 404)
@@ -1026,7 +1066,7 @@ class BackendAppTests(unittest.TestCase):
             else:
                 backend_app.app.config["FRONTEND_DIST_DIR"] = prev_dist
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_response_cache_hit_and_refresh_bypass(self, mock_get):
         call_count = 0
 
@@ -1062,7 +1102,7 @@ class BackendAppTests(unittest.TestCase):
             backend_app.app.config.pop("ENABLE_CACHE_IN_TESTS", None)
             backend_app.response_cache.clear()
 
-    @patch("app.requests.get")
+    @patch("app.http_session.get")
     def test_get_weekly_history(self, mock_get):
         league_two_weeks = {
             **SAMPLE_LEAGUE,

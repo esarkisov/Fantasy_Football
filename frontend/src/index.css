@@ -265,6 +265,35 @@ select:focus {
   margin-bottom: 18px;
 }
 
+@media (max-width: 768px) {
+  .app-shell {
+    padding: 14px 12px 36px;
+  }
+
+  .topbar {
+    padding: 14px 16px;
+  }
+
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 6px;
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 9px 13px;
+    font-size: 0.85rem;
+  }
+}
+
 .tab {
   background: var(--surface);
   color: var(--muted);

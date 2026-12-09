@@ -9,8 +9,11 @@ import time
 from urllib.parse import urlencode
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from dotenv import load_dotenv
 from flask import Flask, Response, g, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
 
 import analytics
 import cache
@@ -27,6 +30,25 @@ SLEEPER_BASE_URL = "https://api.sleeper.app/v1"
 SLEEPER_AVATAR_THUMB_URL = "https://sleepercdn.com/avatars/thumbs"
 REQUEST_HEADERS = {"User-Agent": "MyFantasyApp/1.0"}
 REQUEST_TIMEOUT = (5, 10)
+
+
+def _build_http_session() -> requests.Session:
+    session = requests.Session()
+    retry = Retry(
+        total=2,
+        backoff_factor=0.3,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset(["GET"]),
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16, max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    session.headers.update(REQUEST_HEADERS)
+    return session
+
+
+http_session = _build_http_session()
 DEFAULT_LEAGUE_ID = os.getenv("LEAGUE_ID", "1389533742569127936")
 DEFAULT_DYNASTY_LEAGUE_ID = os.getenv("DYNASTY_LEAGUE_ID", "1332078771972345856")
 API_CACHE_TTL_SECONDS = float(os.getenv("API_CACHE_TTL_SECONDS", "300"))
@@ -69,10 +91,10 @@ class SleeperAPIError(Exception):
 
 
 def sleeper_get(path: str):
-    """Fetch JSON data from the Sleeper v1 API."""
+    """Fetch JSON data from the Sleeper v1 API with connection pooling and error handling."""
     url = f"{SLEEPER_BASE_URL}{path}"
     try:
-        response = requests.get(url, headers=REQUEST_HEADERS, timeout=REQUEST_TIMEOUT)
+        response = http_session.get(url, headers=REQUEST_HEADERS, timeout=REQUEST_TIMEOUT)
         if response.status_code == 404:
             raise SleeperAPIError("League or resource not found on Sleeper", 404)
         response.raise_for_status()
@@ -83,9 +105,27 @@ def sleeper_get(path: str):
     except SleeperAPIError:
         raise
     except requests.Timeout as exc:
-        raise SleeperAPIError("Sleeper API request timed out", 504) from exc
+        raise SleeperAPIError("Sleeper API request timed out; please try again", 504) from exc
+    except requests.ConnectionError as exc:
+        raise SleeperAPIError(
+            "Could not connect to Sleeper API (network or DNS error)", 503
+        ) from exc
+    except requests.HTTPError as exc:
+        upstream_status = exc.response.status_code if exc.response is not None else None
+        if upstream_status == 429:
+            raise SleeperAPIError(
+                "Sleeper API rate limit exceeded; please try again shortly", 429
+            ) from exc
+        if upstream_status is not None and upstream_status >= 500:
+            raise SleeperAPIError(
+                f"Sleeper API is temporarily unavailable (HTTP {upstream_status})", 502
+            ) from exc
+        detail = f" (HTTP {upstream_status})" if upstream_status is not None else ""
+        raise SleeperAPIError(f"Sleeper API rejected request{detail}", 502) from exc
     except requests.RequestException as exc:
-        raise SleeperAPIError("Unable to reach Sleeper API", 502) from exc
+        raise SleeperAPIError(
+            "Unexpected network error while contacting Sleeper API", 502
+        ) from exc
     except ValueError as exc:
         raise SleeperAPIError("Invalid JSON response from Sleeper API", 502) from exc
 
@@ -179,6 +219,16 @@ def build_team_profiles(league_id: str) -> tuple[list[dict], dict[int, dict]]:
 @app.errorhandler(SleeperAPIError)
 def handle_sleeper_error(error: SleeperAPIError):
     return jsonify({"error": error.message}), error.status_code
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(error: Exception):
+    if isinstance(error, HTTPException):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": error.description or error.name}), error.code
+        return error
+    app.logger.exception("Unhandled error on %s", request.path)
+    return jsonify({"error": "Internal server error while processing league data"}), 500
 
 
 def _cache_enabled() -> bool:
@@ -369,6 +419,32 @@ def fetch_week_matchups_safe(league_id: str, week: int) -> tuple[int, list[dict]
         return week, data if isinstance(data, list) else []
     except SleeperAPIError:
         return week, []
+
+
+def fetch_weeks_matchups(league_id: str, weeks: list[int]) -> dict[int, list[dict]]:
+    """Concurrently fetch matchup payloads for an explicit list of weeks."""
+    if not weeks:
+        return {}
+    weekly_data: dict[int, list[dict]] = {}
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        for week, payload in executor.map(
+            lambda w: fetch_week_matchups_safe(league_id, w), weeks
+        ):
+            weekly_data[week] = payload
+    return weekly_data
+
+
+def fetch_weeks_transactions(league_id: str, weeks: list[int]) -> dict[int, list[dict]]:
+    """Concurrently fetch transaction payloads for an explicit list of weeks."""
+    if not weeks:
+        return {}
+    weekly_transactions: dict[int, list[dict]] = {}
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        for week, payload in executor.map(
+            lambda w: fetch_week_transactions_safe(league_id, w), weeks
+        ):
+            weekly_transactions[week] = payload
+    return weekly_transactions
 
 
 def run_playoff_simulation(
@@ -574,12 +650,7 @@ def compute_and_save_playoffs(league_id: str, auto_save: bool = True) -> dict:
         completed_weeks = min(regular_season_weeks, games_played)
 
     weeks_to_fetch = list(range(1, regular_season_weeks + 1))
-    weekly_data: dict[int, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        for week, payload in executor.map(
-            lambda w: fetch_week_matchups_safe(league_id, w), weeks_to_fetch
-        ):
-            weekly_data[week] = payload
+    weekly_data = fetch_weeks_matchups(league_id, weeks_to_fetch)
 
     simulations = 2000 if completed_weeks < regular_season_weeks else 0
     odds = run_playoff_simulation(
@@ -657,12 +728,7 @@ def get_weekly_history():
         completed_weeks = min(regular_season_weeks, games_played)
 
     weeks_to_fetch = list(range(1, regular_season_weeks + 1))
-    weekly_data: dict[int, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        for week, payload in executor.map(
-            lambda w: fetch_week_matchups_safe(league_id, w), weeks_to_fetch
-        ):
-            weekly_data[week] = payload
+    weekly_data = fetch_weeks_matchups(league_id, weeks_to_fetch)
 
     weeks = analytics.compute_weekly_standings_progression(
         standings=standings,
@@ -746,12 +812,24 @@ def get_snapshot(snapshot_id: int):
 
 
 POSITION_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF"]
+PLAYERS_MEM_CACHE_TTL_SECONDS = 6 * 3600
+_players_mem_lock = threading.Lock()
+_players_mem_cache: dict[str, tuple[float, dict[str, dict]]] = {}
 
 
 def get_nfl_players_map() -> dict[str, dict]:
-    """Return trimmed NFL player metadata, cached in SQLite for 24 hours."""
+    """Return trimmed NFL player metadata, cached in memory (6h) and SQLite (24h)."""
+    db_key = storage.get_db_path()
+    now = time.monotonic()
+    with _players_mem_lock:
+        mem_entry = _players_mem_cache.get(db_key)
+        if mem_entry is not None and now < mem_entry[0]:
+            return mem_entry[1]
+
     cached = storage.get_cached_players(max_age_hours=24.0)
     if cached is not None and (not cached or any("age" in v for v in cached.values())):
+        with _players_mem_lock:
+            _players_mem_cache[db_key] = (now + PLAYERS_MEM_CACHE_TTL_SECONDS, cached)
         return cached
 
     raw_players = sleeper_get("/players/nfl")
@@ -780,6 +858,8 @@ def get_nfl_players_map() -> dict[str, dict]:
         }
 
     storage.save_cached_players(trimmed)
+    with _players_mem_lock:
+        _players_mem_cache[db_key] = (time.monotonic() + PLAYERS_MEM_CACHE_TTL_SECONDS, trimmed)
     return trimmed
 
 
@@ -918,12 +998,7 @@ def get_top_players():
         target_week = None
         weeks_to_fetch = list(range(1, max_week + 1))
 
-    weekly_data: dict[int, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        for week, payload in executor.map(
-            lambda w: fetch_week_matchups_safe(league_id, w), weeks_to_fetch
-        ):
-            weekly_data[week] = payload
+    weekly_data = fetch_weeks_matchups(league_id, weeks_to_fetch)
 
     agg: dict[str, dict] = {}
     weeks_with_scores = 0
@@ -1118,17 +1193,8 @@ def get_player_history(player_id: str):
                 })
 
     weeks = list(range(1, max_week + 1))
-    weekly_matchups: dict[int, list[dict]] = {}
-    weekly_transactions: dict[int, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        for week, payload in executor.map(
-            lambda w: fetch_week_matchups_safe(league_id, w), weeks
-        ):
-            weekly_matchups[week] = payload
-        for week, payload in executor.map(
-            lambda w: fetch_week_transactions_safe(league_id, w), weeks
-        ):
-            weekly_transactions[week] = payload
+    weekly_matchups = fetch_weeks_matchups(league_id, weeks)
+    weekly_transactions = fetch_weeks_transactions(league_id, weeks)
 
     transactions = []
     for week in sorted(weekly_transactions):
@@ -1211,14 +1277,7 @@ def get_player_history(player_id: str):
 
 def fetch_league_weekly_matchups(league_id: str, max_week: int) -> dict[int, list[dict]]:
     """Concurrently fetch matchup payloads for weeks 1..max_week."""
-    weeks = list(range(1, max(1, max_week) + 1))
-    weekly_data: dict[int, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        for week, payload in executor.map(
-            lambda w: fetch_week_matchups_safe(league_id, w), weeks
-        ):
-            weekly_data[week] = payload
-    return weekly_data
+    return fetch_weeks_matchups(league_id, list(range(1, max(1, max_week) + 1)))
 
 
 @app.route('/api/analytics', methods=['GET'])
@@ -1661,12 +1720,7 @@ def _load_league_transactions_and_matchups(league_id: str) -> tuple[dict, dict, 
 
     weeks = list(range(1, max_week + 1))
     weekly_data = fetch_league_weekly_matchups(league_id, max_week)
-    weekly_transactions: dict[int, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        for week, payload in executor.map(
-            lambda w: fetch_week_transactions_safe(league_id, w), weeks
-        ):
-            weekly_transactions[week] = payload
+    weekly_transactions = fetch_weeks_transactions(league_id, weeks)
 
     return summary, teams_by_roster, players_map, weekly_data, weekly_transactions
 

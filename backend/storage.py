@@ -1,8 +1,9 @@
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
 import sqlite3
-from typing import Any
+from typing import Any, Iterator
 
 DEFAULT_DB_PATH = os.path.join(os.path.dirname(__file__), "sleeper.db")
 
@@ -12,16 +13,24 @@ def get_db_path() -> str:
     return os.getenv("SNAPSHOT_DB_PATH", DEFAULT_DB_PATH)
 
 
-def _connect(db_path: str | None = None) -> sqlite3.Connection:
+@contextmanager
+def _connect(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
     target_path = db_path or get_db_path()
     if target_path != ":memory:":
         parent_dir = os.path.dirname(os.path.abspath(target_path))
         if parent_dir:
             os.makedirs(parent_dir, exist_ok=True)
-    conn = sqlite3.connect(target_path)
+    conn = sqlite3.connect(target_path, timeout=15.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 5000")
+        if target_path != ":memory:":
+            conn.execute("PRAGMA journal_mode = WAL")
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def init_db(db_path: str | None = None) -> None:
