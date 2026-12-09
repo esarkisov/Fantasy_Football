@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { InfoTip } from './SharedUI.jsx';
 
 export default function TradesWaiversView({
   tradesData,
@@ -164,8 +165,20 @@ export default function TradesWaiversView({
                     <th>Player</th>
                     <th>Picked Up By</th>
                     <th>Type</th>
-                    <th className="num">Starter Pts</th>
-                    <th className="num">Post-Pickup Pts</th>
+                    <th className="num">
+                      Starter Pts
+                      <InfoTip
+                        label="About Starter Pts"
+                        text="Fantasy points scored by this player only in weeks the acquiring manager started them in their active lineup (excludes bench weeks)."
+                      />
+                    </th>
+                    <th className="num">
+                      Post-Pickup Pts
+                      <InfoTip
+                        label="About Post-Pickup Pts"
+                        text="Total fantasy points scored by this player while on the acquiring manager's roster (starting lineup + bench) from the pickup week until dropped or season end."
+                      />
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
