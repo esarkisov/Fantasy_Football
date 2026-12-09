@@ -20,6 +20,11 @@ import { downloadCsv } from './utils/csv.js';
 
 const DEFAULT_LEAGUE_ID = '1389533742569127936';
 const DEFAULT_DYNASTY_LEAGUE_ID = '1332078771972345856';
+const REDRAFT_SEASON_LEAGUE_IDS = new Set([
+  DEFAULT_LEAGUE_ID,
+  '1234602859954184192',
+  '1075862633930199040',
+]);
 const VALID_TABS = new Set([
   'standings',
   'matchups',
@@ -353,13 +358,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isSleeper || !hasActiveLeague) {
+    const targetSeasonsLeagueId =
+      source === 'archive' || (isSleeper && REDRAFT_SEASON_LEAGUE_IDS.has(leagueId))
+        ? DEFAULT_LEAGUE_ID
+        : isSleeper && hasActiveLeague
+        ? leagueId
+        : null;
+    if (!targetSeasonsLeagueId) {
       setSeasonsData(null);
       return;
     }
     const controller = new AbortController();
     fetchApi(
-      `/api/seasons?league_id=${encodeURIComponent(leagueId)}`,
+      `/api/seasons?league_id=${encodeURIComponent(targetSeasonsLeagueId)}`,
       'Failed to load seasons',
       controller.signal
     )
@@ -370,7 +381,7 @@ export default function App() {
         if (err.name !== 'AbortError') setSeasonsData(null);
       });
     return () => controller.abort();
-  }, [isSleeper, hasActiveLeague, leagueId, refreshTick]);
+  }, [isSleeper, source, hasActiveLeague, leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'analytics' || !hasActiveLeague) return;
@@ -1314,7 +1325,7 @@ export default function App() {
           activeWeekObj={activeHistoryWeekObj}
           onSelectWeek={setSelectedHistoryWeek}
           onSelectTeam={openTeamModal}
-          seasonsData={seasonsData}
+          seasonsData={isSleeper ? seasonsData : null}
         />
       ) : activeTab === 'analytics' ? (
         <AnalyticsView
