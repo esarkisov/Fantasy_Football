@@ -1,0 +1,1028 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+import requests
+
+import app as backend_app
+
+
+SAMPLE_LEAGUE = {
+    "league_id": "1389533742569127936",
+    "name": "Gridiron Legends",
+    "season": "2026",
+    "status": "in_season",
+    "sport": "nfl",
+    "total_rosters": 2,
+    "avatar": "league_avatar_1",
+    "settings": {"playoff_week_start": 15, "leg": 8},
+}
+
+SAMPLE_NFL_STATE = {
+    "week": 8,
+    "season": "2026",
+    "season_type": "regular",
+}
+
+SAMPLE_ROSTERS = [
+    {
+        "roster_id": 1,
+        "owner_id": "u1",
+        "settings": {
+            "wins": 5,
+            "losses": 2,
+            "ties": 0,
+            "fpts": 890,
+            "fpts_decimal": 45,
+            "fpts_against": 810,
+            "fpts_against_decimal": 12,
+            "waiver_position": 2,
+        },
+        "metadata": {"streak": "W2", "record": "WLWWLWW"},
+    },
+    {
+        "roster_id": 2,
+        "owner_id": "u2",
+        "settings": {
+            "wins": 6,
+            "losses": 1,
+            "ties": 0,
+            "fpts": 925,
+            "fpts_decimal": 8,
+            "fpts_against": 780,
+            "fpts_against_decimal": 5,
+            "waiver_position": 1,
+        },
+        "metadata": {"streak": "W4", "record": "WWWWLWW"},
+    },
+]
+
+SAMPLE_USERS = [
+    {
+        "user_id": "u1",
+        "username": "alice",
+        "display_name": "Alice",
+        "avatar": "av1",
+        "metadata": {"team_name": "Alice's Aces"},
+    },
+    {
+        "user_id": "u2",
+        "username": "bob",
+        "display_name": "Bob",
+        "avatar": None,
+        "metadata": {},
+    },
+]
+
+SAMPLE_MATCHUPS = [
+    {"roster_id": 1, "matchup_id": 1, "points": 118.42},
+    {"roster_id": 2, "matchup_id": 1, "points": 131.65},
+]
+
+
+def make_mock_response(payload, status_code=200):
+    mock_resp = MagicMock()
+    mock_resp.status_code = status_code
+    mock_resp.json.return_value = payload
+    mock_resp.raise_for_status.return_value = None
+    return mock_resp
+
+
+class BackendAppTests(unittest.TestCase):
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._prev_db = os.environ.get("SNAPSHOT_DB_PATH")
+        os.environ["SNAPSHOT_DB_PATH"] = os.path.join(self._tmpdir.name, "test_sleeper.db")
+        self.client = backend_app.app.test_client()
+
+    def tearDown(self):
+        if self._prev_db is None:
+            os.environ.pop("SNAPSHOT_DB_PATH", None)
+        else:
+            os.environ["SNAPSHOT_DB_PATH"] = self._prev_db
+        self._tmpdir.cleanup()
+
+    def test_health(self):
+        res = self.client.get("/api/health")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json(), {"status": "ok"})
+
+    @patch("app.requests.get")
+    def test_get_league(self, mock_get):
+        def side_effect(url, **kwargs):
+            if url.endswith("/state/nfl"):
+                return make_mock_response(SAMPLE_NFL_STATE)
+            return make_mock_response(SAMPLE_LEAGUE)
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/league")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["name"], "Gridiron Legends")
+        self.assertEqual(data["nfl_state"]["week"], 8)
+        self.assertEqual(data["avatar_url"], "https://sleepercdn.com/avatars/thumbs/league_avatar_1")
+
+    @patch("app.requests.get")
+    def test_get_standings_joins_users_and_sorts(self, mock_get):
+        def side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/standings")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(len(data), 2)
+        self.assertEqual(data[0]["rank"], 1)
+        self.assertEqual(data[0]["team_name"], "Bob")
+        self.assertEqual(data[0]["fpts"], 925.08)
+        self.assertEqual(data[1]["rank"], 2)
+        self.assertEqual(data[1]["team_name"], "Alice's Aces")
+        self.assertEqual(data[1]["fpts_against"], 810.12)
+        self.assertEqual(data[1]["avatar_url"], "https://sleepercdn.com/avatars/thumbs/av1")
+
+    @patch("app.requests.get")
+    def test_get_matchups_pairs_teams(self, mock_get):
+        def side_effect(url, **kwargs):
+            if url.endswith("/matchups/8"):
+                return make_mock_response(SAMPLE_MATCHUPS)
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/matchups/8")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["week"], 8)
+        self.assertEqual(len(data["matchups"]), 1)
+        teams = data["matchups"][0]["teams"]
+        self.assertEqual(teams[0]["team_name"], "Bob")
+        self.assertEqual(teams[0]["points"], 131.65)
+        self.assertEqual(teams[1]["team_name"], "Alice's Aces")
+
+    def test_invalid_league_id_returns_400(self):
+        res = self.client.get("/api/standings?league_id=not-numeric")
+        self.assertEqual(res.status_code, 400)
+
+    def test_invalid_week_returns_400(self):
+        res = self.client.get("/api/matchups/25")
+        self.assertEqual(res.status_code, 400)
+
+    @patch("app.requests.get", side_effect=requests.Timeout("timed out"))
+    def test_timeout_returns_504(self, _mock_get):
+        res = self.client.get("/api/standings")
+        self.assertEqual(res.status_code, 504)
+
+    @patch("app.requests.get")
+    def test_get_playoff_odds_in_season(self, mock_get):
+        league_payload = {
+            **SAMPLE_LEAGUE,
+            "settings": {"playoff_week_start": 10, "playoff_teams": 1, "leg": 8},
+        }
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                week = int(url.rsplit("/", 1)[-1])
+                if week <= 7:
+                    return make_mock_response([
+                        {"roster_id": 1, "matchup_id": 1, "points": 115.0},
+                        {"roster_id": 2, "matchup_id": 1, "points": 135.0},
+                    ])
+                return make_mock_response([
+                    {"roster_id": 1, "matchup_id": 1, "points": 0},
+                    {"roster_id": 2, "matchup_id": 1, "points": 0},
+                ])
+            return make_mock_response(league_payload)
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/playoffs")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["playoff_teams"], 1)
+        self.assertEqual(data["completed_weeks"], 7)
+        self.assertEqual(data["remaining_weeks"], 2)
+        self.assertEqual(data["simulations"], 2000)
+        self.assertEqual(len(data["teams"]), 2)
+        bob = next(t for t in data["teams"] if t["roster_id"] == 2)
+        alice = next(t for t in data["teams"] if t["roster_id"] == 1)
+        self.assertGreater(bob["playoff_pct"], alice["playoff_pct"])
+        self.assertAlmostEqual(bob["playoff_pct"] + alice["playoff_pct"], 100.0, places=0)
+
+    @patch("app.requests.get")
+    def test_get_playoff_odds_completed_season(self, mock_get):
+        league_payload = {
+            **SAMPLE_LEAGUE,
+            "status": "complete",
+            "settings": {"playoff_week_start": 8, "playoff_teams": 1, "leg": 8},
+        }
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response(SAMPLE_MATCHUPS)
+            return make_mock_response(league_payload)
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/playoffs")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["remaining_weeks"], 0)
+        self.assertEqual(data["simulations"], 0)
+        self.assertEqual(data["teams"][0]["playoff_pct"], 100.0)
+        self.assertEqual(data["teams"][1]["playoff_pct"], 0.0)
+        self.assertIsNotNone(data["snapshot"])
+        self.assertTrue(data["snapshot"]["created"])
+
+        # Re-fetching the same week updates the existing snapshot without duplicating rows
+        res_again = self.client.get("/api/playoffs")
+        self.assertEqual(res_again.status_code, 200)
+        self.assertFalse(res_again.get_json()["snapshot"]["created"])
+
+        list_res = self.client.get("/api/snapshots")
+        self.assertEqual(list_res.status_code, 200)
+        list_data = list_res.get_json()
+        self.assertEqual(len(list_data["snapshots"]), 1)
+        self.assertEqual(list_data["snapshots"][0]["week"], 8)
+        self.assertEqual(len(list_data["trend"]), 2)
+
+        snap_id = list_data["snapshots"][0]["id"]
+        detail_res = self.client.get(f"/api/snapshots/{snap_id}")
+        self.assertEqual(detail_res.status_code, 200)
+        detail = detail_res.get_json()
+        self.assertEqual(len(detail["teams"]), 2)
+        self.assertEqual(detail["matchups"]["week"], 8)
+
+    @patch("app.requests.get")
+    def test_post_snapshot_and_missing_snapshot_404(self, mock_get):
+        def side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response(SAMPLE_MATCHUPS)
+            return make_mock_response(SAMPLE_LEAGUE)
+
+        mock_get.side_effect = side_effect
+        post_res = self.client.post("/api/snapshots")
+        self.assertEqual(post_res.status_code, 201)
+        self.assertIn("snapshot", post_res.get_json())
+
+        missing_res = self.client.get("/api/snapshots/9999")
+        self.assertEqual(missing_res.status_code, 404)
+
+    @patch("app.requests.get")
+    def test_get_top_players_by_position_and_caches_players(self, mock_get):
+        players_payload = {
+            "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
+            "p2": {"full_name": "Lamar Jackson", "position": "QB", "team": "BAL"},
+            "p3": {"full_name": "Ja'Marr Chase", "position": "WR", "team": "CIN"},
+            "DET": {"first_name": "Detroit", "last_name": "Lions", "position": "DEF", "team": "DET"},
+        }
+        players_fetch_count = 0
+
+        def side_effect(url, **kwargs):
+            nonlocal players_fetch_count
+            if url.endswith("/players/nfl"):
+                players_fetch_count += 1
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                week = int(url.rsplit("/", 1)[-1])
+                if week == 1:
+                    return make_mock_response([
+                        {
+                            "roster_id": 1,
+                            "starters": ["p1", "p3"],
+                            "players_points": {"p1": 28.4, "p3": 24.1},
+                        },
+                        {
+                            "roster_id": 2,
+                            "starters": ["p2", "DET"],
+                            "players_points": {"p2": 31.2, "DET": 12.0},
+                        },
+                    ])
+                if week == 2:
+                    return make_mock_response([
+                        {"roster_id": 1, "starters": ["p1"], "players_points": {"p1": 20.0}},
+                        {"roster_id": 2, "starters": ["p2"], "players_points": {"p2": 10.0}},
+                    ])
+                return make_mock_response([])
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "settings": {"playoff_week_start": 15, "leg": 2},
+            })
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/top-players?scope=season&limit=5")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(players_fetch_count, 1)
+
+        positions = {item["position"]: item["players"] for item in data["positions"]}
+        self.assertIn("QB", positions)
+        self.assertIn("WR", positions)
+        self.assertIn("DEF", positions)
+        self.assertEqual(positions["QB"][0]["name"], "Josh Allen")
+        self.assertEqual(positions["QB"][0]["total_points"], 48.4)
+        self.assertEqual(positions["QB"][1]["name"], "Lamar Jackson")
+        self.assertEqual(positions["DEF"][0]["name"], "Detroit Lions")
+
+        # Second call for a single week reuses the 24h SQLite players cache
+        week_res = self.client.get("/api/top-players?scope=week&week=1")
+        self.assertEqual(week_res.status_code, 200)
+        self.assertEqual(players_fetch_count, 1)
+        week_positions = {item["position"]: item["players"] for item in week_res.get_json()["positions"]}
+        self.assertEqual(week_positions["QB"][0]["name"], "Lamar Jackson")
+        self.assertEqual(week_positions["QB"][0]["total_points"], 31.2)
+
+        # Page 2 with limit=1 returns the #2 ranked QB while preserving rank
+        paged_res = self.client.get("/api/top-players?scope=season&position=QB&limit=1&page=2")
+        self.assertEqual(paged_res.status_code, 200)
+        paged_data = paged_res.get_json()
+        self.assertEqual(len(paged_data["positions"]), 1)
+        qb_group = paged_data["positions"][0]
+        self.assertEqual(qb_group["total_players"], 2)
+        self.assertEqual(qb_group["total_pages"], 2)
+        self.assertEqual(qb_group["players"][0]["rank"], 2)
+        self.assertEqual(qb_group["players"][0]["name"], "Lamar Jackson")
+
+    def test_top_players_invalid_scope_returns_400(self):
+        res = self.client.get("/api/top-players?scope=invalid")
+        self.assertEqual(res.status_code, 400)
+
+    @patch("app.requests.get")
+    def test_get_player_history_drafted_and_transactions(self, mock_get):
+        players_payload = {
+            "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
+        }
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if url.endswith("/drafts"):
+                return make_mock_response([
+                    {"draft_id": "d1", "season": "2026", "type": "snake"},
+                ])
+            if url.endswith("/draft/d1/picks"):
+                return make_mock_response([
+                    {
+                        "player_id": "p1",
+                        "picked_by": "u1",
+                        "roster_id": 1,
+                        "round": 3,
+                        "draft_slot": 4,
+                        "pick_no": 28,
+                        "is_keeper": False,
+                    }
+                ])
+            if "/transactions/" in url:
+                week = int(url.rsplit("/", 1)[-1])
+                if week == 5:
+                    return make_mock_response([
+                        {
+                            "transaction_id": "tx1",
+                            "type": "trade",
+                            "status": "complete",
+                            "created": 1700000000000,
+                            "adds": {"p1": 2},
+                            "drops": {"p1": 1},
+                            "settings": {},
+                        }
+                    ])
+                return make_mock_response([])
+            if "/matchups/" in url:
+                week = int(url.rsplit("/", 1)[-1])
+                if week == 1:
+                    return make_mock_response([
+                        {"roster_id": 1, "starters": ["p1"], "players_points": {"p1": 28.4}},
+                    ])
+                return make_mock_response([])
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "settings": {"playoff_week_start": 15, "leg": 5},
+            })
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/players/p1/history")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["player"]["name"], "Josh Allen")
+        self.assertEqual(data["player"]["total_points"], 28.4)
+        self.assertEqual(len(data["draft"]), 1)
+        self.assertEqual(data["draft"][0]["round"], 3)
+        self.assertEqual(data["draft"][0]["pick_no"], 28)
+        self.assertEqual(data["draft"][0]["team_name"], "Alice's Aces")
+        self.assertEqual(len(data["transactions"]), 1)
+        self.assertEqual(data["transactions"][0]["type"], "trade")
+        self.assertEqual(data["transactions"][0]["added_to_team"], "Bob")
+        self.assertEqual(len(data["weekly_scores"]), 1)
+        self.assertTrue(data["weekly_scores"][0]["started"])
+
+    def test_get_player_history_invalid_id(self):
+        res = self.client.get("/api/players/bad-id!/history")
+        self.assertEqual(res.status_code, 400)
+
+    @patch("app.requests.get")
+    def test_get_analytics_coach_efficiency_and_luck(self, mock_get):
+        players_payload = {
+            "qb1": {"full_name": "QB One", "position": "QB", "team": "BUF"},
+            "rb1": {"full_name": "RB One", "position": "RB", "team": "SF"},
+            "rb2": {"full_name": "RB Two", "position": "RB", "team": "DET"},
+        }
+        rosters = [
+            {**SAMPLE_ROSTERS[0], "settings": {**SAMPLE_ROSTERS[0]["settings"], "wins": 1, "losses": 0}},
+            {**SAMPLE_ROSTERS[1], "settings": {**SAMPLE_ROSTERS[1]["settings"], "wins": 0, "losses": 1}},
+        ]
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(rosters)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response([
+                    {
+                        "roster_id": 1,
+                        "starters": ["qb1", "rb1"],
+                        "players_points": {"qb1": 20.0, "rb1": 5.0, "rb2": 15.0},
+                    },
+                    {
+                        "roster_id": 2,
+                        "starters": ["qb1", "rb2"],
+                        "players_points": {"qb1": 10.0, "rb2": 12.0},
+                    },
+                ])
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "roster_positions": ["QB", "RB", "BN"],
+                "settings": {"playoff_week_start": 15, "leg": 1},
+            })
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/analytics")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        team1 = next(t for t in data["teams"] if t["roster_id"] == 1)
+        self.assertEqual(team1["actual_points"], 25.0)
+        self.assertEqual(team1["optimal_points"], 35.0)
+        self.assertEqual(team1["bench_points_lost"], 10.0)
+        self.assertEqual(team1["all_play_wins"], 1)
+        self.assertEqual(team1["all_play_win_pct"], 100.0)
+
+    @patch("app.requests.get")
+    def test_get_team_profile_and_missing_404(self, mock_get):
+        players_payload = {
+            "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
+            "p2": {"full_name": "Bench Guy", "position": "WR", "team": "NYJ"},
+        }
+        rosters = [
+            {
+                **SAMPLE_ROSTERS[0],
+                "starters": ["p1"],
+                "players": ["p1", "p2"],
+                "reserve": [],
+            },
+            SAMPLE_ROSTERS[1],
+        ]
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(rosters)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response([
+                    {"roster_id": 1, "players_points": {"p1": 30.0, "p2": 5.0}},
+                ])
+            return make_mock_response({**SAMPLE_LEAGUE, "settings": {"leg": 1}})
+
+        mock_get.side_effect = side_effect
+        res = self.client.get("/api/teams/1")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["starters"][0]["name"], "Josh Allen")
+        self.assertEqual(data["bench"][0]["name"], "Bench Guy")
+        self.assertEqual(data["positional_breakdown"][0]["position"], "QB")
+
+        missing = self.client.get("/api/teams/99")
+        self.assertEqual(missing.status_code, 404)
+
+    @patch("app.requests.get")
+    def test_get_draft_report_brackets_and_seasons(self, mock_get):
+        players_payload = {
+            "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
+            "p2": {"full_name": "Late QB", "position": "QB", "team": "NYJ"},
+        }
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if url.endswith("/drafts"):
+                return make_mock_response([{"draft_id": "d1", "season": "2026", "type": "snake"}])
+            if url.endswith("/draft/d1/picks"):
+                return make_mock_response([
+                    {"player_id": "p1", "picked_by": "u1", "roster_id": 1, "round": 1, "pick_no": 1},
+                    {"player_id": "p2", "picked_by": "u2", "roster_id": 2, "round": 5, "pick_no": 10},
+                ])
+            if url.endswith("/winners_bracket"):
+                return make_mock_response([{"r": 1, "m": 1, "t1": 2, "t2": 1, "w": 2, "l": 1, "p": 1}])
+            if url.endswith("/losers_bracket"):
+                return make_mock_response([])
+            if "/matchups/" in url:
+                return make_mock_response([
+                    {"roster_id": 1, "players_points": {"p1": 10.0}},
+                    {"roster_id": 2, "players_points": {"p2": 50.0}},
+                ])
+            if url.endswith("/league/prev1"):
+                return make_mock_response({
+                    **SAMPLE_LEAGUE,
+                    "league_id": "prev1",
+                    "season": "2025",
+                    "status": "complete",
+                    "previous_league_id": None,
+                })
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "status": "complete",
+                "previous_league_id": "prev1",
+                "settings": {"leg": 1},
+            })
+
+        mock_get.side_effect = side_effect
+
+        draft_res = self.client.get("/api/draft-report")
+        self.assertEqual(draft_res.status_code, 200)
+        draft_data = draft_res.get_json()
+        self.assertEqual(draft_data["steals"][0]["name"], "Late QB")
+        self.assertEqual(draft_data["busts"][0]["name"], "Josh Allen")
+
+        bracket_res = self.client.get("/api/brackets")
+        self.assertEqual(bracket_res.status_code, 200)
+        bracket_data = bracket_res.get_json()
+        self.assertEqual(bracket_data["winners_bracket"][0]["matches"][0]["winner_roster_id"], 2)
+
+        seasons_res = self.client.get("/api/seasons")
+        self.assertEqual(seasons_res.status_code, 200)
+        seasons_data = seasons_res.get_json()
+        self.assertEqual(len(seasons_data["seasons"]), 2)
+        self.assertEqual(seasons_data["seasons"][0]["season"], "2026")
+        self.assertEqual(seasons_data["seasons"][1]["season"], "2025")
+        self.assertEqual(seasons_data["all_time"][0]["championships"], 2)
+
+    @patch("app.requests.get")
+    def test_multi_season_player_stats_sync_and_projections(self, mock_get):
+        players_payload = {
+            "p1": {"full_name": "Josh Allen", "position": "QB", "team": "BUF"},
+        }
+        prev_matchup_fetches = 0
+
+        def side_effect(url, **kwargs):
+            nonlocal prev_matchup_fetches
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if url.endswith("/drafts"):
+                return make_mock_response([])
+            if "/transactions/" in url:
+                return make_mock_response([])
+            if "/league/prev2025/matchups/" in url:
+                prev_matchup_fetches += 1
+                return make_mock_response([
+                    {"roster_id": 1, "starters": ["p1"], "players_points": {"p1": 20.0}},
+                ])
+            if "/matchups/" in url:
+                return make_mock_response([
+                    {"roster_id": 1, "starters": ["p1"], "players_points": {"p1": 30.0}},
+                ])
+            if url.endswith("/league/prev2025"):
+                return make_mock_response({
+                    **SAMPLE_LEAGUE,
+                    "league_id": "prev2025",
+                    "season": "2025",
+                    "status": "complete",
+                    "previous_league_id": None,
+                    "settings": {"playoff_week_start": 15, "leg": 2},
+                })
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "previous_league_id": "prev2025",
+                "settings": {"playoff_week_start": 15, "leg": 2},
+            })
+
+        mock_get.side_effect = side_effect
+
+        top_res = self.client.get("/api/top-players?scope=season&limit=10")
+        self.assertEqual(top_res.status_code, 200)
+        top_data = top_res.get_json()
+        self.assertEqual(len(top_data["synced_seasons"]), 2)
+        self.assertEqual(prev_matchup_fetches, 2)
+
+        qb = top_data["positions"][0]["players"][0]
+        # 2025 PPG=20.0, 2026 PPG=30.0, recent_4=30.0 -> 0.2*20 + 0.3*30 + 0.5*30 = 28.0
+        self.assertEqual(qb["projected_ppg"], 28.0)
+        self.assertEqual(qb["yoy_delta_pct"], 50.0)
+        self.assertEqual(qb["boom_pct"], 100.0)
+
+        # Subsequent player history query reuses stored completed 2025 stats without re-fetching
+        hist_res = self.client.get("/api/players/p1/history")
+        self.assertEqual(hist_res.status_code, 200)
+        self.assertEqual(prev_matchup_fetches, 2)
+        career = hist_res.get_json()["career"]
+        self.assertEqual(career["projected_ppg"], 28.0)
+        self.assertEqual(len(career["seasons"]), 2)
+        self.assertEqual(career["seasons"][0]["season"], "2026")
+        self.assertEqual(career["seasons"][1]["season"], "2025")
+
+        # Explicit sync endpoint refreshes all linked seasons
+        sync_res = self.client.post("/api/player-stats/sync")
+        self.assertEqual(sync_res.status_code, 200)
+        self.assertEqual(prev_matchup_fetches, 4)
+
+    @patch("app.requests.get")
+    def test_trades_waivers_advisor_and_rivalries_awards(self, mock_get):
+        players_payload = {
+            "qb1": {"full_name": "Starter QB", "position": "QB", "team": "BUF"},
+            "wr1": {"full_name": "Starter WR", "position": "WR", "team": "CIN"},
+            "wr2": {"full_name": "Bench WR", "position": "WR", "team": "MIN"},
+            "rb1": {"full_name": "Traded RB", "position": "RB", "team": "DET"},
+            "fa_rb": {"full_name": "Waiver Gem RB", "position": "RB", "team": "GB"},
+        }
+        rosters = [
+            {
+                **SAMPLE_ROSTERS[0],
+                "settings": {**SAMPLE_ROSTERS[0]["settings"], "wins": 2, "losses": 0},
+                "starters": ["qb1", "wr1"],
+                "players": ["qb1", "wr1", "wr2", "rb1"],
+                "reserve": [],
+            },
+            {
+                **SAMPLE_ROSTERS[1],
+                "settings": {**SAMPLE_ROSTERS[1]["settings"], "wins": 0, "losses": 2},
+                "starters": ["qb1"],
+                "players": ["qb1"],
+                "reserve": [],
+            },
+        ]
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(rosters)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/transactions/" in url:
+                week = int(url.rsplit("/", 1)[-1])
+                if week == 1:
+                    return make_mock_response([
+                        {
+                            "transaction_id": "tr1",
+                            "type": "trade",
+                            "status": "complete",
+                            "created": 1700000000000,
+                            "roster_ids": [1, 2],
+                            "adds": {"rb1": 1, "wr2": 2},
+                            "drops": {"rb1": 2, "wr2": 1},
+                        },
+                        {
+                            "transaction_id": "w1",
+                            "type": "waiver",
+                            "status": "complete",
+                            "adds": {"wr2": 1},
+                            "settings": {"waiver_bid": 18},
+                        },
+                        {
+                            "transaction_id": "fa1",
+                            "type": "free_agent",
+                            "status": "complete",
+                            "adds": {"fa_rb": 2},
+                            "settings": {},
+                        },
+                    ])
+                return make_mock_response([])
+            if "/matchups/" in url:
+                week = int(url.rsplit("/", 1)[-1])
+                if week == 1:
+                    return make_mock_response([
+                        {
+                            "roster_id": 1,
+                            "matchup_id": 1,
+                            "points": 32.0,
+                            "starters": ["qb1", "wr1"],
+                            "players_points": {"qb1": 20.0, "wr1": 12.0, "wr2": 22.0, "rb1": 18.0},
+                        },
+                        {
+                            "roster_id": 2,
+                            "matchup_id": 1,
+                            "points": 25.0,
+                            "starters": ["qb1"],
+                            "players_points": {"qb1": 25.0, "fa_rb": 19.0},
+                        },
+                    ])
+                return make_mock_response([
+                    {
+                        "roster_id": 1,
+                        "matchup_id": 1,
+                        "points": 38.0,
+                        "starters": ["qb1", "wr1"],
+                        "players_points": {"qb1": 26.0, "wr1": 12.0, "wr2": 24.0, "rb1": 21.0},
+                    },
+                    {
+                        "roster_id": 2,
+                        "matchup_id": 1,
+                        "points": 20.0,
+                        "starters": ["qb1"],
+                        "players_points": {"qb1": 20.0, "fa_rb": 17.0},
+                    },
+                ])
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "roster_positions": ["QB", "WR", "BN"],
+                "settings": {"playoff_week_start": 15, "leg": 2},
+            })
+
+        mock_get.side_effect = side_effect
+
+        trades_res = self.client.get("/api/trades")
+        self.assertEqual(trades_res.status_code, 200)
+        trades_json = trades_res.get_json()
+        trades = trades_json["trades"]
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]["winner_roster_id"], 1)
+        self.assertEqual(len(trades_json["pickups"]), 2)
+        self.assertEqual(trades_json["pickups"][0]["name"], "Bench WR")
+        self.assertEqual(trades_json["pickups"][0]["type"], "waiver")
+        self.assertEqual(trades_json["pickups"][0]["waiver_bid"], 18)
+        self.assertEqual(trades_json["pickups"][0]["post_pickup_points"], 46.0)
+        self.assertEqual(trades_json["pickups"][1]["name"], "Waiver Gem RB")
+        self.assertEqual(trades_json["pickups"][1]["type"], "free_agent")
+        self.assertEqual(trades_json["pickups"][1]["post_pickup_points"], 36.0)
+
+        pickups_res = self.client.get("/api/pickups")
+        self.assertEqual(pickups_res.status_code, 200)
+        self.assertEqual(len(pickups_res.get_json()["pickups"]), 2)
+
+        waivers_res = self.client.get("/api/waivers")
+        self.assertEqual(waivers_res.status_code, 200)
+        waivers = waivers_res.get_json()["positions"]
+        self.assertEqual(waivers[0]["position"], "RB")
+        self.assertEqual(waivers[0]["players"][0]["name"], "Waiver Gem RB")
+
+        advisor_res = self.client.get("/api/advisor/1")
+        self.assertEqual(advisor_res.status_code, 200)
+        advice = advisor_res.get_json()
+        self.assertEqual(len(advice["recommendations"]), 1)
+        self.assertEqual(advice["recommendations"][0]["start_player"]["name"], "Bench WR")
+        self.assertEqual(advice["recommendations"][0]["sit_player"]["name"], "Starter WR")
+
+        ra_res = self.client.get("/api/rivalries-awards")
+        self.assertEqual(ra_res.status_code, 200)
+        ra = ra_res.get_json()
+        self.assertEqual(ra["awards"]["highest_score"]["points"], 38.0)
+        self.assertEqual(ra["awards"]["biggest_blowout"]["margin"], 18.0)
+        self.assertEqual(ra["awards"]["closest_matchup"]["margin"], 7.0)
+        self.assertEqual(ra["awards"]["longest_win_streak"]["streak"], 2)
+        self.assertEqual(ra["h2h"]["matrix"]["u1"]["u2"]["wins"], 2)
+        self.assertEqual(len(ra["h2h"]["matrix"]["u1"]["u2"]["games"]), 2)
+        self.assertEqual(ra["h2h"]["matrix"]["u1"]["u2"]["games"][0]["week"], 2)
+        self.assertEqual(ra["h2h"]["matrix"]["u1"]["u2"]["games"][0]["result"], "W")
+
+    @patch("app.requests.get")
+    def test_multi_season_draft_report_history(self, mock_get):
+        players_payload = {
+            "p1": {"full_name": "QB One", "position": "QB", "team": "BUF"},
+            "p2": {"full_name": "Late QB", "position": "QB", "team": "NYJ"},
+        }
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if url.endswith("/league/1389533742569127936/drafts"):
+                return make_mock_response([{"draft_id": "d2026", "season": "2026", "type": "snake"}])
+            if url.endswith("/league/2025000/drafts"):
+                return make_mock_response([{"draft_id": "d2025", "season": "2025", "type": "snake"}])
+            if url.endswith("/league/2024000/drafts"):
+                return make_mock_response([{"draft_id": "d2024", "season": "2024", "type": "snake"}])
+            if url.endswith("/draft/d2026/picks"):
+                return make_mock_response([
+                    {"player_id": "p1", "picked_by": "u1", "roster_id": 1, "round": 1, "pick_no": 1},
+                    {"player_id": "p2", "picked_by": "u2", "roster_id": 2, "round": 5, "pick_no": 10},
+                ])
+            if url.endswith("/draft/d2025/picks"):
+                return make_mock_response([
+                    {"player_id": "p2", "picked_by": "u1", "roster_id": 1, "round": 1, "pick_no": 1},
+                    {"player_id": "p1", "picked_by": "u2", "roster_id": 2, "round": 6, "pick_no": 12},
+                ])
+            if url.endswith("/draft/d2024/picks"):
+                return make_mock_response([
+                    {"player_id": "p1", "picked_by": "u1", "roster_id": 1, "round": 4, "pick_no": 8},
+                    {"player_id": "p2", "picked_by": "u2", "roster_id": 2, "round": 1, "pick_no": 2},
+                ])
+            if "/league/2024000/matchups/" in url:
+                return make_mock_response([
+                    {"roster_id": 1, "players_points": {"p1": 45.0, "p2": 5.0}},
+                ])
+            if "/league/2025000/matchups/" in url:
+                return make_mock_response([
+                    {"roster_id": 2, "players_points": {"p1": 40.0, "p2": 8.0}},
+                ])
+            if "/matchups/" in url:
+                return make_mock_response([
+                    {"roster_id": 1, "players_points": {"p1": 10.0, "p2": 50.0}},
+                ])
+            if url.endswith("/league/2024000"):
+                return make_mock_response({
+                    **SAMPLE_LEAGUE,
+                    "league_id": "2024000",
+                    "season": "2024",
+                    "status": "complete",
+                    "previous_league_id": None,
+                    "settings": {"playoff_week_start": 15, "leg": 1},
+                })
+            if url.endswith("/league/2025000"):
+                return make_mock_response({
+                    **SAMPLE_LEAGUE,
+                    "league_id": "2025000",
+                    "season": "2025",
+                    "status": "complete",
+                    "previous_league_id": "2024000",
+                    "settings": {"playoff_week_start": 15, "leg": 1},
+                })
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "previous_league_id": "2025000",
+                "settings": {"playoff_week_start": 15, "leg": 1},
+            })
+
+        mock_get.side_effect = side_effect
+
+        res_2025 = self.client.get("/api/draft-report?target_league_id=2025000")
+        self.assertEqual(res_2025.status_code, 200)
+        d2025 = res_2025.get_json()
+        self.assertEqual(d2025["draft"]["season"], "2025")
+        self.assertEqual(len(d2025["seasons"]), 3)
+        self.assertEqual(d2025["steals"][0]["name"], "QB One")
+        self.assertEqual(d2025["steals"][0]["season"], "2025")
+
+        res_2024 = self.client.get("/api/draft-report?target_league_id=2024000")
+        self.assertEqual(res_2024.status_code, 200)
+        d2024 = res_2024.get_json()
+        self.assertEqual(d2024["draft"]["season"], "2024")
+        self.assertEqual(d2024["busts"][0]["name"], "Late QB")
+
+        res_all = self.client.get("/api/draft-report?target_league_id=all")
+        self.assertEqual(res_all.status_code, 200)
+        dall = res_all.get_json()
+        self.assertEqual(dall["target_league_id"], "all")
+        self.assertEqual(len(dall["picks"]), 6)
+        self.assertEqual(len(dall["manager_grades"]), 2)
+        self.assertEqual(dall["manager_grades"][0]["picks_count"], 3)
+
+    @patch("app.requests.get")
+    def test_dynasty_hub_and_user_leagues_lookup(self, mock_get):
+        players_payload = {
+            "p1": {"full_name": "Young WR", "position": "WR", "team": "CIN", "age": 23, "years_exp": 2},
+            "p2": {"full_name": "Rookie RB", "position": "RB", "team": "DET", "age": 21, "years_exp": 0},
+            "p3": {"full_name": "Vet QB", "position": "QB", "team": "LAR", "age": 31, "years_exp": 9},
+        }
+        rosters = [
+            {
+                **SAMPLE_ROSTERS[0],
+                "starters": ["p1"],
+                "players": ["p1", "p2"],
+                "taxi": ["p2"],
+                "reserve": [],
+            },
+            {
+                **SAMPLE_ROSTERS[1],
+                "starters": ["p3"],
+                "players": ["p3"],
+                "taxi": [],
+                "reserve": [],
+            },
+        ]
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(rosters)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if url.endswith("/traded_picks"):
+                return make_mock_response([
+                    {"season": "2027", "round": 1, "roster_id": 2, "previous_owner_id": 2, "owner_id": 1},
+                ])
+            if url.endswith("/drafts"):
+                return make_mock_response([{"draft_id": "d1", "status": "complete"}])
+            if url.endswith("/user/emil"):
+                return make_mock_response({"user_id": "u99", "username": "emil", "display_name": "Emil"})
+            if url.endswith("/user/u99/leagues/nfl/2026"):
+                return make_mock_response([
+                    {"league_id": "1332078771972345856", "name": "Dynasty Empire", "season": "2026", "status": "in_season", "total_rosters": 12, "settings": {"type": 2}},
+                    {"league_id": "1389533742569127936", "name": "Redraft League", "season": "2026", "status": "in_season", "total_rosters": 10, "settings": {"type": 0}},
+                ])
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "league_id": "1332078771972345856",
+                "name": "Dynasty Empire",
+                "settings": {"type": 2, "playoff_week_start": 15, "taxi_slots": 4, "leg": 8},
+            })
+
+        mock_get.side_effect = side_effect
+
+        dyn_res = self.client.get("/api/dynasty?league_id=1332078771972345856")
+        self.assertEqual(dyn_res.status_code, 200)
+        dyn = dyn_res.get_json()
+        self.assertEqual(dyn["league"]["league_type"], "dynasty")
+        self.assertEqual(dyn["num_rounds"], 3)
+        self.assertEqual(dyn["future_seasons"], ["2027", "2028", "2029"])
+        alice = next(t for t in dyn["teams"] if t["roster_id"] == 1)
+        bob = next(t for t in dyn["teams"] if t["roster_id"] == 2)
+        self.assertEqual(alice["avg_age"], 22.0)
+        self.assertEqual(alice["young_core"], 2)
+        self.assertEqual(alice["taxi_players"][0]["name"], "Rookie RB")
+        self.assertEqual(alice["first_rounders"], 4)
+        self.assertEqual(alice["net_pick_delta"], 1)
+        self.assertEqual(bob["first_rounders"], 2)
+        self.assertEqual(bob["net_pick_delta"], -1)
+
+        user_res = self.client.get("/api/user-leagues?username=emil&season=2026")
+        self.assertEqual(user_res.status_code, 200)
+        leagues = user_res.get_json()["leagues"]
+        self.assertEqual(len(leagues), 2)
+        self.assertEqual(leagues[0]["league_type"], "dynasty")
+
+    def test_serve_frontend_spa_and_api_404(self):
+        dist_dir = os.path.join(self._tmpdir.name, "dist")
+        assets_dir = os.path.join(dist_dir, "assets")
+        os.makedirs(assets_dir, exist_ok=True)
+        with open(os.path.join(dist_dir, "index.html"), "w", encoding="utf-8") as fh:
+            fh.write("<html><body>Dashboard SPA</body></html>")
+        with open(os.path.join(assets_dir, "app.js"), "w", encoding="utf-8") as fh:
+            fh.write("console.log('ok');")
+
+        prev_dist = backend_app.app.config.get("FRONTEND_DIST_DIR")
+        backend_app.app.config["FRONTEND_DIST_DIR"] = dist_dir
+        try:
+            root_res = self.client.get("/")
+            self.assertEqual(root_res.status_code, 200)
+            self.assertIn(b"Dashboard SPA", root_res.data)
+
+            asset_res = self.client.get("/assets/app.js")
+            self.assertEqual(asset_res.status_code, 200)
+            self.assertIn(b"console.log", asset_res.data)
+
+            spa_res = self.client.get("/dynasty")
+            self.assertEqual(spa_res.status_code, 200)
+            self.assertIn(b"Dashboard SPA", spa_res.data)
+
+            api_missing = self.client.get("/api/does-not-exist")
+            self.assertEqual(api_missing.status_code, 404)
+            self.assertEqual(api_missing.get_json(), {"error": "Not found"})
+        finally:
+            if prev_dist is None:
+                backend_app.app.config.pop("FRONTEND_DIST_DIR", None)
+            else:
+                backend_app.app.config["FRONTEND_DIST_DIR"] = prev_dist
+
+
+if __name__ == "__main__":
+    unittest.main()

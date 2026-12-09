@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: sleeper-league-dashboard
+    runtime: python
+    buildCommand: npm --prefix frontend ci && npm --prefix frontend run build && pip install -r backend/requirements.txt
+    startCommand: gunicorn --chdir backend app:app --workers 1 --threads 4 --bind 0.0.0.0:$PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.8
+      - key: LEAGUE_ID
+        value: "1389533742569127936"
+      - key: DYNASTY_LEAGUE_ID
+        value: "1332078771972345856"
+      - key: SNAPSHOT_DB_PATH
+        value: /var/data/sleeper.db
+      - key: RUN_SNAPSHOT_WORKER_ON_IMPORT
+        value: "true"
+    disk:
+      name: sleeper-data
+      mountPath: /var/data
+      sizeGB: 1
