@@ -7,6 +7,7 @@ from sleeper_client import SleeperAPIError
 from .base import FantasyProvider, provider_get_json, rank_and_index_teams
 
 ESPN_BASE_URL = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons"
+ESPN_HISTORY_URL = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/leagueHistory"
 
 
 class EspnProvider(FantasyProvider):
@@ -42,13 +43,20 @@ class EspnProvider(FantasyProvider):
         self, league_id: str, season: int, views: list[str], auth: dict[str, str] | None = None
     ) -> dict[str, Any]:
         lid = self._validate_league_id(league_id)
-        url = f"{ESPN_BASE_URL}/{season}/segments/0/leagues/{lid}"
+        if season < 2018:
+            url = f"{ESPN_HISTORY_URL}/{lid}"
+            params: list[tuple[str, Any]] = [("seasonId", season), *[("view", v) for v in views]]
+        else:
+            url = f"{ESPN_BASE_URL}/{season}/segments/0/leagues/{lid}"
+            params = [("view", v) for v in views]
         data = provider_get_json(
             url,
             provider_label="ESPN",
-            params=[("view", v) for v in views],
+            params=params,
             cookies=self._cookies(auth),
         )
+        if isinstance(data, list):
+            data = data[0] if data and isinstance(data[0], dict) else None
         if not isinstance(data, dict):
             raise SleeperAPIError("Unexpected league payload from ESPN", 502)
         return data

@@ -55,6 +55,7 @@ CACHEABLE_API_PREFIXES = (
     "/api/user-leagues",
     "/api/dynasty",
     "/api/weekly-history",
+    "/api/espn-archive",
     "/league",
     "/standings",
     "/matchups/",

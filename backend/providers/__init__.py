@@ -3,6 +3,7 @@
 from typing import Any
 
 from sleeper_client import SleeperAPIError
+from .archive import ArchiveProvider, get_archive_summary
 from .base import FantasyProvider
 from .espn import EspnProvider
 from .fleaflicker import FleaFlickerProvider
@@ -14,6 +15,7 @@ PROVIDERS: dict[str, FantasyProvider] = {
     "yahoo": YahooProvider(),
     "fleaflicker": FleaFlickerProvider(),
     "mfl": MflProvider(),
+    "archive": ArchiveProvider(),
 }
 
 SLEEPER_METADATA: dict[str, Any] = {

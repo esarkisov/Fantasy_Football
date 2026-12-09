@@ -89,20 +89,27 @@ export default function ChampionsView({
   league,
   leagueId,
   seasonsData,
+  espnArchiveData,
   loading,
   onSelectSeason,
+  onSelectArchiveSeason,
   onSelectTeam,
 }) {
   const seasons = seasonsData?.seasons || [];
   const allTime = seasonsData?.all_time || [];
+  const espnArchiveSeasons = espnArchiveData?.seasons || [];
+  const espnArchiveAllTime = espnArchiveData?.all_time || [];
 
   const isRedraftTrophyLeague =
     leagueId === REDRAFT_LEAGUE_ID ||
+    leagueId === '384444' ||
     seasons.some((s) => s.league_id === REDRAFT_LEAGUE_ID) ||
-    (league?.name || '').toLowerCase().includes('clown');
+    (league?.name || '').toLowerCase().includes('clown') ||
+    (league?.name || '').toLowerCase().includes('dummies');
 
-  // Map Sleeper seasons by year so live Sleeper stats merge cleanly with trophy plaques
+  // Map Sleeper and ESPN Archive seasons by year so live/archived stats merge cleanly
   const sleeperBySeason = new Map(seasons.map((s) => [String(s.season), s]));
+  const archiveBySeason = new Map(espnArchiveSeasons.map((s) => [String(s.season), s]));
 
   const mergedCompleted = [];
   const seenSeasons = new Set();
@@ -130,14 +137,16 @@ export default function ChampionsView({
     for (const plaque of TROPHY_HISTORY) {
       if (seenSeasons.has(plaque.season)) continue;
       const matchingSleeper = sleeperBySeason.get(plaque.season);
+      const matchingArchive = archiveBySeason.get(plaque.season);
+      const backing = matchingSleeper || matchingArchive;
       mergedCompleted.push({
-        league_id: matchingSleeper?.league_id || `trophy-${plaque.season}`,
+        league_id: matchingSleeper?.league_id || matchingArchive?.league_id || `trophy-${plaque.season}`,
         season: plaque.season,
-        name: matchingSleeper?.name || 'Clown Football for Clowns',
+        name: backing?.name || 'Clown Football for Clowns',
         status: 'complete',
-        source: matchingSleeper ? 'sleeper' : 'trophy',
+        source: matchingSleeper ? 'sleeper' : matchingArchive ? 'archive' : 'trophy',
         champion_name: plaque.team_name,
-        champion: matchingSleeper?.champion || {
+        champion: backing?.champion || {
           team_name: plaque.team_name,
           display_name: plaque.display_name,
           avatar_url: null,
@@ -145,10 +154,9 @@ export default function ChampionsView({
         plaque_team_name: plaque.team_name,
         plaque_manager: plaque.display_name,
         canonical_manager: plaque.canonical_manager,
-        runner_up: matchingSleeper?.runner_up || null,
-        third_place: matchingSleeper?.third_place || null,
-        top_scorer: matchingSleeper?.top_scorer || null,
-        canViewSeason: Boolean(matchingSleeper?.league_id),
+        runner_up: backing?.runner_up || null,
+        third_place: backing?.third_place || null,
+        top_scorer: backing?.top_scorer || null,
       });
       seenSeasons.add(plaque.season);
     }
@@ -285,6 +293,14 @@ export default function ChampionsView({
                       >
                         View {item.season}
                       </button>
+                    ) : item.source === 'archive' && onSelectArchiveSeason ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary modal-close"
+                        onClick={() => onSelectArchiveSeason(item.season)}
+                      >
+                        View {item.season}
+                      </button>
                     ) : (
                       <span className="badge">Trophy Archive</span>
                     )}
@@ -405,6 +421,72 @@ export default function ChampionsView({
                     </td>
                     <td className="manager-name">{row.years.join(', ')}</td>
                     <td className="manager-name">{row.teams.join(' · ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {isRedraftTrophyLeague && espnArchiveAllTime.length > 0 && (
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>ESPN-Era All-Time Standings (2013–2023 · {espnArchiveSeasons.length} Seasons)</h2>
+              <div className="manager-name">
+                Career wins, losses, points, and titles published from ESPN league #384444
+              </div>
+            </div>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Manager / Team</th>
+                  <th className="num">Titles</th>
+                  <th className="num">2nd</th>
+                  <th className="num">Seasons</th>
+                  <th className="num">Career Record</th>
+                  <th className="num">Win %</th>
+                  <th className="num">Career PF</th>
+                  <th className="num">Career PA</th>
+                </tr>
+              </thead>
+              <tbody>
+                {espnArchiveAllTime.map((entry, idx) => (
+                  <tr key={entry.owner_id || entry.display_name}>
+                    <td>
+                      <span className={`rank-pill ${idx === 0 && entry.championships > 0 ? 'rank-1' : ''}`}>
+                        {idx + 1}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="team-cell">
+                        <Avatar src={entry.avatar_url} name={entry.team_name} />
+                        <div>
+                          <div className="team-name">{entry.team_name}</div>
+                          <div className="manager-name">{entry.display_name}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="num">
+                      {entry.championships > 0 ? (
+                        <span className="badge champion-year-badge">{entry.championships}</span>
+                      ) : (
+                        '0'
+                      )}
+                    </td>
+                    <td className="num">{entry.runner_ups ?? 0}</td>
+                    <td className="num">{entry.seasons_played}</td>
+                    <td className="num">
+                      {entry.wins}-{entry.losses}
+                      {entry.ties > 0 ? `-${entry.ties}` : ''}
+                    </td>
+                    <td className="num">{entry.win_pct.toFixed(1)}%</td>
+                    <td className="num">{entry.fpts.toFixed(2)}</td>
+                    <td className="num">{entry.fpts_against.toFixed(2)}</td>
                   </tr>
                 ))}
               </tbody>

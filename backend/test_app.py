@@ -1211,10 +1211,26 @@ class BackendAppTests(unittest.TestCase):
         res = self.client.get("/api/providers")
         self.assertEqual(res.status_code, 200)
         ids = [p["id"] for p in res.get_json()["providers"]]
-        self.assertEqual(ids, ["sleeper", "espn", "yahoo", "fleaflicker", "mfl"])
+        self.assertEqual(ids, ["sleeper", "espn", "yahoo", "fleaflicker", "mfl", "archive"])
 
         bad = self.client.get("/api/league?source=unknown&league_id=123")
         self.assertEqual(bad.status_code, 400)
+
+    def test_espn_archive_endpoints(self):
+        arch = self.client.get("/api/espn-archive")
+        self.assertEqual(arch.status_code, 200)
+        arch_data = arch.get_json()
+        self.assertEqual(len(arch_data["seasons"]), 11)
+        self.assertIn("2013", arch_data["available_seasons"])
+        self.assertIn("2023", arch_data["available_seasons"])
+
+        st = self.client.get("/api/standings?source=archive&league_id=384444&season=2013")
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(len(st.get_json()), 10)
+
+        mk = self.client.get("/api/matchups/1?source=archive&league_id=384444&season=2023")
+        self.assertEqual(mk.status_code, 200)
+        self.assertEqual(len(mk.get_json()["matchups"]), 6)
 
     @patch("app.http_session.get")
     def test_espn_provider_league_standings_and_matchups(self, mock_get):

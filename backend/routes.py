@@ -76,6 +76,11 @@ def get_providers():
     return jsonify({"providers": providers.list_providers()})
 
 
+@api_bp.route('/api/espn-archive', methods=['GET'])
+def get_espn_archive():
+    return jsonify(providers.get_archive_summary())
+
+
 @api_bp.route('/league', methods=['GET'])
 @api_bp.route('/api/league', methods=['GET'])
 def get_league():

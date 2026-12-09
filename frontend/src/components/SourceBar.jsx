@@ -67,6 +67,23 @@ export const FANTASY_SOURCES = [
     ],
     supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'faq']),
   },
+  {
+    id: 'archive',
+    label: 'ESPN Archive (2013–2023)',
+    requiresSeason: true,
+    placeholder: '384444',
+    hint: 'Published 2013–2023 ESPN archive for Clown Football for Clowns — instant loads, no login required.',
+    authFields: [],
+    supportedTabs: new Set([
+      'standings',
+      'matchups',
+      'playoffs',
+      'history',
+      'analytics',
+      'champions',
+      'faq',
+    ]),
+  },
 ];
 
 export const SOURCE_MAP = Object.fromEntries(FANTASY_SOURCES.map((s) => [s.id, s]));
@@ -98,6 +115,32 @@ export default function SourceBar({
 
   if (!cfg || source === 'sleeper') return null;
 
+  if (source === 'archive') {
+    const archiveYears = [2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016, 2015, 2014, 2013];
+    return (
+      <section className="card source-bar">
+        <div className="source-bar-form">
+          <div className="source-bar-main">
+            <span className="badge badge-accent">Clown Football for Clowns · ESPN Archive</span>
+            <div className="position-filters" style={{ marginBottom: 0 }}>
+              {archiveYears.map((yr) => (
+                <button
+                  key={yr}
+                  type="button"
+                  className={`badge filter-pill ${season === yr ? 'active' : ''}`}
+                  onClick={() => onChangeSeason(yr)}
+                >
+                  {yr}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="manager-name">{cfg.hint}</div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="card source-bar">
       <form className="source-bar-form" onSubmit={onSubmit}>
@@ -117,7 +160,7 @@ export default function SourceBar({
               onChange={(e) => onChangeSeason(Number(e.target.value))}
               aria-label="Season Year"
             >
-              {[2026, 2025, 2024, 2023, 2022].map((yr) => (
+              {[2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016, 2015, 2014, 2013].map((yr) => (
                 <option key={yr} value={yr}>
                   {yr} Season
                 </option>

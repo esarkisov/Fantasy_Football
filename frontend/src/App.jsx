@@ -49,11 +49,18 @@ function readUrlState() {
         ? /^\d+$/.test(rawLeague)
           ? rawLeague
           : DEFAULT_LEAGUE_ID
+        : source === 'archive'
+        ? rawLeague || '384444'
         : rawLeague;
     return {
       source,
       leagueId: validLeague,
-      season: rawSeason >= 2000 && rawSeason <= 2035 ? rawSeason : 2025,
+      season:
+        rawSeason >= 2000 && rawSeason <= 2035
+          ? rawSeason
+          : source === 'archive'
+          ? 2023
+          : 2025,
       tab: VALID_TABS.has(rawTab) ? rawTab : 'standings',
     };
   } catch {
@@ -135,6 +142,7 @@ export default function App() {
   const [draftBracketsError, setDraftBracketsError] = useState('');
   const [draftTargetLeagueId, setDraftTargetLeagueId] = useState('');
   const [seasonsData, setSeasonsData] = useState(null);
+  const [espnArchiveData, setEspnArchiveData] = useState(null);
   const [syncingSeasons, setSyncingSeasons] = useState(false);
   const [tradesData, setTradesData] = useState(null);
   const [waiversData, setWaiversData] = useState(null);
@@ -213,6 +221,14 @@ export default function App() {
     setAnalyticsData(null);
     if (nextSource === 'sleeper') {
       setLeagueId(DEFAULT_LEAGUE_ID);
+    } else if (nextSource === 'archive') {
+      setLeagueId('384444');
+      setExternalLeagueInput('384444');
+      setExternalSeason((prev) => (prev >= 2013 && prev <= 2023 ? prev : 2023));
+      const supported = SOURCE_MAP.archive?.supportedTabs;
+      if (supported && !supported.has(activeTab)) {
+        setActiveTab('standings');
+      }
     } else {
       setLeagueId('');
       setExternalLeagueInput('');
@@ -327,6 +343,14 @@ export default function App() {
     loadTeamProfile();
     return () => controller.abort();
   }, [selectedTeam, leagueId, modalLeagueId, refreshTick]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchJson('/api/espn-archive', 'Failed to load ESPN archive', controller.signal)
+      .then((json) => setEspnArchiveData(json))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (!isSleeper || !hasActiveLeague) {
@@ -1327,9 +1351,18 @@ export default function App() {
           league={league}
           leagueId={leagueId}
           seasonsData={seasonsData}
+          espnArchiveData={espnArchiveData}
           loading={loading}
           onSelectSeason={(id) => {
+            setSource('sleeper');
             setLeagueId(id);
+            setActiveTab('standings');
+          }}
+          onSelectArchiveSeason={(yr) => {
+            setSource('archive');
+            setLeagueId('384444');
+            setExternalLeagueInput('384444');
+            setExternalSeason(Number(yr));
             setActiveTab('standings');
           }}
           onSelectTeam={(team, lgId) => openTeamModal(team, lgId)}
