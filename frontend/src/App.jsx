@@ -135,7 +135,24 @@ export default function App() {
   const [dynastyData, setDynastyData] = useState(null);
   const [dynastyLoading, setDynastyLoading] = useState(false);
   const [dynastyError, setDynastyError] = useState('');
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('sleeper-dashboard-theme');
+      return saved === 'light' || saved === 'dark' ? saved : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const forceRefreshRef = useRef(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem('sleeper-dashboard-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   function fetchApi(url, fallbackError) {
     const finalUrl = forceRefreshRef.current
@@ -829,6 +846,15 @@ export default function App() {
           >
             Refresh
           </button>
+          <button
+            className="btn btn-secondary theme-toggle"
+            type="button"
+            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          >
+            {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+          </button>
         </div>
       </header>
 
@@ -1077,8 +1103,8 @@ export default function App() {
             <div className="card-header">
               <h2>Points For vs. Against</h2>
               <div className="chart-legend">
-                <span><i className="legend-dot" style={{ background: '#22c55e' }} />PF</span>
-                <span><i className="legend-dot" style={{ background: '#38bdf8' }} />PA</span>
+                <span><i className="legend-dot" style={{ background: 'var(--accent)' }} />PF</span>
+                <span><i className="legend-dot" style={{ background: 'var(--secondary)' }} />PA</span>
               </div>
             </div>
             <div className="bar-list">

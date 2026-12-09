@@ -40,8 +40,8 @@ export default function PlayoffTrendChart({ weekKeys, teams }) {
           const y = yForPct(tick);
           return (
             <g key={tick}>
-              <line x1={padLeft} y1={y} x2={width - padRight} y2={y} stroke="#24324d" strokeDasharray="3 3" />
-              <text x={padLeft - 8} y={y + 4} textAnchor="end" fill="#93a4c3" fontSize="10">
+              <line x1={padLeft} y1={y} x2={width - padRight} y2={y} stroke="var(--border)" strokeDasharray="3 3" />
+              <text x={padLeft - 8} y={y + 4} textAnchor="end" fill="var(--muted)" fontSize="10">
                 {tick}%
               </text>
             </g>
@@ -54,7 +54,7 @@ export default function PlayoffTrendChart({ weekKeys, teams }) {
             x={xForIdx(idx)}
             y={height - 8}
             textAnchor="middle"
-            fill="#93a4c3"
+            fill="var(--muted)"
             fontSize="10"
           >
             {wk.label}

@@ -1,18 +1,53 @@
 :root {
   color-scheme: dark;
   --bg: #0b111e;
+  --bg-glow: #16233d;
   --surface: #121b2e;
   --surface-alt: #182338;
+  --card-inset: rgba(11, 17, 30, 0.55);
   --border: #24324d;
+  --row-border: rgba(36, 50, 77, 0.55);
   --text: #eef3fb;
   --muted: #93a4c3;
   --accent: #22c55e;
+  --accent-btn-text: #062111;
   --accent-soft: rgba(34, 197, 94, 0.14);
   --secondary: #38bdf8;
   --secondary-soft: rgba(56, 189, 248, 0.14);
   --danger: #f87171;
+  --danger-text: #fecaca;
   --danger-soft: rgba(248, 113, 113, 0.14);
   --gold: #facc15;
+  --gold-soft: rgba(250, 204, 21, 0.18);
+  --modal-backdrop: rgba(5, 9, 18, 0.76);
+  --modal-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  --sticky-shadow: 4px 0 12px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f1f5f9;
+  --bg-glow: #dbeafe;
+  --surface: #ffffff;
+  --surface-alt: #f8fafc;
+  --card-inset: #f1f5f9;
+  --border: #cbd5e1;
+  --row-border: #e2e8f0;
+  --text: #0f172a;
+  --muted: #475569;
+  --accent: #16a34a;
+  --accent-btn-text: #ffffff;
+  --accent-soft: rgba(22, 163, 74, 0.12);
+  --secondary: #0284c7;
+  --secondary-soft: rgba(2, 132, 199, 0.12);
+  --danger: #dc2626;
+  --danger-text: #991b1b;
+  --danger-soft: rgba(220, 38, 38, 0.1);
+  --gold: #b45309;
+  --gold-soft: rgba(217, 119, 6, 0.14);
+  --modal-backdrop: rgba(15, 23, 42, 0.45);
+  --modal-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
+  --sticky-shadow: 4px 0 12px rgba(15, 23, 42, 0.08);
 }
 
 * {
@@ -22,9 +57,10 @@
 body {
   margin: 0;
   font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: radial-gradient(circle at top right, #16233d 0%, var(--bg) 55%);
+  background: radial-gradient(circle at top right, var(--bg-glow) 0%, var(--bg) 55%);
   color: var(--text);
   min-height: 100vh;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .app-shell {
@@ -116,7 +152,7 @@ select:focus {
 
 .btn {
   background: var(--accent);
-  color: #062111;
+  color: var(--accent-btn-text);
   border: none;
   border-radius: 10px;
   padding: 9px 14px;
@@ -133,6 +169,12 @@ select:focus {
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .btn-secondary {
@@ -312,7 +354,7 @@ th button:hover {
 
 td {
   padding: 11px 8px;
-  border-bottom: 1px solid rgba(36, 50, 77, 0.55);
+  border-bottom: 1px solid var(--row-border);
   vertical-align: middle;
 }
 
@@ -354,7 +396,7 @@ tr:last-child td {
 }
 
 .rank-1 {
-  background: rgba(250, 204, 21, 0.18);
+  background: var(--gold-soft);
   color: var(--gold);
 }
 
@@ -441,7 +483,7 @@ tr:last-child td {
   align-items: center;
   padding: 8px 10px;
   border-radius: 10px;
-  background: rgba(11, 17, 30, 0.55);
+  background: var(--card-inset);
   margin-bottom: 8px;
 }
 
@@ -463,7 +505,7 @@ tr:last-child td {
 .error-banner {
   background: var(--danger-soft);
   border: 1px solid rgba(248, 113, 113, 0.45);
-  color: #fecaca;
+  color: var(--danger-text);
   border-radius: 12px;
   padding: 12px 16px;
   margin-bottom: 18px;
@@ -483,7 +525,7 @@ tr:last-child td {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(5, 9, 18, 0.76);
+  background: var(--modal-backdrop);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -500,7 +542,7 @@ tr:last-child td {
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 20px 22px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--modal-shadow);
 }
 
 .modal-close {
@@ -866,7 +908,7 @@ tr:last-child td {
 }
 
 .trade-side {
-  background: rgba(11, 17, 30, 0.55);
+  background: var(--card-inset);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px;
@@ -963,7 +1005,7 @@ tr:last-child td {
   max-width: 210px;
   background: var(--surface);
   border-right: 1px solid var(--border);
-  box-shadow: 4px 0 12px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--sticky-shadow);
 }
 
 .h2h-table thead th:first-child {
@@ -998,7 +1040,7 @@ tr:last-child td {
 
 .h2h-self {
   color: var(--muted);
-  background: rgba(11, 17, 30, 0.45);
+  background: var(--card-inset);
 }
 
 .modal-panel-wide {
@@ -1116,7 +1158,7 @@ tr:last-child td {
 
 .faq-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
   gap: 16px;
 }
 
@@ -1152,4 +1194,37 @@ tr:last-child td {
   color: var(--muted);
   font-size: 0.88rem;
   line-height: 1.5;
+}
+
+.faq-callout {
+  border-radius: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.faq-callout p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.faq-example {
+  border-left: 3px solid var(--secondary);
+}
+
+.faq-context {
+  border-left: 3px solid var(--accent);
+}
+
+.faq-callout-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text);
 }
