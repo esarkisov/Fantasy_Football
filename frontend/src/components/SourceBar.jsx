@@ -79,6 +79,7 @@ export const FANTASY_SOURCES = [
       'matchups',
       'playoffs',
       'history',
+      'players',
       'analytics',
       'champions',
       'faq',

@@ -689,19 +689,23 @@ export default function App() {
   }, [activeTab, source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
 
   useEffect(() => {
-    if (activeTab !== 'players') return;
+    if (activeTab !== 'players' || !hasActiveLeague) return;
     const controller = new AbortController();
 
     async function loadTopPlayers() {
       setTopPlayersLoading(true);
       setTopPlayersError('');
       try {
+        const effectiveScope = isSleeper ? playerScope : 'season';
         const params = new URLSearchParams({
           league_id: leagueId,
-          scope: playerScope,
+          scope: effectiveScope,
           limit: '500',
         });
-        if (playerScope === 'week') {
+        if (!isSleeper) {
+          params.set('source', source);
+          params.set('season', String(externalSeason));
+        } else if (effectiveScope === 'week') {
           params.set('week', String(playerWeek));
         }
         const json = await fetchApi(
@@ -722,7 +726,7 @@ export default function App() {
 
     loadTopPlayers();
     return () => controller.abort();
-  }, [activeTab, leagueId, playerScope, playerWeek, refreshTick]);
+  }, [activeTab, source, isSleeper, externalSeason, leagueId, hasActiveLeague, playerScope, playerWeek, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'matchups' || !hasActiveLeague) return;
@@ -1037,29 +1041,40 @@ export default function App() {
             <div className="card-header">
               <h2>League Standings</h2>
               {standings.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary modal-close"
-                  onClick={() =>
-                    downloadCsv(
-                      `standings-${league?.season || 'league'}-${leagueId}.csv`,
-                      ['Rank', 'Team', 'Manager', 'Wins', 'Losses', 'Ties', 'PF', 'PA', 'Playoff %'],
-                      sortedStandings.map((t) => [
-                        t.rank,
-                        t.team_name,
-                        t.display_name,
-                        t.wins,
-                        t.losses,
-                        t.ties,
-                        t.fpts.toFixed(2),
-                        t.fpts_against.toFixed(2),
-                        playoffByRosterId[t.roster_id]?.playoff_pct ?? '',
-                      ])
-                    )
-                  }
-                >
-                  Export CSV
-                </button>
+                <div className="controls">
+                  {activeSourceCfg.supportedTabs.has('players') && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary modal-close"
+                      onClick={() => setActiveTab('players')}
+                    >
+                      Player Totals by Position &rarr;
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary modal-close"
+                    onClick={() =>
+                      downloadCsv(
+                        `standings-${league?.season || 'league'}-${leagueId}.csv`,
+                        ['Rank', 'Team', 'Manager', 'Wins', 'Losses', 'Ties', 'PF', 'PA', 'Playoff %'],
+                        sortedStandings.map((t) => [
+                          t.rank,
+                          t.team_name,
+                          t.display_name,
+                          t.wins,
+                          t.losses,
+                          t.ties,
+                          t.fpts.toFixed(2),
+                          t.fpts_against.toFixed(2),
+                          playoffByRosterId[t.roster_id]?.playoff_pct ?? '',
+                        ])
+                      )
+                    }
+                  >
+                    Export CSV
+                  </button>
+                </div>
               )}
             </div>
             {standings.length === 0 ? (
@@ -1358,12 +1373,24 @@ export default function App() {
             setLeagueId(id);
             setActiveTab('standings');
           }}
+          onSelectSeasonPlayers={(id) => {
+            setSource('sleeper');
+            setLeagueId(id);
+            setActiveTab('players');
+          }}
           onSelectArchiveSeason={(yr) => {
             setSource('archive');
             setLeagueId('384444');
             setExternalLeagueInput('384444');
             setExternalSeason(Number(yr));
             setActiveTab('standings');
+          }}
+          onSelectArchivePlayers={(yr) => {
+            setSource('archive');
+            setLeagueId('384444');
+            setExternalLeagueInput('384444');
+            setExternalSeason(Number(yr));
+            setActiveTab('players');
           }}
           onSelectTeam={(team, lgId) => openTeamModal(team, lgId)}
         />
@@ -1476,42 +1503,46 @@ export default function App() {
                   Export CSV
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-secondary modal-close"
-                onClick={handleSyncPastSeasons}
-                disabled={syncingSeasons || topPlayersLoading}
-              >
-                {syncingSeasons ? 'Syncing...' : 'Sync Past Seasons'}
-              </button>
-              <div className="scope-toggle">
-                <button
-                  type="button"
-                  className={`tab ${playerScope === 'season' ? 'active' : ''}`}
-                  onClick={() => setPlayerScope('season')}
-                >
-                  Season
-                </button>
-                <button
-                  type="button"
-                  className={`tab ${playerScope === 'week' ? 'active' : ''}`}
-                  onClick={() => setPlayerScope('week')}
-                >
-                  Single Week
-                </button>
-              </div>
-              {playerScope === 'week' && (
-                <select
-                  value={playerWeek}
-                  onChange={(e) => setPlayerWeek(Number(e.target.value))}
-                  aria-label="Select Player Stats Week"
-                >
-                  {Array.from({ length: 18 }, (_, idx) => idx + 1).map((wk) => (
-                    <option key={wk} value={wk}>
-                      Week {wk}
-                    </option>
-                  ))}
-                </select>
+              {isSleeper && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary modal-close"
+                    onClick={handleSyncPastSeasons}
+                    disabled={syncingSeasons || topPlayersLoading}
+                  >
+                    {syncingSeasons ? 'Syncing...' : 'Sync Past Seasons'}
+                  </button>
+                  <div className="scope-toggle">
+                    <button
+                      type="button"
+                      className={`tab ${playerScope === 'season' ? 'active' : ''}`}
+                      onClick={() => setPlayerScope('season')}
+                    >
+                      Season
+                    </button>
+                    <button
+                      type="button"
+                      className={`tab ${playerScope === 'week' ? 'active' : ''}`}
+                      onClick={() => setPlayerScope('week')}
+                    >
+                      Single Week
+                    </button>
+                  </div>
+                  {playerScope === 'week' && (
+                    <select
+                      value={playerWeek}
+                      onChange={(e) => setPlayerWeek(Number(e.target.value))}
+                      aria-label="Select Player Stats Week"
+                    >
+                      {Array.from({ length: 18 }, (_, idx) => idx + 1).map((wk) => (
+                        <option key={wk} value={wk}>
+                          Week {wk}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -1590,13 +1621,17 @@ export default function App() {
                                 </td>
                                 <td>
                                   <div className="team-name">
-                                    <button
-                                      type="button"
-                                      className="player-link-btn"
-                                      onClick={() => setSelectedPlayer(player)}
-                                    >
-                                      {player.name}
-                                    </button>
+                                    {isSleeper ? (
+                                      <button
+                                        type="button"
+                                        className="player-link-btn"
+                                        onClick={() => setSelectedPlayer(player)}
+                                      >
+                                        {player.name}
+                                      </button>
+                                    ) : (
+                                      <span>{player.name}</span>
+                                    )}
                                     {player.nfl_team ? (
                                       <span className="nfl-team-tag"> · {player.nfl_team}</span>
                                     ) : null}

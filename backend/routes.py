@@ -312,7 +312,7 @@ def sync_player_stats():
 
 @api_bp.route('/api/top-players', methods=['GET'])
 def get_top_players():
-    league_id = resolve_league_id()
+    provider, league_id, season, _ = _resolve_source_context()
     scope = (request.args.get("scope") or "season").strip().lower()
     if scope not in ("season", "week"):
         raise SleeperAPIError("scope must be 'season' or 'week'", 400)
@@ -326,6 +326,21 @@ def get_top_players():
         raise SleeperAPIError("page must be at least 1", 400)
     limit = max(1, min(500, limit))
     position_filter = (request.args.get("position") or "").strip().upper() or None
+
+    if provider is not None:
+        if not hasattr(provider, "get_top_players"):
+            raise SleeperAPIError(
+                f"Top players by position is not available for {provider.label}", 400
+            )
+        return jsonify(
+            provider.get_top_players(
+                league_id,
+                season,
+                limit=limit,
+                page=page,
+                position_filter=position_filter,
+            )
+        )
 
     summary, league = fetch_league_summary(league_id, include_nfl_state=False)
     standings, teams_by_roster = build_team_profiles(league_id)

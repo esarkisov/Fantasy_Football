@@ -1536,6 +1536,18 @@ tr:last-child td {
   gap: 12px;
 }
 
+.champion-card-interactive {
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.champion-card-interactive:hover {
+  border-color: var(--secondary);
+  border-top-color: var(--gold);
+  transform: translateY(-1px);
+  box-shadow: var(--card-shadow);
+}
+
 .champion-card-top {
   display: flex;
   justify-content: space-between;

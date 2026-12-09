@@ -239,3 +239,42 @@ class ArchiveProvider(FantasyProvider):
             wk: [dict(item) for item in (weekly_raw.get(str(wk)) or [])]
             for wk in range(1, max(1, max_week) + 1)
         }
+
+    def get_top_players(
+        self,
+        league_id: str,
+        season: int,
+        limit: int = 500,
+        page: int = 1,
+        position_filter: str | None = None,
+    ) -> dict[str, Any]:
+        entry = self._get_season_entry(season)
+        summary = entry.get("summary") or {}
+        raw_positions = entry.get("top_players") or []
+        positions_out = []
+        for group in raw_positions:
+            pos = group.get("position")
+            if position_filter and pos != position_filter:
+                continue
+            players = group.get("players") or []
+            total = len(players)
+            start = (page - 1) * limit
+            positions_out.append({
+                "position": pos,
+                "total_players": total,
+                "page": page,
+                "total_pages": max(1, (total + limit - 1) // limit),
+                "players": players[start : start + limit],
+            })
+        return {
+            "league_id": str(league_id),
+            "league_name": summary.get("name"),
+            "season": str(season),
+            "scope": "season",
+            "week": None,
+            "weeks_evaluated": summary.get("leg") or 13,
+            "limit": limit,
+            "page": page,
+            "synced_seasons": [],
+            "positions": positions_out,
+        }

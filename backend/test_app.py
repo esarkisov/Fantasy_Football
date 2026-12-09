@@ -1232,6 +1232,12 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(mk.status_code, 200)
         self.assertEqual(len(mk.get_json()["matchups"]), 6)
 
+        tp = self.client.get("/api/top-players?source=archive&league_id=384444&season=2013")
+        self.assertEqual(tp.status_code, 200)
+        positions = tp.get_json()["positions"]
+        self.assertEqual([p["position"] for p in positions], ["QB", "RB", "WR", "TE", "K", "DEF"])
+        self.assertEqual(positions[0]["players"][0]["name"], "Peyton Manning")
+
     @patch("app.http_session.get")
     def test_espn_provider_league_standings_and_matchups(self, mock_get):
         espn_payload = {

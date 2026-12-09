@@ -92,7 +92,9 @@ export default function ChampionsView({
   espnArchiveData,
   loading,
   onSelectSeason,
+  onSelectSeasonPlayers,
   onSelectArchiveSeason,
+  onSelectArchivePlayers,
   onSelectTeam,
 }) {
   const seasons = seasonsData?.seasons || [];
@@ -261,7 +263,8 @@ export default function ChampionsView({
               {isRedraftTrophyLeague ? ' · Clown Football for Clowns' : ''}
             </h2>
             <div className="manager-name">
-              Year-by-year winners (team name on top, champion manager below)
+              Click any past season to open its full standings, or jump straight to player totals by
+              position
             </div>
           </div>
         </div>
@@ -281,26 +284,61 @@ export default function ChampionsView({
               const hasSleeperSeason =
                 item.source === 'sleeper' && !String(item.league_id).startsWith('trophy-');
 
+              const canOpenSeason = hasSleeperSeason || (item.source === 'archive' && Boolean(onSelectArchiveSeason));
+              const openStandings = () => {
+                if (hasSleeperSeason) onSelectSeason(item.league_id);
+                else if (item.source === 'archive' && onSelectArchiveSeason) {
+                  onSelectArchiveSeason(item.season);
+                }
+              };
+              const openPlayers = (e) => {
+                e.stopPropagation();
+                if (hasSleeperSeason && onSelectSeasonPlayers) onSelectSeasonPlayers(item.league_id);
+                else if (item.source === 'archive' && onSelectArchivePlayers) {
+                  onSelectArchivePlayers(item.season);
+                }
+              };
+
               return (
-                <article className="champion-card" key={`${item.season}-${item.league_id}`}>
+                <article
+                  className={`champion-card ${canOpenSeason ? 'champion-card-interactive' : ''}`}
+                  key={`${item.season}-${item.league_id}`}
+                  role={canOpenSeason ? 'button' : undefined}
+                  tabIndex={canOpenSeason ? 0 : undefined}
+                  onClick={canOpenSeason ? openStandings : undefined}
+                  onKeyDown={
+                    canOpenSeason
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openStandings();
+                          }
+                        }
+                      : undefined
+                  }
+                >
                   <div className="champion-card-top">
                     <span className="badge champion-year-badge">{item.season} Champion</span>
-                    {hasSleeperSeason ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary modal-close"
-                        onClick={() => onSelectSeason(item.league_id)}
-                      >
-                        View {item.season}
-                      </button>
-                    ) : item.source === 'archive' && onSelectArchiveSeason ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary modal-close"
-                        onClick={() => onSelectArchiveSeason(item.season)}
-                      >
-                        View {item.season}
-                      </button>
+                    {canOpenSeason ? (
+                      <div className="controls" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary modal-close"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openStandings();
+                          }}
+                        >
+                          Standings
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary modal-close"
+                          onClick={openPlayers}
+                        >
+                          Players
+                        </button>
+                      </div>
                     ) : (
                       <span className="badge">Trophy Archive</span>
                     )}
@@ -313,7 +351,10 @@ export default function ChampionsView({
                         <button
                           type="button"
                           className="player-link-btn champion-team-name"
-                          onClick={() => onSelectTeam(champ, item.league_id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectTeam(champ, item.league_id);
+                          }}
                         >
                           {teamLabel}
                         </button>
