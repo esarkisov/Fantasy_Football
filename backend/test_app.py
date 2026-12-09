@@ -1238,6 +1238,13 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual([p["position"] for p in positions], ["QB", "RB", "WR", "TE", "K", "DEF"])
         self.assertEqual(positions[0]["players"][0]["name"], "Peyton Manning")
 
+        riv = self.client.get("/api/rivalries-awards?source=archive&league_id=384444&season=2023")
+        self.assertEqual(riv.status_code, 200)
+        riv_data = riv.get_json()
+        self.assertEqual(len(riv_data["seasons_included"]), 11)
+        self.assertGreaterEqual(len(riv_data["h2h"]["managers"]), 12)
+        self.assertIsNotNone(riv_data["awards"]["highest_score"])
+
     @patch("app.http_session.get")
     def test_espn_provider_league_standings_and_matchups(self, mock_get):
         espn_payload = {

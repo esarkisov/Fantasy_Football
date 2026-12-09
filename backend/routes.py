@@ -1292,7 +1292,14 @@ def get_lineup_advisor(roster_id: int):
 
 @api_bp.route('/api/rivalries-awards', methods=['GET'])
 def get_rivalries_and_awards():
-    league_id = resolve_league_id()
+    provider, league_id, season, _ = _resolve_source_context()
+    if provider is not None:
+        if not hasattr(provider, "get_rivalries_and_awards"):
+            raise SleeperAPIError(
+                f"Rivalries & Awards is not available for {provider.label}", 400
+            )
+        return jsonify(provider.get_rivalries_and_awards(league_id, season))
+
     summary, league = fetch_league_summary(league_id, include_nfl_state=False)
     standings, teams_by_roster = build_team_profiles(league_id)
     players_map = get_nfl_players_map()

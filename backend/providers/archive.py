@@ -4,6 +4,7 @@ import json
 import os
 from typing import Any
 
+import analytics
 from sleeper_client import SleeperAPIError
 from .base import FantasyProvider
 
@@ -277,4 +278,76 @@ class ArchiveProvider(FantasyProvider):
             "page": page,
             "synced_seasons": [],
             "positions": positions_out,
+        }
+
+    def get_rivalries_and_awards(
+        self, league_id: str, season: int
+    ) -> dict[str, Any]:
+        archive = _load_archive()
+        seasons_map = archive.get("seasons") or {}
+        entry = self._get_season_entry(season)
+        summary = entry.get("summary") or {}
+        standings = entry.get("standings") or []
+        teams_by_roster = {
+            int(t["roster_id"]): t for t in standings if t.get("roster_id") is not None
+        }
+        reg_weeks = max(1, int(summary.get("playoff_week_start") or 14) - 1)
+        current_weekly = {
+            int(wk): items
+            for wk, items in (entry.get("weekly_raw") or {}).items()
+            if 1 <= int(wk) <= reg_weeks
+        }
+
+        awards = analytics.compute_league_awards(
+            standings=standings,
+            weekly_data=current_weekly,
+            roster_positions=[],
+            players_map={},
+            teams_by_roster=teams_by_roster,
+            completed_weeks=reg_weeks,
+        )
+
+        # Build 11-year (2013-2023) H2H matchups across all archived seasons
+        seasons_matchups: list[tuple[str, dict[int, dict[str, Any]], dict[int, list[dict[str, Any]]]]] = []
+        owner_seasons_count: dict[str, int] = {}
+        latest_owner_team: dict[str, dict[str, Any]] = {}
+
+        for yr in sorted(seasons_map.keys(), key=int, reverse=True):
+            s_entry = seasons_map[yr]
+            s_standings = s_entry.get("standings") or []
+            s_by_roster = {
+                int(t["roster_id"]): t for t in s_standings if t.get("roster_id") is not None
+            }
+            s_weekly = {
+                int(wk): items for wk, items in (s_entry.get("weekly_raw") or {}).items()
+            }
+            seasons_matchups.append((str(yr), s_by_roster, s_weekly))
+            for t in s_standings:
+                key = str(t.get("owner_id") or t["team_name"])
+                owner_seasons_count[key] = owner_seasons_count.get(key, 0) + 1
+                if key not in latest_owner_team:
+                    latest_owner_team[key] = t
+
+        # Include selected season's teams plus all multi-season (2+ yr) core managers
+        matrix_teams: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+        for t in standings:
+            key = str(t.get("owner_id") or t["team_name"])
+            if key not in seen_keys:
+                seen_keys.add(key)
+                matrix_teams.append(t)
+        for key, count in sorted(owner_seasons_count.items(), key=lambda kv: -kv[1]):
+            if count >= 2 and key not in seen_keys:
+                seen_keys.add(key)
+                matrix_teams.append(latest_owner_team[key])
+
+        h2h = analytics.compute_h2h_matrix(seasons_matchups, matrix_teams)
+        return {
+            "league_id": str(league_id),
+            "league_name": summary.get("name"),
+            "season": str(season),
+            "completed_weeks": reg_weeks,
+            "seasons_included": [yr for yr, _, _ in seasons_matchups],
+            "awards": awards,
+            "h2h": h2h,
         }

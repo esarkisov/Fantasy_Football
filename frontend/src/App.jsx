@@ -506,7 +506,7 @@ export default function App() {
   }, [activeTab, advisorRosterId, leagueId, refreshTick]);
 
   useEffect(() => {
-    if (activeTab !== 'rivalries') return;
+    if (activeTab !== 'rivalries' || !hasActiveLeague) return;
     const controller = new AbortController();
 
     async function loadRivalriesAwards() {
@@ -514,7 +514,7 @@ export default function App() {
       setRivalriesAwardsError('');
       try {
         const json = await fetchApi(
-          `/api/rivalries-awards?league_id=${encodeURIComponent(leagueId)}`,
+          `/api/rivalries-awards${sourceQueryString()}`,
           'Failed to load rivalries and awards',
           controller.signal
         );
@@ -530,7 +530,7 @@ export default function App() {
 
     loadRivalriesAwards();
     return () => controller.abort();
-  }, [activeTab, leagueId, refreshTick]);
+  }, [activeTab, source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'dynasty' || !dynastyLeagueId) return;
