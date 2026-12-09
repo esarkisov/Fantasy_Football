@@ -681,7 +681,9 @@ export default function App() {
         const weeks = json?.weeks || [];
         if (weeks.length) {
           setSelectedHistoryWeek((prev) =>
-            weeks.some((w) => w.week === prev) ? prev : weeks[weeks.length - 1].week
+            prev === 'eos' || weeks.some((w) => w.week === prev)
+              ? prev
+              : weeks[weeks.length - 1].week
           );
         } else {
           setSelectedHistoryWeek(1);
@@ -1323,6 +1325,7 @@ export default function App() {
           loading={weeklyHistoryLoading}
           error={weeklyHistoryError}
           activeWeekObj={activeHistoryWeekObj}
+          selectedWeek={selectedHistoryWeek}
           onSelectWeek={setSelectedHistoryWeek}
           onSelectTeam={openTeamModal}
           seasonsData={isSleeper ? seasonsData : null}
