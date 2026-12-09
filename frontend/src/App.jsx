@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AdvisorView from './components/AdvisorView.jsx';
 import AnalyticsView from './components/AnalyticsView.jsx';
 import DraftBracketsView from './components/DraftBracketsView.jsx';
@@ -135,6 +135,14 @@ export default function App() {
   const [dynastyData, setDynastyData] = useState(null);
   const [dynastyLoading, setDynastyLoading] = useState(false);
   const [dynastyError, setDynastyError] = useState('');
+  const forceRefreshRef = useRef(false);
+
+  function fetchApi(url, fallbackError) {
+    const finalUrl = forceRefreshRef.current
+      ? `${url}${url.includes('?') ? '&' : '?'}refresh=1`
+      : url;
+    return fetchJson(finalUrl, fallbackError);
+  }
 
   function openPlayerModal(player, explicitLeagueId = null) {
     setModalLeagueId(explicitLeagueId);
@@ -224,7 +232,7 @@ export default function App() {
       setAnalyticsLoading(true);
       setAnalyticsError('');
       try {
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/analytics?league_id=${encodeURIComponent(leagueId)}`,
           'Failed to load manager analytics'
         );
@@ -261,8 +269,8 @@ export default function App() {
         const bracketLeagueId =
           draftTargetLeagueId && draftTargetLeagueId !== 'all' ? draftTargetLeagueId : leagueId;
         const [draftJson, bracketsJson] = await Promise.all([
-          fetchJson(`/api/draft-report?${draftParams.toString()}`, 'Failed to load draft report'),
-          fetchJson(
+          fetchApi(`/api/draft-report?${draftParams.toString()}`, 'Failed to load draft report'),
+          fetchApi(
             `/api/brackets?league_id=${encodeURIComponent(bracketLeagueId)}`,
             'Failed to load playoff brackets'
           ),
@@ -300,8 +308,8 @@ export default function App() {
       try {
         const query = `?league_id=${encodeURIComponent(leagueId)}`;
         const [tradesJson, waiversJson] = await Promise.all([
-          fetchJson(`/api/trades${query}`, 'Failed to load trades'),
-          fetchJson(`/api/waivers${query}`, 'Failed to load waiver gems'),
+          fetchApi(`/api/trades${query}`, 'Failed to load trades'),
+          fetchApi(`/api/waivers${query}`, 'Failed to load waiver gems'),
         ]);
         if (!ignore) {
           setTradesData(tradesJson);
@@ -328,7 +336,7 @@ export default function App() {
       setAdvisorLoading(true);
       setAdvisorError('');
       try {
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/advisor/${advisorRosterId}?league_id=${encodeURIComponent(leagueId)}`,
           'Failed to load lineup advisor'
         );
@@ -354,7 +362,7 @@ export default function App() {
       setRivalriesAwardsLoading(true);
       setRivalriesAwardsError('');
       try {
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/rivalries-awards?league_id=${encodeURIComponent(leagueId)}`,
           'Failed to load rivalries and awards'
         );
@@ -380,7 +388,7 @@ export default function App() {
       setDynastyLoading(true);
       setDynastyError('');
       try {
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/dynasty?league_id=${encodeURIComponent(dynastyLeagueId)}`,
           'Failed to load dynasty league'
         );
@@ -435,8 +443,8 @@ export default function App() {
       try {
         const query = `?league_id=${encodeURIComponent(leagueId)}`;
         const [leagueJson, standingsJson] = await Promise.all([
-          fetchJson(`/api/league${query}`, 'Failed to load league'),
-          fetchJson(`/api/standings${query}`, 'Failed to load standings'),
+          fetchApi(`/api/league${query}`, 'Failed to load league'),
+          fetchApi(`/api/standings${query}`, 'Failed to load standings'),
         ]);
 
         if (ignore) return;
@@ -465,7 +473,7 @@ export default function App() {
       setPlayoffsLoading(true);
       setPlayoffsError('');
       try {
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/playoffs?league_id=${encodeURIComponent(leagueId)}`,
           'Failed to load playoff odds'
         );
@@ -555,7 +563,7 @@ export default function App() {
         if (playerScope === 'week') {
           params.set('week', String(playerWeek));
         }
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/top-players?${params.toString()}`,
           'Failed to load top players'
         );
@@ -584,7 +592,7 @@ export default function App() {
       setMatchupsLoading(true);
       setError('');
       try {
-        const json = await fetchJson(
+        const json = await fetchApi(
           `/api/matchups/${selectedWeek}?league_id=${encodeURIComponent(leagueId)}`,
           'Failed to load matchups'
         );
@@ -601,6 +609,10 @@ export default function App() {
       ignore = true;
     };
   }, [activeTab, selectedWeek, leagueId, refreshTick]);
+
+  useEffect(() => {
+    forceRefreshRef.current = false;
+  }, [refreshTick]);
 
   const playoffByRosterId = useMemo(() => {
     const map = {};
@@ -809,7 +821,10 @@ export default function App() {
           <button
             className="btn btn-secondary"
             type="button"
-            onClick={() => setRefreshTick((t) => t + 1)}
+            onClick={() => {
+              forceRefreshRef.current = true;
+              setRefreshTick((t) => t + 1);
+            }}
             disabled={loading || matchupsLoading}
           >
             Refresh

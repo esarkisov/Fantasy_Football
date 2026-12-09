@@ -6,12 +6,14 @@ import re
 import statistics
 import threading
 import time
+from urllib.parse import urlencode
 
 import requests
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 
 import analytics
+import cache
 import storage
 
 load_dotenv()
@@ -27,6 +29,33 @@ REQUEST_HEADERS = {"User-Agent": "MyFantasyApp/1.0"}
 REQUEST_TIMEOUT = (5, 10)
 DEFAULT_LEAGUE_ID = os.getenv("LEAGUE_ID", "1389533742569127936")
 DEFAULT_DYNASTY_LEAGUE_ID = os.getenv("DYNASTY_LEAGUE_ID", "1332078771972345856")
+API_CACHE_TTL_SECONDS = float(os.getenv("API_CACHE_TTL_SECONDS", "300"))
+response_cache = cache.TTLCache(default_ttl=API_CACHE_TTL_SECONDS)
+
+CACHEABLE_API_PREFIXES = (
+    "/api/league",
+    "/api/standings",
+    "/api/matchups/",
+    "/api/playoffs",
+    "/api/top-players",
+    "/api/players/",
+    "/api/analytics",
+    "/api/teams/",
+    "/api/draft-report",
+    "/api/brackets",
+    "/api/seasons",
+    "/api/trades",
+    "/api/pickups",
+    "/api/waivers",
+    "/api/advisor/",
+    "/api/rivalries-awards",
+    "/api/user-leagues",
+    "/api/dynasty",
+    "/league",
+    "/standings",
+    "/matchups/",
+    "/playoffs",
+)
 
 
 class SleeperAPIError(Exception):
@@ -149,6 +178,59 @@ def build_team_profiles(league_id: str) -> tuple[list[dict], dict[int, dict]]:
 @app.errorhandler(SleeperAPIError)
 def handle_sleeper_error(error: SleeperAPIError):
     return jsonify({"error": error.message}), error.status_code
+
+
+def _cache_enabled() -> bool:
+    if API_CACHE_TTL_SECONDS <= 0:
+        return False
+    if app.config.get("TESTING") and not app.config.get("ENABLE_CACHE_IN_TESTS"):
+        return False
+    return True
+
+
+def _build_cache_key() -> str:
+    params = sorted(
+        (k, v) for k, v in request.args.items() if k not in ("refresh", "_")
+    )
+    return f"{request.path}?{urlencode(params)}"
+
+
+@app.before_request
+def check_response_cache():
+    if request.method != "GET" or not _cache_enabled():
+        return None
+    if not request.path.startswith(CACHEABLE_API_PREFIXES):
+        return None
+
+    cache_key = _build_cache_key()
+    g.cache_key = cache_key
+    if request.args.get("refresh") in ("1", "true", "yes"):
+        return None
+
+    cached_body = response_cache.get(cache_key)
+    if cached_body is not None:
+        return Response(
+            cached_body,
+            status=200,
+            mimetype="application/json",
+            headers={"X-Cache": "HIT"},
+        )
+    return None
+
+
+@app.after_request
+def store_response_cache(response):
+    cache_key = getattr(g, "cache_key", None)
+    if (
+        cache_key
+        and request.method == "GET"
+        and response.status_code == 200
+        and response.headers.get("X-Cache") != "HIT"
+        and _cache_enabled()
+    ):
+        response_cache.set(cache_key, response.get_data(as_text=True))
+        response.headers["X-Cache"] = "MISS"
+    return response
 
 
 @app.route('/api/health', methods=['GET'])
@@ -555,6 +637,7 @@ def get_snapshots():
 def create_snapshot():
     league_id = resolve_league_id()
     payload = compute_and_save_playoffs(league_id, auto_save=True)
+    response_cache.clear()
     return jsonify({
         "snapshot": payload.get("snapshot"),
         "playoff_odds": payload,
@@ -694,6 +777,7 @@ def sync_league_chain_player_stats(
 def sync_player_stats():
     league_id = resolve_league_id()
     chain_meta = sync_league_chain_player_stats(league_id, force_refresh=True)
+    response_cache.clear()
     return jsonify({
         "league_id": league_id,
         "synced_seasons": chain_meta,

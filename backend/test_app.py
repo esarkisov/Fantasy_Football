@@ -94,9 +94,12 @@ class BackendAppTests(unittest.TestCase):
         self._tmpdir = tempfile.TemporaryDirectory()
         self._prev_db = os.environ.get("SNAPSHOT_DB_PATH")
         os.environ["SNAPSHOT_DB_PATH"] = os.path.join(self._tmpdir.name, "test_sleeper.db")
+        backend_app.app.config["TESTING"] = True
+        backend_app.response_cache.clear()
         self.client = backend_app.app.test_client()
 
     def tearDown(self):
+        backend_app.response_cache.clear()
         if self._prev_db is None:
             os.environ.pop("SNAPSHOT_DB_PATH", None)
         else:
@@ -1022,6 +1025,42 @@ class BackendAppTests(unittest.TestCase):
                 backend_app.app.config.pop("FRONTEND_DIST_DIR", None)
             else:
                 backend_app.app.config["FRONTEND_DIST_DIR"] = prev_dist
+
+    @patch("app.requests.get")
+    def test_response_cache_hit_and_refresh_bypass(self, mock_get):
+        call_count = 0
+
+        def side_effect(url, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            return make_mock_response(SAMPLE_USERS)
+
+        mock_get.side_effect = side_effect
+        backend_app.response_cache.clear()
+        backend_app.app.config["ENABLE_CACHE_IN_TESTS"] = True
+        try:
+            r1 = self.client.get("/api/standings")
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(r1.headers.get("X-Cache"), "MISS")
+            self.assertEqual(call_count, 2)
+
+            # Second request served from TTLCache with 0 upstream Sleeper calls
+            r2 = self.client.get("/api/standings")
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(r2.headers.get("X-Cache"), "HIT")
+            self.assertEqual(call_count, 2)
+            self.assertEqual(r2.get_json(), r1.get_json())
+
+            # ?refresh=1 bypasses cache and updates it
+            r3 = self.client.get("/api/standings?refresh=1")
+            self.assertEqual(r3.status_code, 200)
+            self.assertEqual(r3.headers.get("X-Cache"), "MISS")
+            self.assertEqual(call_count, 4)
+        finally:
+            backend_app.app.config.pop("ENABLE_CACHE_IN_TESTS", None)
+            backend_app.response_cache.clear()
 
 
 if __name__ == "__main__":
