@@ -1274,6 +1274,79 @@ export default function App() {
               </div>
             </div>
             <div className="controls">
+              {topPlayersData?.positions?.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary modal-close"
+                  onClick={() => {
+                    const groups = topPlayersData.positions.filter(
+                      (group) => selectedPosition === 'ALL' || group.position === selectedPosition
+                    );
+                    const scopeTag =
+                      playerScope === 'season'
+                        ? 'season'
+                        : `week-${topPlayersData.week ?? playerWeek}`;
+                    const headers =
+                      playerScope === 'season'
+                        ? [
+                            'Position',
+                            'Rank',
+                            'Player',
+                            'NFL Team',
+                            'Fantasy Team',
+                            'Games',
+                            'Avg PPG',
+                            'Proj PPG',
+                            'Total Points',
+                            'YoY %',
+                          ]
+                        : [
+                            'Position',
+                            'Rank',
+                            'Player',
+                            'NFL Team',
+                            'Fantasy Team',
+                            'Role',
+                            'Proj PPG',
+                            'Week Points',
+                          ];
+                    const rows = groups.flatMap((group) =>
+                      group.players.map((p) =>
+                        playerScope === 'season'
+                          ? [
+                              group.position,
+                              p.rank,
+                              p.name,
+                              p.nfl_team || '',
+                              p.fantasy_team || '',
+                              p.games ?? '',
+                              p.avg_points != null ? p.avg_points.toFixed(2) : '',
+                              p.projected_ppg != null ? p.projected_ppg.toFixed(2) : '',
+                              p.total_points.toFixed(2),
+                              p.yoy_delta_pct != null ? `${p.yoy_delta_pct.toFixed(1)}%` : '',
+                            ]
+                          : [
+                              group.position,
+                              p.rank,
+                              p.name,
+                              p.nfl_team || '',
+                              p.fantasy_team || '',
+                              p.starter_weeks > 0 ? 'Starter' : 'Bench',
+                              p.projected_ppg != null ? p.projected_ppg.toFixed(2) : '',
+                              p.total_points.toFixed(2),
+                            ]
+                      )
+                    );
+                    downloadCsv(
+                      `top-players-${league?.season || leagueId}-${scopeTag}-${selectedPosition.toLowerCase()}.csv`,
+                      headers,
+                      rows
+                    );
+                  }}
+                >
+                  Export CSV
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary modal-close"
