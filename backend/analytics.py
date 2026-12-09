@@ -1179,3 +1179,163 @@ def compute_dynasty_overview(
         "num_rounds": num_rounds,
         "teams": teams_payload,
     }
+
+
+def compute_weekly_standings_progression(
+    standings: list[dict],
+    weekly_data: dict[int, list[dict]],
+    completed_weeks: int,
+) -> list[dict[str, Any]]:
+    """Build week-by-week cumulative standings, matchup results, and rank changes."""
+    if not standings or completed_weeks <= 0:
+        return []
+
+    teams_meta: dict[int, dict[str, Any]] = {}
+    cum_state: dict[int, dict[str, Any]] = {}
+    for team in standings:
+        rid = team.get("roster_id")
+        if rid is None:
+            continue
+        teams_meta[int(rid)] = team
+        cum_state[int(rid)] = {
+            "wins": 0,
+            "losses": 0,
+            "ties": 0,
+            "fpts": 0.0,
+            "fpts_against": 0.0,
+            "prev_rank": None,
+        }
+
+    if not cum_state:
+        return []
+
+    weeks_out: list[dict[str, Any]] = []
+    for week in range(1, completed_weeks + 1):
+        entries = weekly_data.get(week, [])
+        scores_this_week: dict[int, float] = {}
+        matchup_groups: dict[int, list[int]] = {}
+
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            rid = entry.get("roster_id")
+            if rid is None or int(rid) not in cum_state:
+                continue
+            rid = int(rid)
+            pts = float(entry.get("points") or 0.0)
+            if pts == 0.0 and entry.get("players_points"):
+                players_points = entry.get("players_points") or {}
+                starters = [str(pid) for pid in (entry.get("starters") or []) if pid and pid != "0"]
+                pts = sum(float(players_points.get(pid) or 0.0) for pid in starters)
+            scores_this_week[rid] = pts
+            mid = entry.get("matchup_id")
+            if mid is not None:
+                matchup_groups.setdefault(int(mid), []).append(rid)
+
+        if not any(pts > 0 for pts in scores_this_week.values()):
+            continue
+
+        week_matchup_info: dict[int, dict[str, Any]] = {}
+        for pair in matchup_groups.values():
+            if len(pair) != 2:
+                continue
+            rid_a, rid_b = pair
+            pts_a = scores_this_week.get(rid_a, 0.0)
+            pts_b = scores_this_week.get(rid_b, 0.0)
+            if pts_a == 0.0 and pts_b == 0.0:
+                continue
+
+            if math.isclose(pts_a, pts_b, abs_tol=1e-4):
+                res_a, res_b = "T", "T"
+                cum_state[rid_a]["ties"] += 1
+                cum_state[rid_b]["ties"] += 1
+            elif pts_a > pts_b:
+                res_a, res_b = "W", "L"
+                cum_state[rid_a]["wins"] += 1
+                cum_state[rid_b]["losses"] += 1
+            else:
+                res_a, res_b = "L", "W"
+                cum_state[rid_b]["wins"] += 1
+                cum_state[rid_a]["losses"] += 1
+
+            cum_state[rid_a]["fpts"] += pts_a
+            cum_state[rid_a]["fpts_against"] += pts_b
+            cum_state[rid_b]["fpts"] += pts_b
+            cum_state[rid_b]["fpts_against"] += pts_a
+
+            week_matchup_info[rid_a] = {
+                "opponent_name": teams_meta[rid_b]["team_name"],
+                "opponent_points": round(pts_b, 2),
+                "week_result": res_a,
+            }
+            week_matchup_info[rid_b] = {
+                "opponent_name": teams_meta[rid_a]["team_name"],
+                "opponent_points": round(pts_a, 2),
+                "week_result": res_b,
+            }
+
+        for rid, pts in scores_this_week.items():
+            if rid not in week_matchup_info and pts > 0:
+                cum_state[rid]["fpts"] += pts
+                week_matchup_info[rid] = {
+                    "opponent_name": None,
+                    "opponent_points": None,
+                    "week_result": "BYE",
+                }
+
+        ranked_rids = sorted(
+            cum_state.keys(),
+            key=lambda rid: (cum_state[rid]["wins"], cum_state[rid]["ties"], cum_state[rid]["fpts"]),
+            reverse=True,
+        )
+
+        top_rid = max(scores_this_week, key=lambda rid: scores_this_week[rid]) if scores_this_week else None
+        top_scorer = (
+            {
+                "roster_id": top_rid,
+                "team_name": teams_meta[top_rid]["team_name"],
+                "points": round(scores_this_week[top_rid], 2),
+            }
+            if top_rid is not None and scores_this_week.get(top_rid, 0.0) > 0
+            else None
+        )
+
+        week_teams = []
+        for idx, rid in enumerate(ranked_rids, start=1):
+            st = cum_state[rid]
+            meta = teams_meta[rid]
+            prev_rank = st["prev_rank"]
+            rank_change = (prev_rank - idx) if prev_rank is not None else 0
+            m_info = week_matchup_info.get(rid, {
+                "opponent_name": None,
+                "opponent_points": None,
+                "week_result": "BYE",
+            })
+            week_teams.append({
+                "rank": idx,
+                "prev_rank": prev_rank,
+                "rank_change": rank_change,
+                "roster_id": rid,
+                "team_name": meta["team_name"],
+                "display_name": meta["display_name"],
+                "avatar_url": meta["avatar_url"],
+                "week_points": round(scores_this_week.get(rid, 0.0), 2),
+                "opponent_name": m_info["opponent_name"],
+                "opponent_points": m_info["opponent_points"],
+                "week_result": m_info["week_result"],
+                "wins": st["wins"],
+                "losses": st["losses"],
+                "ties": st["ties"],
+                "fpts": round(st["fpts"], 2),
+                "fpts_against": round(st["fpts_against"], 2),
+            })
+            st["prev_rank"] = idx
+
+        weeks_out.append({
+            "week": week,
+            "leader_name": week_teams[0]["team_name"] if week_teams else None,
+            "top_scorer": top_scorer,
+            "teams": week_teams,
+        })
+
+    return weeks_out

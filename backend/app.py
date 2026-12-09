@@ -51,6 +51,7 @@ CACHEABLE_API_PREFIXES = (
     "/api/rivalries-awards",
     "/api/user-leagues",
     "/api/dynasty",
+    "/api/weekly-history",
     "/league",
     "/standings",
     "/matchups/",
@@ -625,6 +626,98 @@ def compute_and_save_playoffs(league_id: str, auto_save: bool = True) -> dict:
 def get_playoff_odds():
     league_id = resolve_league_id()
     return jsonify(compute_and_save_playoffs(league_id, auto_save=True))
+
+
+@app.route('/api/weekly-history', methods=['GET'])
+def get_weekly_history():
+    league_id = resolve_league_id()
+    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+    standings, _ = build_team_profiles(league_id)
+    if not standings:
+        return jsonify({
+            "league_id": league_id,
+            "season": summary.get("season"),
+            "playoff_teams": 0,
+            "regular_season_weeks": 0,
+            "completed_weeks": 0,
+            "weeks": [],
+            "trend": {"weekKeys": [], "teams": []},
+        })
+
+    settings = league.get("settings") or {}
+    playoff_week_start = int(settings.get("playoff_week_start") or 15)
+    regular_season_weeks = max(1, playoff_week_start - 1)
+    default_playoff_teams = min(6, max(1, len(standings) // 2))
+    playoff_teams = max(1, min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)))
+
+    games_played = max((t["wins"] + t["losses"] + t["ties"]) for t in standings)
+    if league.get("status") == "complete":
+        completed_weeks = regular_season_weeks
+    else:
+        completed_weeks = min(regular_season_weeks, games_played)
+
+    weeks_to_fetch = list(range(1, regular_season_weeks + 1))
+    weekly_data: dict[int, list[dict]] = {}
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        for week, payload in executor.map(
+            lambda w: fetch_week_matchups_safe(league_id, w), weeks_to_fetch
+        ):
+            weekly_data[week] = payload
+
+    weeks = analytics.compute_weekly_standings_progression(
+        standings=standings,
+        weekly_data=weekly_data,
+        completed_weeks=completed_weeks,
+    )
+
+    season_label = str(summary.get("season") or "")
+    week_keys = []
+    trend_teams_map = {
+        team["roster_id"]: {
+            "roster_id": team["roster_id"],
+            "team_name": team["team_name"],
+            "byWeek": {},
+        }
+        for team in standings
+        if team.get("roster_id") is not None
+    }
+
+    for wk_obj in weeks:
+        w = wk_obj["week"]
+        sim_odds = run_playoff_simulation(
+            teams=wk_obj["teams"],
+            weekly_data=weekly_data,
+            playoff_teams=playoff_teams,
+            regular_season_weeks=regular_season_weeks,
+            completed_weeks=w,
+            simulations=400,
+        )
+        odds_by_rid = {o["roster_id"]: o["playoff_pct"] for o in sim_odds}
+        wk_key = f"W{w}"
+        week_keys.append({"key": wk_key, "label": f"W{w}", "season": season_label})
+
+        for team in wk_obj["teams"]:
+            rid = team["roster_id"]
+            pct = odds_by_rid.get(rid)
+            team["playoff_pct"] = pct
+            if rid in trend_teams_map:
+                trend_teams_map[rid]["byWeek"][wk_key] = {
+                    "playoff_pct": pct,
+                    "rank": team["rank"],
+                }
+
+    return jsonify({
+        "league_id": league_id,
+        "season": summary.get("season"),
+        "playoff_teams": playoff_teams,
+        "regular_season_weeks": regular_season_weeks,
+        "completed_weeks": completed_weeks,
+        "weeks": weeks,
+        "trend": {
+            "weekKeys": week_keys,
+            "teams": list(trend_teams_map.values()),
+        },
+    })
 
 
 @app.route('/api/snapshots', methods=['GET'])

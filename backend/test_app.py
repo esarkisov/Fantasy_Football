@@ -1062,6 +1062,59 @@ class BackendAppTests(unittest.TestCase):
             backend_app.app.config.pop("ENABLE_CACHE_IN_TESTS", None)
             backend_app.response_cache.clear()
 
+    @patch("app.requests.get")
+    def test_get_weekly_history(self, mock_get):
+        league_two_weeks = {
+            **SAMPLE_LEAGUE,
+            "status": "in_season",
+            "settings": {"playoff_week_start": 4, "playoff_teams": 1, "leg": 3},
+        }
+        rosters_two_weeks = [
+            {**SAMPLE_ROSTERS[0], "settings": {**SAMPLE_ROSTERS[0]["settings"], "wins": 1, "losses": 1, "fpts": 230, "fpts_decimal": 0}},
+            {**SAMPLE_ROSTERS[1], "settings": {**SAMPLE_ROSTERS[1]["settings"], "wins": 1, "losses": 1, "fpts": 225, "fpts_decimal": 0}},
+        ]
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response(rosters_two_weeks)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if url.endswith("/matchups/1"):
+                return make_mock_response([
+                    {"roster_id": 1, "matchup_id": 1, "points": 100.0},
+                    {"roster_id": 2, "matchup_id": 1, "points": 120.0},
+                ])
+            if url.endswith("/matchups/2"):
+                return make_mock_response([
+                    {"roster_id": 1, "matchup_id": 1, "points": 130.0},
+                    {"roster_id": 2, "matchup_id": 1, "points": 105.0},
+                ])
+            if url.endswith("/matchups/3"):
+                return make_mock_response([
+                    {"roster_id": 1, "matchup_id": 1, "points": 0.0},
+                    {"roster_id": 2, "matchup_id": 1, "points": 0.0},
+                ])
+            return make_mock_response(league_two_weeks)
+
+        mock_get.side_effect = side_effect
+        resp = self.client.get("/api/weekly-history")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertEqual(data["completed_weeks"], 2)
+        self.assertEqual([w["week"] for w in data["weeks"]], [1, 2])
+        # Week 1: Bob wins (120 vs 100)
+        w1 = data["weeks"][0]
+        self.assertEqual(w1["leader_name"], "Bob")
+        self.assertEqual(w1["top_scorer"]["team_name"], "Bob")
+        # Week 2: Alice wins (130 vs 105) -> both 1-1, Alice takes #1 on PF (230 vs 225)
+        w2 = data["weeks"][1]
+        self.assertEqual(w2["leader_name"], "Alice's Aces")
+        self.assertEqual(w2["teams"][0]["rank_change"], 1)
+        self.assertEqual(w2["teams"][0]["wins"], 1)
+        self.assertEqual(w2["teams"][0]["losses"], 1)
+        self.assertIsNotNone(w2["teams"][0]["playoff_pct"])
+        self.assertEqual([k["label"] for k in data["trend"]["weekKeys"]], ["W1", "W2"])
+
 
 if __name__ == "__main__":
     unittest.main()

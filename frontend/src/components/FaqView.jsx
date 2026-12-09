@@ -141,19 +141,19 @@ const FAQ_ITEMS = [
   {
     id: 'awards-snapshots-cache',
     category: 'League Awards & Data',
-    question: 'How do League Awards, Weekly Snapshots, and Data Refresh work?',
-    summary: 'Tracks weekly superlatives, saves historical SQLite snapshots, and serves a 5-minute shared cache.',
+    question: 'How do League Awards, Weekly History, and Data Refresh work?',
+    summary: 'Tracks weekly superlatives, builds week-by-week standings progression live, and serves a 5-minute cache.',
     details: [
       'League Awards scan every completed week for single-week High Score, Low Score, Biggest Blowout (largest matchup margin), Closest Nail-Biter (smallest non-tie margin), Worst Bench Blunder (largest Optimal Max PF − Actual Starter PF gap in a week), and Longest Win Streak.',
-      'Weekly Snapshots & Synced Seasons persist standings, playoff odds, and multi-season player game logs into SQLite so charts and historical projections load offline without re-fetching every past week.',
+      'History replays every completed regular-season week directly from Sleeper matchup data so you can toggle Week 1 through the latest week and inspect weekly scores, rank swings, cumulative standings, and simulated Playoff % trends.',
       'API responses are cached on the server for 5 minutes (300 seconds) so multiple friends browsing at once get instant loads. Clicking Refresh forces a live reload from Sleeper (?refresh=1) and updates the cache.',
     ],
     example: {
-      title: 'Example (Bench Blunder & live refresh)',
-      text: 'If a manager’s starters score 96.0 pts in Week 8 while their legal optimal lineup would have scored 134.5 pts, that 38.5-pt gap stands as their Week 8 bench blunder—if it’s the biggest single-week gap league-wide, it takes the Worst Bench Blunder award. On Sunday evenings, click Refresh if live week totals just finalized within the last 5 minutes.',
+      title: 'Example (Bench Blunder & Weekly History toggle)',
+      text: 'If a manager’s starters score 96.0 pts in Week 8 while their legal optimal lineup would have scored 134.5 pts, that 38.5-pt gap stands as their Week 8 bench blunder—if it’s the biggest single-week gap league-wide, it takes Worst Bench Blunder. In History, clicking Week 4 lets you see who sat in 1st place and what everyone’s Playoff % was after Week 4.',
     },
     context:
-      'The 5-minute server cache keeps the hosted app snappy when the whole league checks standings after Monday Night Football while staying gentle on Sleeper’s API rate limits. Saving a snapshot or running Sync Past Seasons automatically clears the cache so new stored stats appear right away.',
+      'The 5-minute server cache keeps the hosted app snappy when the whole league checks standings after Monday Night Football while staying gentle on Sleeper’s API rate limits. Running Sync Past Seasons clears the cache automatically so newly synced player logs appear immediately.',
   },
 ];
 

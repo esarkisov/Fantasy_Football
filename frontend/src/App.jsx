@@ -83,11 +83,10 @@ export default function App() {
   const [playoffOdds, setPlayoffOdds] = useState(null);
   const [playoffsLoading, setPlayoffsLoading] = useState(true);
   const [playoffsError, setPlayoffsError] = useState('');
-  const [historyData, setHistoryData] = useState(null);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [selectedSnapshotId, setSelectedSnapshotId] = useState(null);
-  const [snapshotDetail, setSnapshotDetail] = useState(null);
-  const [savingSnapshot, setSavingSnapshot] = useState(false);
+  const [weeklyHistory, setWeeklyHistory] = useState(null);
+  const [weeklyHistoryLoading, setWeeklyHistoryLoading] = useState(false);
+  const [weeklyHistoryError, setWeeklyHistoryError] = useState('');
+  const [selectedHistoryWeek, setSelectedHistoryWeek] = useState(1);
   const [topPlayersData, setTopPlayersData] = useState(null);
   const [topPlayersLoading, setTopPlayersLoading] = useState(false);
   const [topPlayersError, setTopPlayersError] = useState('');
@@ -512,57 +511,36 @@ export default function App() {
     if (activeTab !== 'history') return;
     let ignore = false;
 
-    async function loadHistory() {
-      setHistoryLoading(true);
+    async function loadWeeklyHistory() {
+      setWeeklyHistoryLoading(true);
+      setWeeklyHistoryError('');
       try {
-        const json = await fetchJson(
-          `/api/snapshots?league_id=${encodeURIComponent(leagueId)}`,
-          'Failed to load snapshot history'
+        const json = await fetchApi(
+          `/api/weekly-history?league_id=${encodeURIComponent(leagueId)}`,
+          'Failed to load weekly history'
         );
         if (ignore) return;
-        setHistoryData(json);
-        if (json.snapshots?.length) {
-          setSelectedSnapshotId((prev) =>
-            prev && json.snapshots.some((s) => s.id === prev) ? prev : json.snapshots[0].id
+        setWeeklyHistory(json);
+        const weeks = json?.weeks || [];
+        if (weeks.length) {
+          setSelectedHistoryWeek((prev) =>
+            weeks.some((w) => w.week === prev) ? prev : weeks[weeks.length - 1].week
           );
         } else {
-          setSelectedSnapshotId(null);
-          setSnapshotDetail(null);
+          setSelectedHistoryWeek(1);
         }
       } catch (err) {
-        if (!ignore) setError(err.message || 'Unable to load snapshot history');
+        if (!ignore) setWeeklyHistoryError(err.message || 'Unable to load weekly history');
       } finally {
-        if (!ignore) setHistoryLoading(false);
+        if (!ignore) setWeeklyHistoryLoading(false);
       }
     }
 
-    loadHistory();
+    loadWeeklyHistory();
     return () => {
       ignore = true;
     };
   }, [activeTab, leagueId, refreshTick]);
-
-  useEffect(() => {
-    if (activeTab !== 'history' || !selectedSnapshotId) return;
-    let ignore = false;
-
-    async function loadSnapshotDetail() {
-      try {
-        const json = await fetchJson(
-          `/api/snapshots/${selectedSnapshotId}`,
-          'Failed to load snapshot details'
-        );
-        if (!ignore) setSnapshotDetail(json);
-      } catch (err) {
-        if (!ignore) setError(err.message || 'Unable to load snapshot details');
-      }
-    }
-
-    loadSnapshotDetail();
-    return () => {
-      ignore = true;
-    };
-  }, [activeTab, selectedSnapshotId]);
 
   useEffect(() => {
     if (activeTab !== 'players') return;
@@ -709,47 +687,13 @@ export default function App() {
     }
   }
 
-  async function handleSaveSnapshotNow() {
-    setSavingSnapshot(true);
-    setError('');
-    try {
-      const res = await fetch(`/api/snapshots?league_id=${encodeURIComponent(leagueId)}`, {
-        method: 'POST',
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to save snapshot');
-      setRefreshTick((t) => t + 1);
-    } catch (err) {
-      setError(err.message || 'Failed to save snapshot');
-    } finally {
-      setSavingSnapshot(false);
-    }
-  }
+  const activeHistoryWeekObj = useMemo(() => {
+    const weeks = weeklyHistory?.weeks || [];
+    if (!weeks.length) return null;
+    return weeks.find((w) => w.week === selectedHistoryWeek) || weeks[weeks.length - 1];
+  }, [weeklyHistory, selectedHistoryWeek]);
 
-  const trendSummary = useMemo(() => {
-    const rows = historyData?.trend || [];
-    if (!rows.length) return { weekKeys: [], teams: [] };
-    const weekSet = new Map();
-    const teamMap = new Map();
-    for (const row of rows) {
-      const wkKey = `${row.season}-W${row.week}`;
-      if (!weekSet.has(wkKey)) {
-        weekSet.set(wkKey, { key: wkKey, label: `W${row.week}`, season: row.season });
-      }
-      if (!teamMap.has(row.roster_id)) {
-        teamMap.set(row.roster_id, {
-          roster_id: row.roster_id,
-          team_name: row.team_name,
-          byWeek: {},
-        });
-      }
-      teamMap.get(row.roster_id).byWeek[wkKey] = row;
-    }
-    return {
-      weekKeys: Array.from(weekSet.values()),
-      teams: Array.from(teamMap.values()),
-    };
-  }, [historyData]);
+  const historyTrend = weeklyHistory?.trend || { weekKeys: [], teams: [] };
 
   function handleSort(key) {
     setSortBy((prev) => ({
@@ -1296,155 +1240,263 @@ export default function App() {
           <section className="card">
             <div className="card-header">
               <div>
-                <h2>Weekly Snapshot Archive</h2>
+                <h2>Weekly History &amp; Standings Progression</h2>
                 <div className="manager-name">
-                  Automatically saved each week when the league loads or runs on schedule
+                  {weeklyHistory?.season ? `${weeklyHistory.season} Season · ` : ''}
+                  Toggle any completed week to inspect weekly scores, matchups, and standings
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn"
-                onClick={handleSaveSnapshotNow}
-                disabled={savingSnapshot}
-              >
-                {savingSnapshot ? 'Saving...' : 'Save This Week Now'}
-              </button>
-            </div>
-
-            {historyLoading ? (
-              <div className="empty-state">Loading saved snapshots...</div>
-            ) : !historyData?.snapshots?.length ? (
-              <div className="empty-state">
-                No weekly snapshots saved yet. Click &ldquo;Save This Week Now&rdquo; to record one.
-              </div>
-            ) : (
-              <div className="snapshot-pills">
-                {historyData.snapshots.map((snap) => (
+              {weeklyHistory?.weeks?.length > 0 && activeHistoryWeekObj && (
+                <div className="controls">
                   <button
                     type="button"
-                    key={snap.id}
-                    className={`snapshot-pill ${selectedSnapshotId === snap.id ? 'active' : ''}`}
-                    onClick={() => setSelectedSnapshotId(snap.id)}
+                    className="btn btn-secondary modal-close"
+                    disabled={activeHistoryWeekObj.week <= weeklyHistory.weeks[0].week}
+                    onClick={() => {
+                      const idx = weeklyHistory.weeks.findIndex(
+                        (w) => w.week === activeHistoryWeekObj.week
+                      );
+                      if (idx > 0) setSelectedHistoryWeek(weeklyHistory.weeks[idx - 1].week);
+                    }}
                   >
-                    <div className="snapshot-pill-title">
-                      {snap.season} · Week {snap.week}
-                    </div>
-                    <div className="manager-name">
-                      1st: {snap.leader_name || '—'} ·{' '}
-                      {new Date(snap.captured_at).toLocaleDateString()}
-                    </div>
+                    &larr; Prev Week
                   </button>
-                ))}
-              </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary modal-close"
+                    disabled={
+                      activeHistoryWeekObj.week >=
+                      weeklyHistory.weeks[weeklyHistory.weeks.length - 1].week
+                    }
+                    onClick={() => {
+                      const idx = weeklyHistory.weeks.findIndex(
+                        (w) => w.week === activeHistoryWeekObj.week
+                      );
+                      if (idx >= 0 && idx < weeklyHistory.weeks.length - 1) {
+                        setSelectedHistoryWeek(weeklyHistory.weeks[idx + 1].week);
+                      }
+                    }}
+                  >
+                    Next Week &rarr;
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary modal-close"
+                    onClick={() =>
+                      downloadCsv(
+                        `weekly-history-${weeklyHistory.season || leagueId}-week-${activeHistoryWeekObj.week}.csv`,
+                        [
+                          'Rank',
+                          'Team',
+                          'Manager',
+                          `Week ${activeHistoryWeekObj.week} Pts`,
+                          'Matchup Result',
+                          'Opponent',
+                          'Wins',
+                          'Losses',
+                          'Ties',
+                          'Cumulative PF',
+                          'Cumulative PA',
+                          'Playoff %',
+                        ],
+                        activeHistoryWeekObj.teams.map((t) => [
+                          t.rank,
+                          t.team_name,
+                          t.display_name,
+                          t.week_points.toFixed(2),
+                          t.week_result,
+                          t.opponent_name || 'BYE',
+                          t.wins,
+                          t.losses,
+                          t.ties,
+                          t.fpts.toFixed(2),
+                          t.fpts_against.toFixed(2),
+                          t.playoff_pct ?? '',
+                        ])
+                      )
+                    }
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {weeklyHistoryError && <div className="error-banner">{weeklyHistoryError}</div>}
+
+            {weeklyHistoryLoading ? (
+              <div className="empty-state">Loading week-by-week history...</div>
+            ) : !weeklyHistory?.weeks?.length ? (
+              <div className="empty-state">No completed regular-season weeks found yet.</div>
+            ) : (
+              <>
+                <div className="position-filters">
+                  {weeklyHistory.weeks.map((wk) => (
+                    <button
+                      type="button"
+                      key={wk.week}
+                      className={`badge filter-pill ${
+                        activeHistoryWeekObj?.week === wk.week ? 'active' : ''
+                      }`}
+                      onClick={() => setSelectedHistoryWeek(wk.week)}
+                    >
+                      Week {wk.week}
+                    </button>
+                  ))}
+                </div>
+
+                {activeHistoryWeekObj && (
+                  <>
+                    <div className="badges" style={{ marginBottom: 14 }}>
+                      <span className="badge badge-accent">
+                        Standings Through Week {activeHistoryWeekObj.week}
+                      </span>
+                      {activeHistoryWeekObj.leader_name && (
+                        <span className="badge">
+                          1st Place: {activeHistoryWeekObj.leader_name}
+                        </span>
+                      )}
+                      {activeHistoryWeekObj.top_scorer && (
+                        <span className="badge">
+                          Week {activeHistoryWeekObj.week} High Score:{' '}
+                          {activeHistoryWeekObj.top_scorer.team_name} (
+                          {activeHistoryWeekObj.top_scorer.points.toFixed(2)})
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>#</th>
+                            <th>Team</th>
+                            <th className="num">Wk {activeHistoryWeekObj.week} Pts</th>
+                            <th>Wk {activeHistoryWeekObj.week} Matchup</th>
+                            <th className="num">Record</th>
+                            <th className="num">PF</th>
+                            <th className="num">PA</th>
+                            <th className="num">Playoff %</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeHistoryWeekObj.teams.map((team) => {
+                            const oddsClass =
+                              team.playoff_pct == null
+                                ? ''
+                                : team.playoff_pct >= 70
+                                ? 'odds-high'
+                                : team.playoff_pct >= 30
+                                ? 'odds-mid'
+                                : 'odds-low';
+                            return (
+                              <tr key={team.roster_id}>
+                                <td>
+                                  <span
+                                    className={`rank-pill ${team.rank === 1 ? 'rank-1' : ''}`}
+                                  >
+                                    {team.rank}
+                                  </span>
+                                  {team.rank_change !== 0 && (
+                                    <span
+                                      className={`manager-name ${
+                                        team.rank_change > 0 ? 'positive' : 'negative'
+                                      }`}
+                                      style={{ marginLeft: 6, fontWeight: 700 }}
+                                    >
+                                      {team.rank_change > 0
+                                        ? `▲${team.rank_change}`
+                                        : `▼${Math.abs(team.rank_change)}`}
+                                    </span>
+                                  )}
+                                </td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="team-cell player-link-btn"
+                                    onClick={() => openTeamModal(team)}
+                                  >
+                                    <Avatar src={team.avatar_url} name={team.team_name} />
+                                    <div>
+                                      <div className="team-name">{team.team_name}</div>
+                                      <div className="manager-name">{team.display_name}</div>
+                                    </div>
+                                  </button>
+                                </td>
+                                <td className="num">{team.week_points.toFixed(2)}</td>
+                                <td>
+                                  {team.opponent_name ? (
+                                    <span>
+                                      <strong
+                                        className={
+                                          team.week_result === 'W'
+                                            ? 'positive'
+                                            : team.week_result === 'L'
+                                            ? 'negative'
+                                            : ''
+                                        }
+                                      >
+                                        {team.week_result}
+                                      </strong>{' '}
+                                      vs {team.opponent_name} (
+                                      {team.opponent_points?.toFixed(2) ?? '0.00'})
+                                    </span>
+                                  ) : (
+                                    <span className="manager-name">BYE</span>
+                                  )}
+                                </td>
+                                <td className="num">{formatRecord(team)}</td>
+                                <td className="num">{team.fpts.toFixed(2)}</td>
+                                <td className="num">{team.fpts_against.toFixed(2)}</td>
+                                <td className="num">
+                                  {team.playoff_pct != null ? (
+                                    <span className={`odds-pill ${oddsClass}`}>
+                                      {team.playoff_pct.toFixed(1)}%
+                                    </span>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </>
             )}
           </section>
 
-          {snapshotDetail && (
+          {historyTrend.weekKeys.length > 0 && (
             <section className="card">
               <div className="card-header">
                 <div>
-                  <h2>
-                    Archived Snapshot: {snapshotDetail.season} Week {snapshotDetail.week}
-                  </h2>
+                  <h2>Playoff % Trend Across Weeks</h2>
                   <div className="manager-name">
-                    Captured {new Date(snapshotDetail.captured_at).toLocaleString()}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary modal-close"
-                  onClick={() =>
-                    downloadCsv(
-                      `snapshot-${snapshotDetail.season}-week-${snapshotDetail.week}.csv`,
-                      ['Rank', 'Team', 'Manager', 'Wins', 'Losses', 'Ties', 'PF', 'PA', 'Playoff %'],
-                      snapshotDetail.teams.map((t) => [
-                        t.rank,
-                        t.team_name,
-                        t.display_name,
-                        t.wins,
-                        t.losses,
-                        t.ties,
-                        t.fpts.toFixed(2),
-                        t.fpts_against.toFixed(2),
-                        t.playoff_pct ?? '',
-                      ])
-                    )
-                  }
-                >
-                  Export CSV
-                </button>
-              </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>Team</th>
-                      <th className="num">Record</th>
-                      <th className="num">PF</th>
-                      <th className="num">PA</th>
-                      <th className="num">Playoff %</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {snapshotDetail.teams.map((team) => (
-                      <tr key={team.roster_id}>
-                        <td>
-                          <span className={`rank-pill ${team.rank === 1 ? 'rank-1' : ''}`}>
-                            {team.rank}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="team-cell">
-                            <Avatar src={team.avatar_url} name={team.team_name} />
-                            <div>
-                              <div className="team-name">{team.team_name}</div>
-                              <div className="manager-name">{team.display_name}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="num">{formatRecord(team)}</td>
-                        <td className="num">{team.fpts.toFixed(2)}</td>
-                        <td className="num">{team.fpts_against.toFixed(2)}</td>
-                        <td className="num">
-                          {team.playoff_pct != null ? `${team.playoff_pct.toFixed(1)}%` : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-
-          {trendSummary.weekKeys.length > 0 && (
-            <section className="card">
-              <div className="card-header">
-                <div>
-                  <h2>Playoff % Trend Across Saved Weeks</h2>
-                  <div className="manager-name">
-                    Tracks how each team&apos;s playoff odds evolved week by week
+                    Tracks how each team&apos;s simulated playoff odds evolved week by week
                   </div>
                 </div>
               </div>
-              <PlayoffTrendChart weekKeys={trendSummary.weekKeys} teams={trendSummary.teams} />
+              <PlayoffTrendChart weekKeys={historyTrend.weekKeys} teams={historyTrend.teams} />
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
                       <th>Team</th>
-                      {trendSummary.weekKeys.map((wk) => (
+                      {historyTrend.weekKeys.map((wk) => (
                         <th className="num" key={wk.key}>
-                          {wk.season} {wk.label}
+                          {wk.label}
                         </th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {trendSummary.teams.map((team) => (
+                    {historyTrend.teams.map((team) => (
                       <tr key={team.roster_id}>
                         <td className="team-name">{team.team_name}</td>
-                        {trendSummary.weekKeys.map((wk) => {
+                        {historyTrend.weekKeys.map((wk) => {
                           const entry = team.byWeek[wk.key];
                           return (
                             <td className="num" key={wk.key}>
