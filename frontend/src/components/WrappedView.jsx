@@ -174,7 +174,7 @@ export default function WrappedView({
           <section className="card">
             <div className="card-header">
               <div>
-                <h2>League Wrapped Slides (Accolade vs. Shame)</h2>
+                <h2>League Wrapped Slides</h2>
                 <div className="manager-name">
                   Every superlative paired with its season opposite
                 </div>
