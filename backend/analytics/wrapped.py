@@ -514,6 +514,251 @@ def assign_unique_manager_archetypes(
     return assigned
 
 
+CLOWN_LEAGUE_IDS = {
+    "1389533742569127936",
+    "1234602859954184192",
+    "1075862633930199040",
+    "384444",
+}
+
+# Historical trophy & notable finals context for Clown Football for Clowns (2013–2025)
+CLOWN_MANAGER_HISTORY: dict[str, dict[str, Any]] = {
+    "themightyduckman": {
+        "real_name": "Emil",
+        "titles": [2025],
+        "title_teams": ["Constipation Connection"],
+    },
+    "emil sarkisov": {
+        "real_name": "Emil",
+        "titles": [2025],
+        "title_teams": ["Constipation Connection"],
+    },
+    "teamchatfield": {
+        "real_name": "Kevin Chatfield",
+        "titles": [2024],
+        "title_teams": ["Team Chatfield"],
+    },
+    "lucid truth": {
+        "real_name": "Kevin Chatfield",
+        "titles": [2024],
+        "title_teams": ["Team Chatfield"],
+    },
+    "molbork": {
+        "real_name": "Bart",
+        "titles": [2014, 2023],
+        "title_teams": ["Vaguely Unimpressive", "COMPETITIVE PUNISHMENT"],
+    },
+    "bart gasiewski": {
+        "real_name": "Bart",
+        "titles": [2014, 2023],
+        "title_teams": ["Vaguely Unimpressive", "COMPETITIVE PUNISHMENT"],
+    },
+    "acthecoolest": {
+        "real_name": "AC Money",
+        "titles": [2015, 2018],
+        "title_teams": ["Oakland Bay Sharks", "The Tundra"],
+    },
+    "ac money": {
+        "real_name": "AC Money",
+        "titles": [2015, 2018],
+        "title_teams": ["Oakland Bay Sharks", "The Tundra"],
+    },
+    "itsscottinhere": {
+        "real_name": "Scotty B",
+        "titles": [2013, 2022],
+        "title_teams": ["Romo Phobia", "Ja' Marroquai"],
+    },
+    "scottyblunt": {
+        "real_name": "Scotty B",
+        "titles": [2013, 2022],
+        "title_teams": ["Romo Phobia", "Ja' Marroquai"],
+    },
+    "kmeyer268": {
+        "real_name": "Kevin Meyer",
+        "titles": [2020, 2021],
+        "title_teams": ["Theilen Myself", "d1ck Pillzerian"],
+    },
+    "jaredtc33": {
+        "real_name": "Jared",
+        "titles": [2019],
+        "title_teams": ["SHOW ME THE MONEY!"],
+    },
+    "jcamp3782": {
+        "real_name": "Jared",
+        "titles": [2019],
+        "title_teams": ["SHOW ME THE MONEY!"],
+    },
+    "tbarber628": {
+        "real_name": "Tom Barber",
+        "titles": [2016],
+        "title_teams": ["San Francisco 4th and 9ers"],
+    },
+    "adolescent00": {
+        "real_name": "Matt Sanchez",
+        "titles": [2017],
+        "title_teams": ["Dez Pacito"],
+    },
+    "glienke": {
+        "real_name": "Glienke",
+        "titles": [],
+        "runner_ups": [2025],
+    },
+    "irishchemist": {
+        "real_name": "irishchemist",
+        "titles": [],
+        "runner_ups": [2024],
+    },
+}
+
+
+def _lookup_clown_history(
+    league_id: str,
+    league_name: str,
+    display_name: str,
+    team_name: str,
+) -> dict[str, Any] | None:
+    is_clown = str(league_id or "") in CLOWN_LEAGUE_IDS or "clown" in (league_name or "").lower()
+    if not is_clown:
+        return None
+    d_key = (display_name or "").strip().lower()
+    t_key = (team_name or "").strip().lower()
+    if d_key in CLOWN_MANAGER_HISTORY:
+        return CLOWN_MANAGER_HISTORY[d_key]
+    if t_key in CLOWN_MANAGER_HISTORY:
+        return CLOWN_MANAGER_HISTORY[t_key]
+    return {"real_name": display_name, "titles": [], "runner_ups": []}
+
+
+def _build_team_says_about_you(
+    *,
+    display_name: str,
+    team_name: str,
+    rank: int,
+    total_teams: int,
+    record_str: str,
+    eff_pct: float,
+    bench_lost: float,
+    one_swap_losses: int,
+    luck_wins: float,
+    waiver_pts: float,
+    archetype: dict[str, str],
+    season: str,
+    history: dict[str, Any] | None,
+) -> str:
+    """Build a funny, historically grounded 'What your fantasy team says about you' read."""
+    arch_id = archetype.get("id") or "chaotic_neutral"
+    season_num = int(season) if str(season or "").isdigit() else 2026
+
+    # Sentence 1: Historical context (when available for Clown Football for Clowns)
+    hist_sentence = ""
+    if history is not None:
+        titles = [y for y in (history.get("titles") or []) if y < season_num]
+        runner_ups = [y for y in (history.get("runner_ups") or []) if y < season_num]
+        if titles:
+            last_title = max(titles)
+            drought = season_num - last_title
+            if drought == 1:
+                if rank <= 3:
+                    hist_sentence = (
+                        f"Fresh off hoisting the {last_title} trophy, you're refusing to give the plaque back without a fight at #{rank}."
+                    )
+                else:
+                    hist_sentence = (
+                        f"Fresh off winning the {last_title} title, sitting at #{rank} ({record_str}) has 'championship hangover' written all over it."
+                    )
+            elif len(titles) >= 2:
+                yrs = " & ".join(str(y) for y in titles)
+                if drought >= 5:
+                    hist_sentence = (
+                        f"A {len(titles)}x league champion ({yrs}) who hasn't touched the trophy in {drought} years — you're still coasting off legacy clout in the group chat."
+                    )
+                else:
+                    hist_sentence = (
+                        f"As a {len(titles)}x champion ({yrs}), you treat the regular season like a warm-up until December panic sets in."
+                    )
+            else:
+                if drought >= 6:
+                    hist_sentence = (
+                        f"Still flexing that {last_title} ring {drought} years later like it's a high school varsity jacket, you're back at #{rank} ({record_str}) trying to prove it wasn't a fluke."
+                    )
+                else:
+                    hist_sentence = (
+                        f"Only {drought} year{'s' if drought != 1 else ''} removed from your {last_title} championship, you're reminding everyone how thin the line is between genius and chaos."
+                    )
+        elif runner_ups:
+            last_ru = max(runner_ups)
+            hist_sentence = (
+                f"Still carrying the scars of that {last_ru} finals loss, you're chasing your first engraving on the trophy with a chip the size of a bowling ball."
+            )
+        else:
+            if rank <= 4:
+                hist_sentence = (
+                    f"Still hunting for your first ring on the trophy plaque, sitting at #{rank} ({record_str}) is your loudest bid yet to finally crash the champions club."
+                )
+            else:
+                hist_sentence = (
+                    f"Still waiting to get your name anywhere near the championship plaque, and a {record_str} campaign isn't exactly speeding up the engraving."
+                )
+
+    # Sentence 2: Funny archetype + team personality punchline
+    team_label = (team_name or display_name).strip()
+    punchlines: dict[str, str] = {
+        "juggernaut": (
+            f"Running '{team_label}' at {eff_pct:.1f}% efficiency means you're the person who brings a spreadsheet to a casual pizza night — and somehow still wins the argument."
+        ),
+        "lucky_fraud": (
+            f"Riding {luck_wins:+.2f} schedule luck with '{team_label}' proves you're the friend who wins Monopoly purely off Chance cards and insists it was 'strategy.'"
+        ),
+        "cursed_contender": (
+            f"Coaching '{team_label}' through {luck_wins:+.2f} schedule luck says you're the type to wash your car right before a monsoon — doing everything right while the fantasy gods laugh."
+        ),
+        "self_saboteur": (
+            f"Leaving {bench_lost:.1f} points on the bench ({one_swap_losses} one-swap loss{'es' if one_swap_losses != 1 else ''}) says you overthink Sunday at 9:58 AM and talk yourself out of every obvious start."
+        ),
+        "waiver_shark": (
+            f"Squeezing {waiver_pts:.1f} starter points off the waiver wire means you're refreshing Sleeper at 3 AM on Wednesday like it's a sneaker drop."
+        ),
+        "lineup_surgeon": (
+            f"Posting {eff_pct:.1f}% lineup efficiency with '{team_label}' says you actually read injury reports instead of vibes — terrifying behavior in this league."
+        ),
+        "bench_baron": (
+            f"Stashing {bench_lost:.1f} wasted points on the bench proves '{team_label}' is basically a five-star resort for players who only pop off when you don't start them."
+        ),
+        "rollercoaster": (
+            f"'{team_label}' screams 'all gas, no brakes' — you're either texting trash talk by 1 PM or muting the league chat until Tuesday."
+        ),
+        "cardiac_kid": (
+            f"Living on razor-thin wins with '{team_label}' says you thrive on Monday Night Football stat-correction anxiety and love making opponents sweat."
+        ),
+        "heartbreak_kid": (
+            f"With '{team_label}', you're the league's tragic main character — always one garbage-time checkdown away from happiness."
+        ),
+        "glass_cannon": (
+            f"'{team_label}' is pure fireworks with zero defense — every matchup turns into a track meet where nobody leaves with a normal heart rate."
+        ),
+        "metronome": (
+            f"Consistent week after week, '{team_label}' says you order the exact same thing at every restaurant and never get burned by a risky menu special."
+        ),
+        "tank_commander": (
+            f"Steering '{team_label}' at #{rank} of {total_teams} says you're already 'scouting next year's draft class' — which is code for checking out by Thanksgiving."
+        ),
+        "dark_horse": (
+            f"Quietly stacking wins with '{team_label}' says you don't talk much in the group chat until you're suddenly ruining someone's playoff seeding."
+        ),
+        "paper_tiger": (
+            f"'{team_label}' has the ceiling of a contender and the floor of a bye week — pure 'trust the process' energy every single Sunday."
+        ),
+        "chaotic_neutral": (
+            f"Calling your squad '{team_label}' while cruising at {record_str} says you treat fantasy football less like chess and more like a reality TV show you refuse to miss."
+        ),
+    }
+    punchline = punchlines.get(arch_id, punchlines["chaotic_neutral"])
+
+    if hist_sentence:
+        return f"{hist_sentence} {punchline}"
+    return punchline
+
+
 def _build_manager_fallback_blurb(
     display_name: str,
     record_str: str,
@@ -1175,6 +1420,28 @@ def compute_season_wrapped(
             tone=safe_tone,
         )
 
+        clown_hist = _lookup_clown_history(
+            league_id=str(league_summary.get("league_id") or ""),
+            league_name=str(league_summary.get("name") or ""),
+            display_name=acc["display_name"],
+            team_name=acc["team_name"],
+        )
+        team_says_about_you = _build_team_says_about_you(
+            display_name=acc["display_name"],
+            team_name=acc["team_name"],
+            rank=acc["rank"],
+            total_teams=len(team_acc),
+            record_str=record_str,
+            eff_pct=eff_pct,
+            bench_lost=acc["bench_points_lost"],
+            one_swap_losses=acc["one_swap_losses"],
+            luck_wins=luck_wins,
+            waiver_pts=acc["waiver_starter_points"],
+            archetype=archetype,
+            season=str(league_summary.get("season") or ""),
+            history=clown_hist,
+        )
+
         manager_cards.append({
             "roster_id": rid,
             "team_name": acc["team_name"],
@@ -1192,6 +1459,7 @@ def compute_season_wrapped(
             "archetype": archetype,
             "accolades": flex_items[:3],
             "shames": shame_items[:3],
+            "team_says_about_you": team_says_about_you,
             "ledger_counts": dict(counts),
             "summary_blurb": summary_blurb,
             "ai_blurb": None,

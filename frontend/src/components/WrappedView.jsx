@@ -338,6 +338,15 @@ export default function WrappedView({
                       </ul>
                     </div>
 
+                    {card.team_says_about_you && (
+                      <div className="wrapped-split-box wrapped-split-personality">
+                        <div className="wrapped-split-title">
+                          WHAT YOUR FANTASY TEAM SAYS ABOUT YOU
+                        </div>
+                        <p className="wrapped-personality-copy">{card.team_says_about_you}</p>
+                      </div>
+                    )}
+
                     <div className="wrapped-manager-foot">
                       <span className="manager-name">
                         All-Play {card.all_play_record} ({card.all_play_win_pct.toFixed(1)}%) ·
