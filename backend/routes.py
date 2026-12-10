@@ -699,14 +699,17 @@ def get_manager_analytics():
     settings = league.get("settings") or {}
     playoff_week_start = int(settings.get("playoff_week_start") or 15)
     regular_season_weeks = max(1, playoff_week_start - 1)
+    default_playoff_teams = min(6, max(1, len(standings) // 2))
+    playoff_teams = max(1, min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)))
     games_played = max((t["wins"] + t["losses"] + t["ties"]) for t in standings) if standings else 0
     completed_weeks = regular_season_weeks if league.get("status") == "complete" else min(regular_season_weeks, games_played)
+    weeks_to_load = max(1, regular_season_weeks if completed_weeks < regular_season_weeks else completed_weeks)
 
     if provider is not None:
-        weekly_data = provider.get_all_weekly_matchups(league_id, max(1, completed_weeks), season, auth=auth)
+        weekly_data = provider.get_all_weekly_matchups(league_id, weeks_to_load, season, auth=auth)
         roster_positions = []
     else:
-        weekly_data = fetch_league_weekly_matchups(league_id, max(1, completed_weeks))
+        weekly_data = fetch_league_weekly_matchups(league_id, weeks_to_load)
         roster_positions = league.get("roster_positions") or []
 
     teams_analytics = analytics.compute_manager_analytics(
@@ -716,12 +719,40 @@ def get_manager_analytics():
         players_map=players_map,
         completed_weeks=completed_weeks,
     )
+    power_rankings = analytics.compute_power_rankings(
+        standings=standings,
+        weekly_data=weekly_data,
+        completed_weeks=completed_weeks,
+    )
+    positional_advantage = analytics.compute_positional_advantage(
+        standings=standings,
+        weekly_data=weekly_data,
+        players_map=players_map,
+        completed_weeks=completed_weeks,
+    )
+    consistency = analytics.compute_consistency_profile(
+        standings=standings,
+        weekly_data=weekly_data,
+        completed_weeks=completed_weeks,
+    )
+    remaining_sos = analytics.compute_remaining_sos_and_leverage(
+        standings=standings,
+        weekly_data=weekly_data,
+        playoff_teams=playoff_teams,
+        regular_season_weeks=regular_season_weeks,
+        completed_weeks=completed_weeks,
+    )
 
     return jsonify({
         "league_id": summary.get("league_id", league_id),
         "league_name": summary.get("name"),
         "completed_weeks": completed_weeks,
+        "regular_season_weeks": regular_season_weeks,
         "teams": teams_analytics,
+        "power_rankings": power_rankings,
+        "positional_advantage": positional_advantage,
+        "consistency": consistency,
+        "remaining_sos": remaining_sos,
     })
 
 

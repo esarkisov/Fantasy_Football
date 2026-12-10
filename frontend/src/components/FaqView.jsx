@@ -69,6 +69,24 @@ const FAQ_ITEMS = [
       'No manager hits 100% every week in hindsight, because boom weeks from deep bench stashes aren’t predictable. Elite lineup management typically lives in the 88%+ range; dropping below 80% usually points to leaving clear weekly starters on the bench or overlooking late inactive updates.',
   },
   {
+    id: 'power-rankings-consistency-sos',
+    category: 'Analytics & Luck',
+    question: 'How do True Power Rankings, Positional Advantage, Consistency, and Must-Win Leverage work?',
+    summary: 'Four team-strength models inside Analytics & Luck covering momentum, trade fits, floor/ceiling, and next-week playoff stakes.',
+    details: [
+      'True Power Rankings (0–100): Min-max normalized blend of Season All-Play Win % (40%), Last-3-Week PPG (30%), Season PPG (20%), and Actual Win % (10%), with week-over-week movement compared against the prior week.',
+      'Positional Advantage Matrix & Trade Matches: Compares each team’s average weekly starter points at QB, RB, WR, TE, K, and DEF against the league average. Auto-detected trade matches pair teams whose positional surplus (+/wk) directly fills another roster’s positional deficit (−/wk).',
+      'Consistency & Volatility: Tracks Median Score, StDev (spread), % of weeks beating that week’s league median, and dynamic Boom (≥ +15% above league avg) / Dud (< −15% below league avg) rates.',
+      'Must-Win Leverage & Remaining SOS: Runs conditional Monte Carlo simulations forcing a Win vs. Loss in next week’s matchup (while all other league games simulate normally) to measure the exact Playoff % swing. Remaining SOS blends each upcoming opponent’s season PPG (50%) and last-3-week PPG (50%).',
+    ],
+    example: {
+      title: 'Example (Must-Win Leverage Swing)',
+      text: 'If a 6–7 bubble team makes the playoffs in 78% of simulations when they WIN Week 14, but only 14% when they LOSE Week 14, their Leverage Swing is 64.0% → flagged as a Must-Win matchup.',
+    },
+    context:
+      'Together, these four views answer the biggest late-season questions: who is peaking right now, who makes a logical trade partner before the deadline, which contenders have a safe floor vs. wild volatility, and whose season is on the line this Sunday.',
+  },
+  {
     id: 'draft-grades',
     category: 'Drafts & Players',
     question: 'How do Manager Draft Grades, Steals, and Busts work?',

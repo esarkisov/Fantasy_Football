@@ -1890,5 +1890,89 @@ class NflverseClientTests(unittest.TestCase):
         self.assertEqual(teams[2]["projection_source"], "team_avg")
 
 
+class AdvancedAnalyticsTests(unittest.TestCase):
+    """Unit tests for Power Rankings, Positional Matrix/Trade Matches, Consistency, and SOS Leverage."""
+
+    def setUp(self):
+        import analytics
+        self.analytics = analytics
+        self.standings = [
+            {"roster_id": 1, "team_name": "Alpha", "display_name": "A", "avatar_url": None, "rank": 1, "wins": 2, "losses": 1, "ties": 0, "fpts": 390.0},
+            {"roster_id": 2, "team_name": "Beta", "display_name": "B", "avatar_url": None, "rank": 2, "wins": 2, "losses": 1, "ties": 0, "fpts": 360.0},
+            {"roster_id": 3, "team_name": "Gamma", "display_name": "C", "avatar_url": None, "rank": 3, "wins": 2, "losses": 1, "ties": 0, "fpts": 355.0},
+            {"roster_id": 4, "team_name": "Delta", "display_name": "D", "avatar_url": None, "rank": 4, "wins": 0, "losses": 3, "ties": 0, "fpts": 300.0},
+        ]
+        self.players_map = {
+            "qb1": {"position": "QB"}, "rb1": {"position": "RB"}, "wr1": {"position": "WR"},
+            "qb2": {"position": "QB"}, "rb2": {"position": "RB"}, "wr2": {"position": "WR"},
+            "qb3": {"position": "QB"}, "rb3": {"position": "RB"}, "wr3": {"position": "WR"},
+            "qb4": {"position": "QB"}, "rb4": {"position": "RB"}, "wr4": {"position": "WR"},
+        }
+        # Alpha has huge RB (+), weak WR (-); Beta has huge WR (+), weak RB (-) -> clear trade match!
+        self.weekly_data = {
+            1: [
+                {"roster_id": 1, "matchup_id": 1, "points": 130.0, "starters": ["qb1", "rb1", "wr1"], "players_points": {"qb1": 20.0, "rb1": 90.0, "wr1": 20.0}},
+                {"roster_id": 2, "matchup_id": 1, "points": 120.0, "starters": ["qb2", "rb2", "wr2"], "players_points": {"qb2": 20.0, "rb2": 20.0, "wr2": 80.0}},
+                {"roster_id": 3, "matchup_id": 2, "points": 110.0, "starters": ["qb3", "rb3", "wr3"], "players_points": {"qb3": 20.0, "rb3": 45.0, "wr3": 45.0}},
+                {"roster_id": 4, "matchup_id": 2, "points": 100.0, "starters": ["qb4", "rb4", "wr4"], "players_points": {"qb4": 20.0, "rb4": 40.0, "wr4": 40.0}},
+            ],
+            2: [
+                {"roster_id": 1, "matchup_id": 1, "points": 130.0, "starters": ["qb1", "rb1", "wr1"], "players_points": {"qb1": 20.0, "rb1": 90.0, "wr1": 20.0}},
+                {"roster_id": 3, "matchup_id": 1, "points": 110.0, "starters": ["qb3", "rb3", "wr3"], "players_points": {"qb3": 20.0, "rb3": 45.0, "wr3": 45.0}},
+                {"roster_id": 2, "matchup_id": 2, "points": 120.0, "starters": ["qb2", "rb2", "wr2"], "players_points": {"qb2": 20.0, "rb2": 20.0, "wr2": 80.0}},
+                {"roster_id": 4, "matchup_id": 2, "points": 100.0, "starters": ["qb4", "rb4", "wr4"], "players_points": {"qb4": 20.0, "rb4": 40.0, "wr4": 40.0}},
+            ],
+            3: [
+                {"roster_id": 1, "matchup_id": 1, "points": 130.0, "starters": ["qb1", "rb1", "wr1"], "players_points": {"qb1": 20.0, "rb1": 90.0, "wr1": 20.0}},
+                {"roster_id": 4, "matchup_id": 1, "points": 100.0, "starters": ["qb4", "rb4", "wr4"], "players_points": {"qb4": 20.0, "rb4": 40.0, "wr4": 40.0}},
+                {"roster_id": 2, "matchup_id": 2, "points": 120.0, "starters": ["qb2", "rb2", "wr2"], "players_points": {"qb2": 20.0, "rb2": 20.0, "wr2": 80.0}},
+                {"roster_id": 3, "matchup_id": 2, "points": 110.0, "starters": ["qb3", "rb3", "wr3"], "players_points": {"qb3": 20.0, "rb3": 45.0, "wr3": 45.0}},
+            ],
+            4: [
+                {"roster_id": 1, "matchup_id": 1, "points": 0.0},
+                {"roster_id": 2, "matchup_id": 1, "points": 0.0},
+                {"roster_id": 3, "matchup_id": 2, "points": 0.0},
+                {"roster_id": 4, "matchup_id": 2, "points": 0.0},
+            ],
+        }
+
+    def test_power_rankings_positional_consistency_and_sos_leverage(self):
+        pr = self.analytics.compute_power_rankings(self.standings, self.weekly_data, completed_weeks=3)
+        self.assertEqual(len(pr), 4)
+        self.assertEqual(pr[0]["team_name"], "Alpha")
+        self.assertEqual(pr[0]["power_rank"], 1)
+        self.assertGreaterEqual(pr[0]["power_score"], pr[1]["power_score"])
+
+        pos = self.analytics.compute_positional_advantage(
+            self.standings, self.weekly_data, self.players_map, completed_weeks=3
+        )
+        self.assertTrue(pos["available"])
+        self.assertGreaterEqual(len(pos["trade_matches"]), 1)
+        top_match = pos["trade_matches"][0]
+        self.assertEqual({top_match["team_a"]["team_name"], top_match["team_b"]["team_name"]}, {"Alpha", "Beta"})
+        self.assertEqual({top_match["team_a"]["sends_pos"], top_match["team_b"]["sends_pos"]}, {"RB", "WR"})
+
+        cons = self.analytics.compute_consistency_profile(self.standings, self.weekly_data, completed_weeks=3)
+        self.assertTrue(cons["available"])
+        self.assertEqual(cons["teams"][0]["team_name"], "Alpha")
+        self.assertEqual(cons["teams"][0]["median_score"], 130.0)
+        self.assertEqual(cons["teams"][0]["beat_median_pct"], 100.0)
+
+        sos = self.analytics.compute_remaining_sos_and_leverage(
+            standings=self.standings,
+            weekly_data=self.weekly_data,
+            playoff_teams=2,
+            regular_season_weeks=4,
+            completed_weeks=3,
+        )
+        self.assertTrue(sos["available"])
+        self.assertEqual(sos["next_week"], 4)
+        self.assertEqual(sos["remaining_weeks"], 1)
+        beta = next(t for t in sos["teams"] if t["team_name"] == "Beta")
+        self.assertEqual(beta["next_opponent"], "Alpha")
+        self.assertGreater(beta["win_playoff_pct"], beta["loss_playoff_pct"])
+        self.assertGreater(beta["leverage_swing"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

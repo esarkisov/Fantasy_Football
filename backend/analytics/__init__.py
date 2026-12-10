@@ -1,5 +1,11 @@
 """Modular fantasy football analytics package."""
 
+from .advanced import (
+    compute_consistency_profile,
+    compute_positional_advantage,
+    compute_power_rankings,
+    compute_remaining_sos_and_leverage,
+)
 from .drafts import compute_draft_report, format_bracket_rounds, score_to_letter_grade
 from .dynasty import compute_dynasty_overview
 from .history import (
@@ -28,6 +34,7 @@ __all__ = [
     "SLOT_ELIGIBILITY",
     "classify_manager_archetype",
     "compute_best_pickups",
+    "compute_consistency_profile",
     "compute_draft_report",
     "compute_dynasty_overview",
     "compute_h2h_matrix",
@@ -36,6 +43,9 @@ __all__ = [
     "compute_one_swap_loss",
     "compute_optimal_lineup_points",
     "compute_player_career_projection",
+    "compute_positional_advantage",
+    "compute_power_rankings",
+    "compute_remaining_sos_and_leverage",
     "compute_season_wrapped",
     "compute_start_sit_advice",
     "compute_trade_scorecard",
