@@ -21,6 +21,14 @@ import { downloadCsv } from './utils/csv.js';
 
 const DEFAULT_LEAGUE_ID = '1389533742569127936';
 const DEFAULT_DYNASTY_LEAGUE_ID = '1332078771972345856';
+const REDRAFT_SEASON_TO_ID = {
+  '2025': '1234602859954184192',
+  '2024': '1075862633930199040',
+};
+const REDRAFT_ID_TO_SEASON = {
+  '1234602859954184192': '2025',
+  '1075862633930199040': '2024',
+};
 const REDRAFT_SEASON_LEAGUE_IDS = new Set([
   DEFAULT_LEAGUE_ID,
   '1234602859954184192',
@@ -46,19 +54,31 @@ const VALID_TABS = new Set([
 function readUrlState() {
   try {
     const params = new URLSearchParams(window.location.search);
-    const rawSource = (params.get('source') || 'sleeper').trim().toLowerCase();
+    const rawEra = (params.get('era') || '').trim().toLowerCase();
+    const rawSource = (params.get('source') || (rawEra === 'espn' ? 'archive' : 'sleeper'))
+      .trim()
+      .toLowerCase();
     const source = SOURCE_MAP[rawSource] ? rawSource : 'sleeper';
     const rawLeague = (params.get('league') || '').trim();
-    const rawSeason = Number(params.get('season'));
+    const rawSeasonStr = (params.get('season') || '').trim();
+    const rawSeason = Number(rawSeasonStr);
     const rawTab = (params.get('tab') || '').trim().toLowerCase();
-    const validLeague =
-      source === 'sleeper'
-        ? /^\d+$/.test(rawLeague)
-          ? rawLeague
-          : DEFAULT_LEAGUE_ID
-        : source === 'archive'
-        ? rawLeague || '384444'
-        : rawLeague;
+
+    let validLeague = rawLeague;
+    if (source === 'sleeper') {
+      if (rawLeague.toLowerCase() === 'dynasty') {
+        validLeague = DEFAULT_DYNASTY_LEAGUE_ID;
+      } else if (/^\d+$/.test(rawLeague)) {
+        validLeague = rawLeague;
+      } else if (!rawLeague && REDRAFT_SEASON_TO_ID[rawSeasonStr]) {
+        validLeague = REDRAFT_SEASON_TO_ID[rawSeasonStr];
+      } else {
+        validLeague = DEFAULT_LEAGUE_ID;
+      }
+    } else if (source === 'archive') {
+      validLeague = rawLeague || '384444';
+    }
+
     return {
       source,
       leagueId: validLeague,
@@ -258,20 +278,30 @@ export default function App() {
 
   useEffect(() => {
     try {
-      const params = new URLSearchParams(window.location.search);
-      params.set('source', source);
-      if (leagueId) {
-        params.set('league', leagueId);
-      } else {
-        params.delete('league');
-      }
-      if (!isSleeper) {
+      const params = new URLSearchParams();
+      if (source === 'archive') {
+        params.set('era', 'espn');
+        if (externalSeason !== 2023) {
+          params.set('season', String(externalSeason));
+        }
+      } else if (!isSleeper) {
+        params.set('source', source);
+        if (leagueId) params.set('league', leagueId);
         params.set('season', String(externalSeason));
       } else {
-        params.delete('season');
+        if (leagueId === DEFAULT_DYNASTY_LEAGUE_ID) {
+          params.set('league', 'dynasty');
+        } else if (REDRAFT_ID_TO_SEASON[leagueId]) {
+          params.set('season', REDRAFT_ID_TO_SEASON[leagueId]);
+        } else if (leagueId && leagueId !== DEFAULT_LEAGUE_ID) {
+          params.set('league', leagueId);
+        }
       }
-      params.set('tab', activeTab);
-      const nextSearch = `?${params.toString()}`;
+      if (activeTab && activeTab !== 'standings') {
+        params.set('tab', activeTab);
+      }
+      const qs = params.toString();
+      const nextSearch = qs ? `?${qs}` : '';
       if (window.location.search !== nextSearch) {
         window.history.replaceState(null, '', `${window.location.pathname}${nextSearch}`);
       }
