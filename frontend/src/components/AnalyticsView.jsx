@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { InfoTip } from './SharedUI.jsx';
+import { InfoTip, SkeletonCard } from './SharedUI.jsx';
 
 function ScoringQuadrantChart({ teams, onSelectTeam }) {
   const [hoveredId, setHoveredId] = useState(null);
@@ -160,10 +160,9 @@ function ScoringQuadrantChart({ teams, onSelectTeam }) {
                 : pt.luck_wins <= -0.75
                 ? 'quadrant-dot-neg'
                 : 'quadrant-dot-neutral';
+            const rawLabel = pt.display_name || pt.team_name || '';
             const shortLabel =
-              (pt.display_name || pt.team_name || '').length > 14
-                ? `${(pt.display_name || pt.team_name).slice(0, 13)}…`
-                : pt.display_name || pt.team_name;
+              rawLabel.length > 18 ? `${rawLabel.slice(0, 17)}…` : rawLabel;
             const anchorEnd = pt.cx > pad.left + plotW * 0.78;
             return (
               <g
@@ -211,7 +210,7 @@ export default function AnalyticsView({
     return <div className="error-banner">{error}</div>;
   }
   if (loading && !analyticsData) {
-    return <div className="card empty-state">Calculating coach efficiency and all-play luck...</div>;
+    return <SkeletonCard title="Calculating manager analytics..." rows={7} />;
   }
   if (!analyticsData?.teams?.length) {
     return <div className="card empty-state">No manager analytics available yet.</div>;

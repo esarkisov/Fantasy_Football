@@ -907,8 +907,9 @@ def _build_manager_fallback_blurb(
             f"Left {bench_lost:.1f} points on the bench across the season ({luck_wins:+.2f} schedule luck)."
         )
     if tone == "savage":
+        swap_word = "One-Swap Loss" if one_swap_losses == 1 else "One-Swap Losses"
         swap_line = (
-            f" Somehow coughed up {one_swap_losses} One-Swap Loss(es) too."
+            f" Somehow coughed up {one_swap_losses} {swap_word} too."
             if one_swap_losses > 0
             else ""
         )
@@ -916,8 +917,9 @@ def _build_manager_fallback_blurb(
             f"{display_name} earned \"{archetype['title']}\" after going {record_str} ({ap_str} All-Play, {luck_wins:+.2f} luck). "
             f"Stranded {bench_lost:.1f} points on the bench at {eff_pct:.1f}% efficiency.{swap_line}"
         )
+    swap_word = "One-Swap Loss" if one_swap_losses == 1 else "One-Swap Losses"
     swap_line = (
-        f" Including {one_swap_losses} One-Swap Loss(es) left on the table."
+        f" Including {one_swap_losses} {swap_word} left on the table."
         if one_swap_losses > 0
         else ""
     )
@@ -1520,7 +1522,10 @@ def compute_season_wrapped(
             f"{acc['bench_points_lost']:.2f} pts left on bench ({eff_pct:.1f}% efficiency)"
         ]
         if acc["one_swap_losses"] > 0:
-            shame_items.append(f"{acc['one_swap_losses']} One-Swap Loss(es) — lost solely to a bench choice")
+            osl = acc["one_swap_losses"]
+            shame_items.append(
+                f"{osl} One-Swap {'Loss' if osl == 1 else 'Losses'} — lost solely to a bench choice"
+            )
         if acc["worst_start_mistake"]:
             wm = acc["worst_start_mistake"]
             shame_items.append(f"Worst Mistake (Wk {wm['week']}): {wm['receipt']}")
@@ -1750,7 +1755,7 @@ def _build_league_slides(
     worst_coach_receipt = (
         f"Wk {worst_mistake['week']}: {worst_mistake['receipt']}"
         if worst_mistake
-        else f"{worst_coach['one_swap_losses']} One-Swap Loss(es)"
+        else f"{worst_coach['one_swap_losses']} One-Swap {'Loss' if worst_coach['one_swap_losses'] == 1 else 'Losses'}"
     )
 
     # 2. True Strength: The Juggernaut vs The Biggest Fraud
@@ -1816,7 +1821,7 @@ def _build_league_slides(
             "accolade": card_side(
                 clutch_king,
                 "Ice In Their Veins",
-                f"{team_acc[clutch_king['roster_id']]['clutch_wins']} Clutch Win(s)",
+                f"{team_acc[clutch_king['roster_id']]['clutch_wins']} Clutch {'Win' if team_acc[clutch_king['roster_id']]['clutch_wins'] == 1 else 'Wins'}",
                 (
                     f"Wk {team_acc[clutch_king['roster_id']]['best_clutch_win']['week']}: edged {team_acc[clutch_king['roster_id']]['best_clutch_win']['opponent']} by {team_acc[clutch_king['roster_id']]['best_clutch_win']['margin']:.2f}"
                     if team_acc[clutch_king["roster_id"]]["best_clutch_win"]

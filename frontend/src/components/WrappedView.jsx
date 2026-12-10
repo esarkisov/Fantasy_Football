@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SkeletonCard } from './SharedUI.jsx';
 
 function formatManagerCopyText(card, leagueName, season) {
   const flex = (card.accolades || []).map((line) => `• ${line}`).join('\n');
@@ -76,11 +77,7 @@ export default function WrappedView({
     return <div className="error-banner">{error}</div>;
   }
   if (loading && !data) {
-    return (
-      <div className="card empty-state">
-        Compiling Season Wrapped, Bench Blunders, and the Shame &amp; Accolades Ledger...
-      </div>
-    );
+    return <SkeletonCard title="Compiling Season Wrapped..." rows={6} />;
   }
   if (!data || !data.completed_weeks) {
     return (
@@ -243,16 +240,11 @@ export default function WrappedView({
               <div>
                 <h2>Personal Manager Wrapped Cards</h2>
                 <div className="manager-name">
-                  Split Flex + Shame cards tailored for every manager in the league
-                  {data.ai_status?.active ? (
+                  Split Accolades + Shame cards tailored for every manager in the league
+                  {data.ai_status?.active && (
                     <>
                       {' '}
                       · <span className="wrapped-ai-pill">AI Personalized ({data.ai_status.model})</span>
-                    </>
-                  ) : (
-                    <>
-                      {' '}
-                      · <span className="wrapped-template-pill">Template Mode</span>
                     </>
                   )}
                 </div>

@@ -124,3 +124,24 @@ export function winPct(team) {
   if (games === 0) return '0.0%';
   return `${(((team.wins + team.ties * 0.5) / games) * 100).toFixed(1)}%`;
 }
+
+export function SkeletonCard({ title = 'Loading...', rows = 6 }) {
+  return (
+    <section className="card skeleton-card" aria-busy="true" aria-label={title}>
+      <div className="skeleton-header">
+        <div className="skeleton-line skeleton-title" />
+        <div className="skeleton-line skeleton-sub" />
+      </div>
+      <div className="skeleton-rows">
+        {Array.from({ length: rows }, (_, idx) => (
+          <div className="skeleton-row" key={idx}>
+            <div className="skeleton-avatar" />
+            <div className="skeleton-line skeleton-name" />
+            <div className="skeleton-line skeleton-stat" />
+            <div className="skeleton-line skeleton-stat short" />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

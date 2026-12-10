@@ -8,7 +8,7 @@ import DynastyView from './components/DynastyView.jsx';
 import FaqView from './components/FaqView.jsx';
 import PlayoffsView from './components/PlayoffsView.jsx';
 import RivalriesAwardsView from './components/RivalriesAwardsView.jsx';
-import { Avatar, InfoTip, formatRecord, winPct } from './components/SharedUI.jsx';
+import { Avatar, InfoTip, SkeletonCard, formatRecord, winPct } from './components/SharedUI.jsx';
 import SourceBar, {
   FANTASY_SOURCES,
   SOURCE_MAP,
@@ -50,6 +50,17 @@ const VALID_TABS = new Set([
   'dynasty',
   'faq',
 ]);
+
+function normalCdf(z) {
+  const sign = z < 0 ? -1 : 1;
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const poly =
+    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+    t;
+  const erf = 1 - poly * Math.exp(-x * x);
+  return 0.5 * (1 + sign * erf);
+}
 
 function readUrlState() {
   try {
@@ -620,6 +631,48 @@ export default function App() {
     return () => controller.abort();
   }, [activeTab, source, externalSeason, leagueId, hasActiveLeague, wrappedTone, wrappedScope, wrappedAiTick, refreshTick]);
 
+  // Clear cached tab payloads when switching source, league, or season
+  useEffect(() => {
+    setAnalyticsData(null);
+    setWrappedData(null);
+  }, [source, externalSeason, leagueId]);
+
+  // Silently prefetch Analytics & Season Wrapped after initial Standings load so tab switches feel instant
+  useEffect(() => {
+    if (loading || !standings.length || !hasActiveLeague) return;
+    if (!isSleeper && source !== 'archive') return;
+    if (analyticsData && wrappedData) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const baseQs = sourceQueryString();
+      const sep = baseQs.includes('?') ? '&' : '?';
+      if (!analyticsData && activeTab !== 'analytics') {
+        fetchApi(`/api/analytics${baseQs}`, 'Prefetch analytics', controller.signal)
+          .then((json) => {
+            if (!controller.signal.aborted) setAnalyticsData((prev) => prev || json);
+          })
+          .catch(() => {});
+      }
+      if (!wrappedData && activeTab !== 'wrapped') {
+        fetchApi(
+          `/api/wrapped${baseQs}${sep}tone=${encodeURIComponent(wrappedTone)}&scope=${encodeURIComponent(wrappedScope)}`,
+          'Prefetch wrapped',
+          controller.signal
+        )
+          .then((json) => {
+            if (!controller.signal.aborted) setWrappedData((prev) => prev || json);
+          })
+          .catch(() => {});
+      }
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loading, standings.length, hasActiveLeague, isSleeper, source, leagueId, externalSeason]);
+
   useEffect(() => {
     if (activeTab !== 'dynasty' || !dynastyLeagueId) return;
     const controller = new AbortController();
@@ -1082,48 +1135,6 @@ export default function App() {
 
       {error && <div className="error-banner">{error}</div>}
 
-      {kpis && (
-        <section className="kpi-grid">
-          <div className="kpi-card">
-            <div className="kpi-label">1st Place</div>
-            <div className="kpi-value">{kpis.leader.team_name}</div>
-            <div className="kpi-sub">
-              {formatRecord(kpis.leader)} · {kpis.leader.fpts.toFixed(2)} PF
-            </div>
-          </div>
-          <div className="kpi-card">
-            <div className="kpi-label">Points Leader</div>
-            <div className="kpi-value">{kpis.topScorer.team_name}</div>
-            <div className="kpi-sub">{kpis.topScorer.fpts.toFixed(2)} pts scored</div>
-          </div>
-          <button
-            type="button"
-            className="kpi-card kpi-card-interactive"
-            onClick={() => setScheduleModalOpen(true)}
-          >
-            <div className="kpi-label">Toughest Schedule</div>
-            <div className="kpi-value">{kpis.toughestSchedule.team_name}</div>
-            <div className="kpi-sub">{kpis.toughestSchedule.fpts_against.toFixed(2)} pts against</div>
-          </button>
-          <button
-            type="button"
-            className="kpi-card kpi-card-interactive"
-            onClick={() => setScheduleModalOpen(true)}
-          >
-            <div className="kpi-label">Easiest Schedule</div>
-            <div className="kpi-value">{kpis.easiestSchedule.team_name}</div>
-            <div className="kpi-sub">{kpis.easiestSchedule.fpts_against.toFixed(2)} pts against</div>
-          </button>
-          <div className="kpi-card">
-            <div className="kpi-label">Playoffs Start</div>
-            <div className="kpi-value">
-              {league?.playoff_week_start ? `Week ${league.playoff_week_start}` : '—'}
-            </div>
-            <div className="kpi-sub">League ID: {league?.league_id || leagueId}</div>
-          </div>
-        </section>
-      )}
-
       <nav className="tabs">
         {[
           { id: 'standings', label: 'Standings & Scoring' },
@@ -1154,6 +1165,63 @@ export default function App() {
           ))}
       </nav>
 
+      {kpis && activeTab === 'standings' && (
+        <section className="kpi-grid">
+          <div className="kpi-card">
+            <div className="kpi-label">1st Place</div>
+            <div className="kpi-value" title={kpis.leader.team_name}>
+              {kpis.leader.team_name}
+            </div>
+            <div className="kpi-sub">
+              {formatRecord(kpis.leader)} · {kpis.leader.fpts.toFixed(2)} PF
+            </div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Points Leader</div>
+            <div className="kpi-value" title={kpis.topScorer.team_name}>
+              {kpis.topScorer.team_name}
+            </div>
+            <div className="kpi-sub">{kpis.topScorer.fpts.toFixed(2)} pts scored</div>
+          </div>
+          <button
+            type="button"
+            className="kpi-card kpi-card-interactive"
+            onClick={() => setScheduleModalOpen(true)}
+          >
+            <div className="kpi-label">Toughest Schedule</div>
+            <div className="kpi-value" title={kpis.toughestSchedule.team_name}>
+              {kpis.toughestSchedule.team_name}
+            </div>
+            <div className="kpi-sub">{kpis.toughestSchedule.fpts_against.toFixed(2)} pts against</div>
+          </button>
+          <button
+            type="button"
+            className="kpi-card kpi-card-interactive"
+            onClick={() => setScheduleModalOpen(true)}
+          >
+            <div className="kpi-label">Easiest Schedule</div>
+            <div className="kpi-value" title={kpis.easiestSchedule.team_name}>
+              {kpis.easiestSchedule.team_name}
+            </div>
+            <div className="kpi-sub">{kpis.easiestSchedule.fpts_against.toFixed(2)} pts against</div>
+          </button>
+          <div className="kpi-card">
+            <div className="kpi-label">Playoffs Start</div>
+            <div className="kpi-value">
+              {league?.playoff_week_start ? `Week ${league.playoff_week_start}` : '—'}
+            </div>
+            <div className="kpi-sub">
+              {league?.playoff_teams ? `${league.playoff_teams} Playoff Teams` : `${league?.total_rosters || standings.length} Teams`}
+              {playoffOdds?.remaining_weeks != null
+                ? playoffOdds.remaining_weeks === 0
+                  ? ' · Regular Season Final'
+                  : ` · ${playoffOdds.remaining_weeks} Wk${playoffOdds.remaining_weeks === 1 ? '' : 's'} Left`
+                : ''}
+            </div>
+          </div>
+        </section>
+      )}
+
       {!hasActiveLeague && activeTab !== 'faq' ? (
         <div className="card empty-state">
           Enter your {activeSourceCfg.label} League ID above and click{' '}
@@ -1161,7 +1229,7 @@ export default function App() {
           Weekly History, and Luck Analytics.
         </div>
       ) : loading ? (
-        <div className="card empty-state">Loading {activeSourceCfg.label} league data...</div>
+        <SkeletonCard title={`Loading ${activeSourceCfg.label} league data...`} rows={8} />
       ) : activeTab === 'standings' ? (
         <div className="dashboard-grid">
           <section className="card">
@@ -1343,7 +1411,7 @@ export default function App() {
           </div>
 
           {matchupsLoading ? (
-            <div className="empty-state">Loading Week {selectedWeek} matchups...</div>
+            <SkeletonCard title={`Loading Week ${selectedWeek} matchups...`} rows={6} />
           ) : !matchupsData?.matchups?.length ? (
             <div className="empty-state">No matchups scheduled for Week {selectedWeek}.</div>
           ) : (
@@ -1353,6 +1421,24 @@ export default function App() {
                 const secondScore = matchup.teams[1]?.points ?? 0;
                 const hasActualScores = matchup.teams.some((t) => (t.points ?? 0) > 0);
                 const hasWinner = hasActualScores && matchup.teams.length > 1 && topScore > secondScore;
+
+                let winProbA = null;
+                let winProbB = null;
+                if (
+                  !hasActualScores &&
+                  matchup.teams.length === 2 &&
+                  matchup.teams[0]?.projected_points != null &&
+                  matchup.teams[1]?.projected_points != null
+                ) {
+                  const tA = matchup.teams[0];
+                  const tB = matchup.teams[1];
+                  const sdA = playoffByRosterId[tA.roster_id]?.weekly_stdev || 22;
+                  const sdB = playoffByRosterId[tB.roster_id]?.weekly_stdev || 22;
+                  const sigma = Math.hypot(sdA, sdB) || 31.1;
+                  const z = (tA.projected_points - tB.projected_points) / sigma;
+                  winProbA = Math.max(5, Math.min(95, Math.round(normalCdf(z) * 100)));
+                  winProbB = 100 - winProbA;
+                }
 
                 return (
                   <div className="matchup-card" key={matchup.matchup_id}>
@@ -1418,6 +1504,28 @@ export default function App() {
                         </div>
                       </div>
                     ))}
+                    {winProbA != null && winProbB != null && (
+                      <div className="matchup-prob-wrap" title="Pre-game win probability from projected totals and team scoring volatility">
+                        <div className="matchup-prob-labels">
+                          <span className={winProbA >= winProbB ? 'positive' : 'manager-name'}>
+                            {matchup.teams[0].team_name}: <strong>{winProbA}%</strong>
+                          </span>
+                          <span className={winProbB > winProbA ? 'positive' : 'manager-name'}>
+                            <strong>{winProbB}%</strong> · {matchup.teams[1].team_name}
+                          </span>
+                        </div>
+                        <div className="matchup-prob-track">
+                          <div
+                            className="matchup-prob-fill-a"
+                            style={{ width: `${winProbA}%` }}
+                          />
+                          <div
+                            className="matchup-prob-fill-b"
+                            style={{ width: `${winProbB}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
