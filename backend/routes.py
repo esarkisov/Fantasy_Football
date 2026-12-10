@@ -24,6 +24,7 @@ from sleeper_client import (
     build_team_profiles,
     fetch_league_summary,
     fetch_league_weekly_matchups,
+    fetch_sleeper_weekly_projections,
     fetch_weeks_matchups,
     fetch_weeks_transactions,
     format_matchups_payload,
@@ -123,6 +124,16 @@ def get_matchups(week: int):
 
     _, teams_by_roster = build_team_profiles(league_id)
     player_stats = storage.get_multi_season_player_stats([league_id])
+    sleeper_projections = None
+    scoring_settings = None
+    if not current_app.config.get("TESTING"):
+        try:
+            summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+            scoring_settings = league.get("scoring_settings") or {}
+            season_int = int(summary.get("season") or season)
+            sleeper_projections = fetch_sleeper_weekly_projections(season_int, week)
+        except Exception:
+            sleeper_projections = None
     return jsonify(
         format_matchups_payload(
             league_id,
@@ -130,6 +141,8 @@ def get_matchups(week: int):
             matchups_raw,
             teams_by_roster,
             player_stats=player_stats,
+            sleeper_projections=sleeper_projections,
+            scoring_settings=scoring_settings,
         )
     )
 

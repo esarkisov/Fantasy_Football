@@ -219,13 +219,96 @@ def fetch_league_summary(league_id: str, include_nfl_state: bool = True) -> tupl
     return summary, league
 
 
+SLEEPER_PROJECTIONS_URL = (
+    "https://api.sleeper.com/projections/nfl/{season}/{week}"
+    "?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE&position[]=K&position[]=DEF"
+)
+_PROJECTIONS_MEM_CACHE: dict[tuple[int, int], tuple[float, dict[str, dict[str, float]]]] = {}
+_PROJECTIONS_CACHE_TTL_SECONDS = 1800  # 30 minutes
+
+
+def fetch_sleeper_weekly_projections(season: int, week: int) -> dict[str, dict[str, float]]:
+    """Fetch weekly player stat projections from Sleeper's public projections endpoint (cached)."""
+    cache_key = (int(season), int(week))
+    now = time.time()
+    cached = _PROJECTIONS_MEM_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _PROJECTIONS_CACHE_TTL_SECONDS:
+        return cached[1]
+
+    url = SLEEPER_PROJECTIONS_URL.format(season=int(season), week=int(week))
+    try:
+        resp = http_session.get(url, timeout=12)
+        if resp.status_code != 200:
+            return {}
+        raw = resp.json()
+    except Exception:
+        return {}
+
+    projections: dict[str, dict[str, float]] = {}
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            pid = item.get("player_id")
+            stats = item.get("stats")
+            if pid and isinstance(stats, dict):
+                projections[str(pid)] = stats
+    elif isinstance(raw, dict):
+        for pid, stats in raw.items():
+            if isinstance(stats, dict):
+                projections[str(pid)] = stats
+
+    _PROJECTIONS_MEM_CACHE[cache_key] = (now, projections)
+    return projections
+
+
+def _score_projected_stats(stats: dict[str, float], scoring_settings: dict | None) -> float | None:
+    """Compute a player's projected fantasy points using the league's exact scoring_settings."""
+    if not stats:
+        return None
+    if isinstance(scoring_settings, dict) and scoring_settings:
+        total = 0.0
+        matched_any = False
+        for stat_key, weight in scoring_settings.items():
+            if stat_key in stats and weight is not None:
+                try:
+                    total += float(stats[stat_key]) * float(weight)
+                    matched_any = True
+                except (TypeError, ValueError):
+                    continue
+        if matched_any:
+            return total
+    for fallback_key in ("pts_ppr", "pts_half_ppr", "pts_std"):
+        if stats.get(fallback_key) is not None:
+            try:
+                return float(stats[fallback_key])
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
 def _estimate_entry_projection(
     entry: dict,
     team: dict,
     player_stats: dict[str, dict[str, list[dict]]] | None = None,
+    sleeper_projections: dict[str, dict[str, float]] | None = None,
+    scoring_settings: dict | None = None,
 ) -> tuple[float | None, str | None]:
-    """Estimate a matchup entry's projected total from starter rolling PPG or season team PPG."""
+    """Estimate a matchup entry's projected total from Sleeper projections, starter PPG, or team PPG."""
     starters = [str(pid) for pid in (entry.get("starters") or []) if pid and pid != "0"]
+
+    if starters and sleeper_projections:
+        proj_sum = 0.0
+        matched = 0
+        for pid in starters:
+            p_stats = sleeper_projections.get(pid)
+            pts = _score_projected_stats(p_stats, scoring_settings) if p_stats else None
+            if pts is not None:
+                proj_sum += pts
+                matched += 1
+        if matched >= max(1, len(starters) // 2):
+            return round(proj_sum, 2), "sleeper_projections"
+
     if starters and player_stats:
         proj_sum = 0.0
         matched = 0
@@ -251,6 +334,8 @@ def format_matchups_payload(
     matchups_raw: list,
     teams_by_roster: dict[int, dict],
     player_stats: dict[str, dict[str, list[dict]]] | None = None,
+    sleeper_projections: dict[str, dict[str, float]] | None = None,
+    scoring_settings: dict | None = None,
 ) -> dict:
     """Group raw Sleeper matchup entries by matchup_id and enrich with team metadata and projections."""
     grouped: dict[int, list[dict]] = {}
@@ -262,7 +347,11 @@ def format_matchups_payload(
         roster_id = entry.get("roster_id")
         team = teams_by_roster.get(roster_id, {})
         projected_points, projection_source = _estimate_entry_projection(
-            entry, team, player_stats=player_stats
+            entry,
+            team,
+            player_stats=player_stats,
+            sleeper_projections=sleeper_projections,
+            scoring_settings=scoring_settings,
         )
         formatted_entry = {
             "roster_id": roster_id,
