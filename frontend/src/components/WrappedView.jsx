@@ -273,11 +273,6 @@ export default function WrappedView({
                     </>
                   )}
                 </div>
-                {!data.ai_status?.active && (data.ai_status?.error || data.ai_status?.reason) && (
-                  <div className="manager-name wrapped-ai-hint">
-                    {data.ai_status.error || data.ai_status.reason}
-                  </div>
-                )}
               </div>
               <div className="controls">
                 {data.ai_status?.enabled && onRegenerateAi && (
