@@ -1,5 +1,17 @@
 """Sleeper v1 HTTP client, pooling/retries, team/league loaders, and player cache."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/sleeper_client.py
+# =============================================================================
+# Handles all communication with Sleeper's APIs:
+#   - Official v1 API (api.sleeper.app/v1): leagues, rosters, users, matchups,
+#     transactions, drafts, brackets, and full NFL player metadata (24h cache).
+#   - Weekly Projections API (api.sleeper.com/projections/nfl/{season}/{week}):
+#     fetches projected stat lines (30-min cache) and multiplies them against
+#     your league's exact scoring_settings for Weekly Matchup projected totals.
+#   - Shared HTTP session with automatic retries + clean SleeperAPIError messages.
+# =============================================================================
+
 from concurrent.futures import ThreadPoolExecutor
 import os
 import re

@@ -1,5 +1,22 @@
 """Flask API Blueprint defining all Sleeper dashboard endpoints."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/routes.py
+# =============================================================================
+# Defines every /api/* endpoint served to the React frontend:
+#   - Core league views: /api/league, /api/standings, /api/matchups/<week>
+#   - Playoff & History: /api/playoffs, /api/weekly-history, /api/seasons, /api/espn-archive
+#   - Players & nflverse: /api/top-players, /api/players/<id>/history, /api/nflverse/buy-low-sell-high
+#   - Manager Analytics: /api/analytics, /api/draft-report, /api/brackets
+#   - Moves & Lineups: /api/trades, /api/waivers, /api/advisor/<roster_id>
+#   - Fun & Social: /api/rivalries-awards, /api/wrapped, /api/dynasty
+#
+# Most endpoints support multi-platform routing via _resolve_source_context():
+#   - source=sleeper (default) -> Sleeper API (sleeper_client.py)
+#   - source=archive           -> Static 2013-2023 ESPN Archive (providers/archive.py)
+#   - source=espn/yahoo/mfl/fleaflicker -> Live platform adapters (providers/*.py)
+# =============================================================================
+
 import math
 import re
 
@@ -43,6 +60,7 @@ def resolve_league_id() -> str:
 
 def _resolve_source_context():
     """Return (provider_or_none, league_id, season, auth_dict) for multi-platform endpoints."""
+    # Look up external provider adapter; returns None for default Sleeper mode.
     provider = providers.get_provider(request.args.get("source"))
     raw_season = (request.args.get("season") or "2025").strip()
     try:

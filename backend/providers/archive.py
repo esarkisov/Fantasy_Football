@@ -1,5 +1,17 @@
 """Static ESPN historical archive provider for Clown Football for Clowns (2013–2023)."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/providers/archive.py
+# =============================================================================
+# Serves all 11 historical ESPN seasons (2013–2023) of Clown Football for Clowns
+# (ESPN League #384444) from the static JSON file backend/data/clown_espn_archive.json.
+# Because the data is pre-published as static JSON, visitors can browse:
+#   - Full standings & weekly matchups for any season (2013–2023)
+#   - Player season totals by position
+#   - The 11-year ESPN-Era Head-to-Head Rivalry Matrix & League Awards
+# without needing any ESPN login or cookies.
+# =============================================================================
+
 import json
 import os
 from typing import Any

@@ -4,6 +4,19 @@ Fetches official open-source nflverse / ffverse CSV releases using only requests
 (no heavy pandas/polars runtime required) and caches parsed season datasets in memory.
 """
 
+# =============================================================================
+# FILE OVERVIEW: backend/nflverse_client.py
+# =============================================================================
+# Pulls 4 free, open-source NFL analytics datasets directly from GitHub releases:
+#   1. stats_player_week_{season}.csv.gz -> Target Share, Air Yards, WOPR, EPA
+#   2. snap_counts_{season}.csv.gz       -> Offensive Snap % & Last-3-Week Trend
+#   3. ep_weekly_{season}.csv            -> Expected Fantasy Points (xFP) for Buy-Low / Sell-High
+#   4. db_playerids.csv                  -> Crosswalk mapping Sleeper IDs <-> NFL GSIS / PFR IDs
+#
+# All datasets are parsed with Python's built-in csv/gzip modules and cached in
+# memory (30 min for season data, 24h for player IDs) to keep Render RAM low.
+# =============================================================================
+
 from __future__ import annotations
 
 import csv

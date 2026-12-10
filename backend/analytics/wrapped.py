@@ -1,5 +1,19 @@
 """Season-End Wrapped compiler: Shame & Accolades ledger, archetypes, and group-chat digests."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/analytics/wrapped.py
+# =============================================================================
+# Compiles the full Season Wrapped experience from weekly matchup & roster data:
+#   - Weekly Awards Ledger: detects One-Swap Losses (slot-eligible bench swaps),
+#     Bench Blunders, Schedule Victims, Heartbreakers, Clutch Wins, Nuclear Weeks,
+#     Waiver Gems, and FAAB Burns.
+#   - 16 Unique Manager Archetypes (assign_unique_manager_archetypes): scores
+#     every (manager, archetype) pair across the league so no label repeats.
+#   - "What Your Fantasy Team Says About You": blends Clown Football trophy
+#     history + personal inside jokes with each manager's live season stats.
+#   - 6 Mirrored League Wrapped Slides (Accolade vs. Shame).
+# =============================================================================
+
 from collections import defaultdict
 from statistics import median
 from typing import Any

@@ -1,5 +1,17 @@
 """Flask application entrypoint, response caching middleware, SPA serving, and worker."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/app.py
+# =============================================================================
+# This is the main web server file that runs on both localhost (port 5001) and
+# Render in production. Its responsibilities are:
+#   1. Create the Flask app and register all /api/* routes from routes.py.
+#   2. Enforce per-IP rate limits on expensive/write endpoints (before_request).
+#   3. Serve & store 5-minute in-memory TTL cached responses for fast GET /api/*.
+#   4. Attach HTTP security headers (CSP, X-Frame-Options, nosniff) on every response.
+#   5. Serve the built React frontend (frontend/dist/index.html) for non-API URLs.
+# =============================================================================
+
 from collections import defaultdict, deque
 import os
 import threading
@@ -74,6 +86,7 @@ class _SlidingWindowRateLimiter:
 rate_limiter = _SlidingWindowRateLimiter()
 app.extensions["rate_limiter"] = rate_limiter
 
+# Allowed GET API prefixes eligible for the 5-minute in-memory response cache.
 CACHEABLE_API_PREFIXES = (
     "/api/league",
     "/api/standings",
@@ -151,6 +164,7 @@ def _rate_limit_enabled() -> bool:
     return True
 
 
+# Guard against abuse on AI regeneration, POST writes, and forced cache refreshes.
 @app.before_request
 def enforce_rate_limits():
     if not _rate_limit_enabled() or not request.path.startswith("/api/"):
@@ -175,6 +189,8 @@ def enforce_rate_limits():
     return None
 
 
+# Return cached JSON immediately for repeat GET requests (skipped on ?refresh=1
+# or when private platform auth headers like ESPN cookies are present).
 @app.before_request
 def check_response_cache():
     if request.method != "GET" or not _cache_enabled() or _has_private_auth():
@@ -201,6 +217,7 @@ def check_response_cache():
     return None
 
 
+# Save fresh 200 OK JSON responses into the TTL cache and attach security headers.
 @app.after_request
 def store_response_cache(response):
     cache_key = getattr(g, "cache_key", None)

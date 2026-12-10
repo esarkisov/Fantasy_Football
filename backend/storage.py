@@ -1,3 +1,14 @@
+# =============================================================================
+# FILE OVERVIEW: backend/storage.py
+# =============================================================================
+# SQLite persistence layer (stored in sleeper.db or /var/data/sleeper.db).
+# Manages 4 tables using parameterized SQL queries:
+#   1. snapshots                 -> Weekly standings & playoff odds archives
+#   2. player_weekly_stats       -> Synced multi-season player weekly points
+#   3. season_wrapped_ledger     -> Weekly Shame & Accolade awards for Wrapped
+#   4. season_wrapped_narratives -> Cached AI-generated manager blurbs
+# =============================================================================
+
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json

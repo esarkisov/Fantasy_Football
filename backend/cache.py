@@ -1,5 +1,13 @@
 """Thread-safe in-memory TTL cache for Sleeper API aggregated responses."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/cache.py
+# =============================================================================
+# Simple thread-safe dictionary cache with per-entry expiration (default 5 min).
+# Used by backend/app.py so repeat page loads serve instantly without hammering
+# Sleeper's API rate limits. Cleared automatically on sync or ?refresh=1.
+# =============================================================================
+
 from threading import Lock
 import time
 from typing import Any

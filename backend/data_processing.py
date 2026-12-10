@@ -1,5 +1,18 @@
 """Simulation, multi-season stat syncing, and draft/playoff data processing helpers."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/data_processing.py
+# =============================================================================
+# Orchestrates heavier multi-step calculations shared across routes:
+#   - run_playoff_simulation(): 2,000-trial Monte Carlo simulator that models
+#     each team's scoring mean/stdev over remaining regular-season matchups to
+#     estimate playoff odds and projected final wins.
+#   - _build_single_season_draft_report(): joins draft picks with season-long
+#     positional finishes to produce Draft Grades, Steals, and Busts.
+#   - sync_league_chain_player_stats(): walks previous_league_id links and
+#     persists weekly player scores into SQLite for career projections.
+# =============================================================================
+
 import math
 import random
 import statistics
