@@ -1,14 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import AdvisorView from './components/AdvisorView.jsx';
-import AnalyticsView from './components/AnalyticsView.jsx';
-import ChampionsView from './components/ChampionsView.jsx';
-import DashboardModals from './components/DashboardModals.jsx';
-import DraftBracketsView from './components/DraftBracketsView.jsx';
-import DynastyView from './components/DynastyView.jsx';
-import FaqView from './components/FaqView.jsx';
-import PlayoffsView from './components/PlayoffsView.jsx';
-import RivalriesAwardsView from './components/RivalriesAwardsView.jsx';
-import RootAndBooView from './components/RootAndBooView.jsx';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Avatar,
   InfoTip,
@@ -18,19 +8,30 @@ import {
   formatRecord,
   winPct,
 } from './components/SharedUI.jsx';
-import SleeperLookupModal from './components/SleeperLookupModal.jsx';
 import SourceBar, {
   FANTASY_SOURCES,
   SOURCE_MAP,
   buildSourceHeaders,
 } from './components/SourceBar.jsx';
-import TiersView from './components/TiersView.jsx';
-import TradeCalculatorView from './components/TradeCalculatorView.jsx';
-import TradesWaiversView from './components/TradesWaiversView.jsx';
-import TuesdayRecapModal from './components/TuesdayRecapModal.jsx';
-import WeeklyHistoryView from './components/WeeklyHistoryView.jsx';
-import WrappedView from './components/WrappedView.jsx';
 import { downloadCsv } from './utils/csv.js';
+
+const AdvisorView = lazy(() => import('./components/AdvisorView.jsx'));
+const AnalyticsView = lazy(() => import('./components/AnalyticsView.jsx'));
+const ChampionsView = lazy(() => import('./components/ChampionsView.jsx'));
+const DashboardModals = lazy(() => import('./components/DashboardModals.jsx'));
+const DraftBracketsView = lazy(() => import('./components/DraftBracketsView.jsx'));
+const DynastyView = lazy(() => import('./components/DynastyView.jsx'));
+const FaqView = lazy(() => import('./components/FaqView.jsx'));
+const PlayoffsView = lazy(() => import('./components/PlayoffsView.jsx'));
+const RivalriesAwardsView = lazy(() => import('./components/RivalriesAwardsView.jsx'));
+const RootAndBooView = lazy(() => import('./components/RootAndBooView.jsx'));
+const SleeperLookupModal = lazy(() => import('./components/SleeperLookupModal.jsx'));
+const TiersView = lazy(() => import('./components/TiersView.jsx'));
+const TradeCalculatorView = lazy(() => import('./components/TradeCalculatorView.jsx'));
+const TradesWaiversView = lazy(() => import('./components/TradesWaiversView.jsx'));
+const TuesdayRecapModal = lazy(() => import('./components/TuesdayRecapModal.jsx'));
+const WeeklyHistoryView = lazy(() => import('./components/WeeklyHistoryView.jsx'));
+const WrappedView = lazy(() => import('./components/WrappedView.jsx'));
 
 const DEFAULT_LEAGUE_ID = '1389533742569127936';
 const DEFAULT_DYNASTY_LEAGUE_ID = '1332078771972345856';
@@ -1868,196 +1869,224 @@ export default function App() {
           )}
         </section>
       ) : activeTab === 'playoffs' ? (
-        <PlayoffsView
-          playoffOdds={playoffOdds}
-          loading={playoffsLoading}
-          error={playoffsError}
-          standings={standings}
-          myRosterId={myRosterId}
-          apiQuery={sourceQueryString().slice(1)}
-          sourceHeaders={isSleeper ? {} : buildSourceHeaders(source, sourceAuth)}
-          onSelectTeam={openTeamModal}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Playoff Odds & Machine..." rows={6} />}>
+          <PlayoffsView
+            playoffOdds={playoffOdds}
+            loading={playoffsLoading}
+            error={playoffsError}
+            standings={standings}
+            myRosterId={myRosterId}
+            apiQuery={sourceQueryString().slice(1)}
+            sourceHeaders={isSleeper ? {} : buildSourceHeaders(source, sourceAuth)}
+            onSelectTeam={openTeamModal}
+          />
+        </Suspense>
       ) : activeTab === 'history' ? (
-        <WeeklyHistoryView
-          leagueId={leagueId}
-          weeklyHistory={weeklyHistory}
-          loading={weeklyHistoryLoading}
-          error={weeklyHistoryError}
-          activeWeekObj={activeHistoryWeekObj}
-          selectedWeek={selectedHistoryWeek}
-          onSelectWeek={setSelectedHistoryWeek}
-          onSelectTeam={openTeamModal}
-          seasonsData={isSleeper ? seasonsData : null}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Weekly History..." rows={6} />}>
+          <WeeklyHistoryView
+            leagueId={leagueId}
+            weeklyHistory={weeklyHistory}
+            loading={weeklyHistoryLoading}
+            error={weeklyHistoryError}
+            activeWeekObj={activeHistoryWeekObj}
+            selectedWeek={selectedHistoryWeek}
+            onSelectWeek={setSelectedHistoryWeek}
+            onSelectTeam={openTeamModal}
+            seasonsData={isSleeper ? seasonsData : null}
+          />
+        </Suspense>
       ) : activeTab === 'analytics' ? (
-        <AnalyticsView
-          analyticsData={analyticsData}
-          standings={standings}
-          loading={analyticsLoading}
-          error={analyticsError}
-          Avatar={Avatar}
-          onSelectTeam={(team) => setSelectedTeam(team)}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Analytics & Luck..." rows={6} />}>
+          <AnalyticsView
+            analyticsData={analyticsData}
+            standings={standings}
+            loading={analyticsLoading}
+            error={analyticsError}
+            Avatar={Avatar}
+            onSelectTeam={(team) => setSelectedTeam(team)}
+          />
+        </Suspense>
       ) : activeTab === 'draft' ? (
-        <DraftBracketsView
-          draftData={draftData}
-          bracketsData={bracketsData}
-          loading={draftBracketsLoading}
-          error={draftBracketsError}
-          selectedDraftLeagueId={draftTargetLeagueId || draftData?.target_league_id || leagueId}
-          onChangeDraftSeason={(val) => setDraftTargetLeagueId(val)}
-          Avatar={Avatar}
-          onSelectPlayer={(player) => setSelectedPlayer(player)}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Draft & Brackets..." rows={6} />}>
+          <DraftBracketsView
+            draftData={draftData}
+            bracketsData={bracketsData}
+            loading={draftBracketsLoading}
+            error={draftBracketsError}
+            selectedDraftLeagueId={draftTargetLeagueId || draftData?.target_league_id || leagueId}
+            onChangeDraftSeason={(val) => setDraftTargetLeagueId(val)}
+            Avatar={Avatar}
+            onSelectPlayer={(player) => setSelectedPlayer(player)}
+          />
+        </Suspense>
       ) : activeTab === 'trades' ? (
-        <TradesWaiversView
-          tradesData={tradesData}
-          waiversData={waiversData}
-          buyLowSellHighData={buyLowSellHighData}
-          trendingData={trendingData}
-          trendingLoading={trendingLoading}
-          trendingHours={trendingHours}
-          onChangeTrendingHours={setTrendingHours}
-          myRosterId={myRosterId}
-          loading={tradesWaiversLoading}
-          error={tradesWaiversError}
-          Avatar={Avatar}
-          onSelectPlayer={(player) => setSelectedPlayer(player)}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Trades & Waivers..." rows={6} />}>
+          <TradesWaiversView
+            tradesData={tradesData}
+            waiversData={waiversData}
+            buyLowSellHighData={buyLowSellHighData}
+            trendingData={trendingData}
+            trendingLoading={trendingLoading}
+            trendingHours={trendingHours}
+            onChangeTrendingHours={setTrendingHours}
+            myRosterId={myRosterId}
+            loading={tradesWaiversLoading}
+            error={tradesWaiversError}
+            Avatar={Avatar}
+            onSelectPlayer={(player) => setSelectedPlayer(player)}
+          />
+        </Suspense>
       ) : activeTab === 'trade-calc' ? (
-        <TradeCalculatorView
-          data={tradeCalcData}
-          loading={tradeCalcLoading}
-          error={tradeCalcError}
-          leagueId={leagueId}
-          myRosterId={myRosterId}
-          formatOverrides={tradeCalcFormat}
-          onChangeFormat={setTradeCalcFormat}
-          onSelectPlayer={(player) => setSelectedPlayer(player)}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Trade Calculator..." rows={6} />}>
+          <TradeCalculatorView
+            data={tradeCalcData}
+            loading={tradeCalcLoading}
+            error={tradeCalcError}
+            leagueId={leagueId}
+            myRosterId={myRosterId}
+            formatOverrides={tradeCalcFormat}
+            onChangeFormat={setTradeCalcFormat}
+            onSelectPlayer={(player) => setSelectedPlayer(player)}
+          />
+        </Suspense>
       ) : activeTab === 'root-boo' ? (
-        <RootAndBooView
-          savedSleeperUser={savedSleeperUser}
-          onSaveSleeperUser={(userObj) => {
-            setSavedSleeperUser(userObj);
-            try {
-              window.localStorage.setItem('ff_sleeper_user', JSON.stringify(userObj));
-            } catch {
-              // ignore storage errors
-            }
-          }}
-          onOpenLeague={(targetLid, userObj) => {
-            handleSelectSleeperUserLeague({ league_id: targetLid }, userObj);
-          }}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Root & Boo Sunday Hub..." rows={6} />}>
+          <RootAndBooView
+            savedSleeperUser={savedSleeperUser}
+            onSaveSleeperUser={(userObj) => {
+              setSavedSleeperUser(userObj);
+              try {
+                window.localStorage.setItem('ff_sleeper_user', JSON.stringify(userObj));
+              } catch {
+                // ignore storage errors
+              }
+            }}
+            onOpenLeague={(targetLid, userObj) => {
+              handleSelectSleeperUserLeague({ league_id: targetLid }, userObj);
+            }}
+          />
+        </Suspense>
       ) : activeTab === 'advisor' ? (
-        <AdvisorView
-          standings={standings}
-          selectedRosterId={advisorRosterId}
-          onChangeRosterId={(rid) => setAdvisorRosterId(rid)}
-          advisorData={advisorData}
-          loading={advisorLoading}
-          error={advisorError}
-          onSelectPlayer={(player) => setSelectedPlayer(player)}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Start / Sit Advisor..." rows={6} />}>
+          <AdvisorView
+            standings={standings}
+            selectedRosterId={advisorRosterId}
+            onChangeRosterId={(rid) => setAdvisorRosterId(rid)}
+            advisorData={advisorData}
+            loading={advisorLoading}
+            error={advisorError}
+            onSelectPlayer={(player) => setSelectedPlayer(player)}
+          />
+        </Suspense>
       ) : activeTab === 'tiers' ? (
-        <TiersView
-          tiersData={tiersData}
-          loading={tiersLoading}
-          error={tiersError}
-          scoring={tiersScoring}
-          onChangeScoring={setTiersScoring}
-          standings={standings}
-          highlightRosterId={tiersHighlightRosterId}
-          onChangeHighlightRosterId={setTiersHighlightRosterId}
-          onSelectPlayer={(player) => setSelectedPlayer(player)}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Weekly Tiers..." rows={6} />}>
+          <TiersView
+            tiersData={tiersData}
+            loading={tiersLoading}
+            error={tiersError}
+            scoring={tiersScoring}
+            onChangeScoring={setTiersScoring}
+            standings={standings}
+            highlightRosterId={tiersHighlightRosterId}
+            onChangeHighlightRosterId={setTiersHighlightRosterId}
+            onSelectPlayer={(player) => setSelectedPlayer(player)}
+          />
+        </Suspense>
       ) : activeTab === 'rivalries' ? (
-        <RivalriesAwardsView
-          data={rivalriesAwardsData}
-          loading={rivalriesAwardsLoading}
-          error={rivalriesAwardsError}
-          Avatar={Avatar}
-          source={source}
-          onSelectSleeperEra={() => {
-            setSource('sleeper');
-            setLeagueId(DEFAULT_LEAGUE_ID);
-          }}
-          onSelectEspnArchiveEra={() => {
-            setSource('archive');
-            setLeagueId('384444');
-            setExternalLeagueInput('384444');
-            setExternalSeason((prev) => (prev >= 2013 && prev <= 2023 ? prev : 2023));
-          }}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Rivalries & Awards..." rows={6} />}>
+          <RivalriesAwardsView
+            data={rivalriesAwardsData}
+            loading={rivalriesAwardsLoading}
+            error={rivalriesAwardsError}
+            Avatar={Avatar}
+            source={source}
+            onSelectSleeperEra={() => {
+              setSource('sleeper');
+              setLeagueId(DEFAULT_LEAGUE_ID);
+            }}
+            onSelectEspnArchiveEra={() => {
+              setSource('archive');
+              setLeagueId('384444');
+              setExternalLeagueInput('384444');
+              setExternalSeason((prev) => (prev >= 2013 && prev <= 2023 ? prev : 2023));
+            }}
+          />
+        </Suspense>
       ) : activeTab === 'wrapped' ? (
-        <WrappedView
-          data={wrappedData}
-          loading={wrappedLoading}
-          error={wrappedError}
-          tone={wrappedTone}
-          scope={wrappedScope}
-          onChangeTone={setWrappedTone}
-          onChangeScope={setWrappedScope}
-          onRegenerateAi={() => {
-            refreshWrappedAiRef.current = true;
-            setWrappedAiTick((t) => t + 1);
-          }}
-          onOpenRecap={() => setRecapModalOpen(true)}
-          Avatar={Avatar}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Season Wrapped..." rows={6} />}>
+          <WrappedView
+            data={wrappedData}
+            loading={wrappedLoading}
+            error={wrappedError}
+            tone={wrappedTone}
+            scope={wrappedScope}
+            onChangeTone={setWrappedTone}
+            onChangeScope={setWrappedScope}
+            onRegenerateAi={() => {
+              refreshWrappedAiRef.current = true;
+              setWrappedAiTick((t) => t + 1);
+            }}
+            onOpenRecap={() => setRecapModalOpen(true)}
+            Avatar={Avatar}
+          />
+        </Suspense>
       ) : activeTab === 'champions' ? (
-        <ChampionsView
-          league={league}
-          leagueId={leagueId}
-          seasonsData={seasonsData}
-          espnArchiveData={espnArchiveData}
-          loading={loading}
-          onSelectSeason={(id) => {
-            setSource('sleeper');
-            setLeagueId(id);
-            setActiveTab('standings');
-          }}
-          onSelectSeasonPlayers={(id) => {
-            setSource('sleeper');
-            setLeagueId(id);
-            setActiveTab('players');
-          }}
-          onSelectArchiveSeason={(yr) => {
-            setSource('archive');
-            setLeagueId('384444');
-            setExternalLeagueInput('384444');
-            setExternalSeason(Number(yr));
-            setActiveTab('standings');
-          }}
-          onSelectArchivePlayers={(yr) => {
-            setSource('archive');
-            setLeagueId('384444');
-            setExternalLeagueInput('384444');
-            setExternalSeason(Number(yr));
-            setActiveTab('players');
-          }}
-          onSelectTeam={(team, lgId) => openTeamModal(team, lgId)}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Past Champions..." rows={6} />}>
+          <ChampionsView
+            league={league}
+            leagueId={leagueId}
+            seasonsData={seasonsData}
+            espnArchiveData={espnArchiveData}
+            loading={loading}
+            onSelectSeason={(id) => {
+              setSource('sleeper');
+              setLeagueId(id);
+              setActiveTab('standings');
+            }}
+            onSelectSeasonPlayers={(id) => {
+              setSource('sleeper');
+              setLeagueId(id);
+              setActiveTab('players');
+            }}
+            onSelectArchiveSeason={(yr) => {
+              setSource('archive');
+              setLeagueId('384444');
+              setExternalLeagueInput('384444');
+              setExternalSeason(Number(yr));
+              setActiveTab('standings');
+            }}
+            onSelectArchivePlayers={(yr) => {
+              setSource('archive');
+              setLeagueId('384444');
+              setExternalLeagueInput('384444');
+              setExternalSeason(Number(yr));
+              setActiveTab('players');
+            }}
+            onSelectTeam={(team, lgId) => openTeamModal(team, lgId)}
+          />
+        </Suspense>
       ) : activeTab === 'dynasty' ? (
-        <DynastyView
-          dynastyLeagueId={dynastyLeagueId}
-          onChangeDynastyLeagueId={handleChangeDynastyLeagueId}
-          onOpenInMainDashboard={(id) => {
-            handleChangeDynastyLeagueId(id);
-            setLeagueId(id);
-            setActiveTab('standings');
-          }}
-          dynastyData={dynastyData}
-          loading={dynastyLoading}
-          error={dynastyError}
-          Avatar={Avatar}
-          onSelectPlayer={(player, lgId) => openPlayerModal(player, lgId)}
-          onSelectTeam={(team, lgId) => openTeamModal(team, lgId)}
-        />
+        <Suspense fallback={<SkeletonCard title="Loading Dynasty Hub..." rows={6} />}>
+          <DynastyView
+            dynastyLeagueId={dynastyLeagueId}
+            onChangeDynastyLeagueId={handleChangeDynastyLeagueId}
+            onOpenInMainDashboard={(id) => {
+              handleChangeDynastyLeagueId(id);
+              setLeagueId(id);
+              setActiveTab('standings');
+            }}
+            dynastyData={dynastyData}
+            loading={dynastyLoading}
+            error={dynastyError}
+            Avatar={Avatar}
+            onSelectPlayer={(player, lgId) => openPlayerModal(player, lgId)}
+            onSelectTeam={(team, lgId) => openTeamModal(team, lgId)}
+          />
+        </Suspense>
       ) : activeTab === 'faq' ? (
-        <FaqView />
+        <Suspense fallback={<SkeletonCard title="Loading FAQ..." rows={6} />}>
+          <FaqView />
+        </Suspense>
       ) : (
         <section className="card">
           <div className="card-header">
@@ -2379,52 +2408,60 @@ export default function App() {
         </section>
       )}
 
-      <DashboardModals
-        scheduleModalOpen={scheduleModalOpen}
-        onCloseSchedule={() => setScheduleModalOpen(false)}
-        scheduleModel={scheduleModel}
-        selectedPlayer={selectedPlayer}
-        onClosePlayer={() => setSelectedPlayer(null)}
-        playerHistory={playerHistory}
-        playerHistoryLoading={playerHistoryLoading}
-        playerHistoryError={playerHistoryError}
-        selectedTeam={selectedTeam}
-        onCloseTeam={() => setSelectedTeam(null)}
-        teamProfile={teamProfile}
-        teamProfileLoading={teamProfileLoading}
-        teamProfileError={teamProfileError}
-        onSwitchToPlayer={(player) => {
-          setSelectedTeam(null);
-          setSelectedPlayer(player);
-        }}
-      />
+      <Suspense fallback={null}>
+        {(scheduleModalOpen || selectedPlayer || selectedTeam) && (
+          <DashboardModals
+            scheduleModalOpen={scheduleModalOpen}
+            onCloseSchedule={() => setScheduleModalOpen(false)}
+            scheduleModel={scheduleModel}
+            selectedPlayer={selectedPlayer}
+            onClosePlayer={() => setSelectedPlayer(null)}
+            playerHistory={playerHistory}
+            playerHistoryLoading={playerHistoryLoading}
+            playerHistoryError={playerHistoryError}
+            selectedTeam={selectedTeam}
+            onCloseTeam={() => setSelectedTeam(null)}
+            teamProfile={teamProfile}
+            teamProfileLoading={teamProfileLoading}
+            teamProfileError={teamProfileError}
+            onSwitchToPlayer={(player) => {
+              setSelectedTeam(null);
+              setSelectedPlayer(player);
+            }}
+          />
+        )}
 
-      <SleeperLookupModal
-        open={sleeperLookupOpen}
-        onClose={() => setSleeperLookupOpen(false)}
-        initialUsername={savedSleeperUser?.username || ''}
-        onSelectLeague={handleSelectSleeperUserLeague}
-        onOpenRootAndBoo={(userObj) => {
-          if (userObj) {
-            setSavedSleeperUser(userObj);
-            try {
-              window.localStorage.setItem('ff_sleeper_user', JSON.stringify(userObj));
-            } catch {
-              // ignore storage errors
-            }
-          }
-          setSource('sleeper');
-          setActiveTab('root-boo');
-        }}
-      />
+        {sleeperLookupOpen && (
+          <SleeperLookupModal
+            open={sleeperLookupOpen}
+            onClose={() => setSleeperLookupOpen(false)}
+            initialUsername={savedSleeperUser?.username || ''}
+            onSelectLeague={handleSelectSleeperUserLeague}
+            onOpenRootAndBoo={(userObj) => {
+              if (userObj) {
+                setSavedSleeperUser(userObj);
+                try {
+                  window.localStorage.setItem('ff_sleeper_user', JSON.stringify(userObj));
+                } catch {
+                  // ignore storage errors
+                }
+              }
+              setSource('sleeper');
+              setActiveTab('root-boo');
+            }}
+          />
+        )}
 
-      <TuesdayRecapModal
-        open={recapModalOpen}
-        onClose={() => setRecapModalOpen(false)}
-        apiQuery={sourceQueryString().slice(1)}
-        sourceHeaders={isSleeper ? {} : buildSourceHeaders(source, sourceAuth)}
-        initialWeek=""
-      />
+        {recapModalOpen && (
+          <TuesdayRecapModal
+            open={recapModalOpen}
+            onClose={() => setRecapModalOpen(false)}
+            apiQuery={sourceQueryString().slice(1)}
+            sourceHeaders={isSleeper ? {} : buildSourceHeaders(source, sourceAuth)}
+            initialWeek=""
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

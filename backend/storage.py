@@ -14,9 +14,12 @@ from datetime import datetime, timezone
 import json
 import os
 import sqlite3
+import threading
 from typing import Any, Iterator
 
 DEFAULT_DB_PATH = os.path.join(os.path.dirname(__file__), "sleeper.db")
+_INIT_LOCK = threading.Lock()
+_INITIALIZED_DBS: set[tuple[str, int]] = set()
 
 
 def get_db_path() -> str:
@@ -36,8 +39,6 @@ def _connect(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
     try:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 5000")
-        if target_path != ":memory:":
-            conn.execute("PRAGMA journal_mode = WAL")
         with conn:
             yield conn
     finally:
@@ -45,9 +46,34 @@ def _connect(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
 
 
 def init_db(db_path: str | None = None) -> None:
-    """Create the weekly snapshot tables if they do not exist."""
-    with _connect(db_path) as conn:
-        conn.executescript(
+    """Create the weekly snapshot tables once per SQLite database file (inode-verified)."""
+    target_path = db_path or get_db_path()
+    if target_path != ":memory:":
+        abs_path = os.path.abspath(target_path)
+        try:
+            st = os.stat(abs_path)
+            key = (abs_path, st.st_ino)
+            if st.st_size > 0 and key in _INITIALIZED_DBS:
+                return
+        except FileNotFoundError:
+            pass
+
+    with _INIT_LOCK:
+        if target_path != ":memory:":
+            abs_path = os.path.abspath(target_path)
+            try:
+                st = os.stat(abs_path)
+                key = (abs_path, st.st_ino)
+                if st.st_size > 0 and key in _INITIALIZED_DBS:
+                    return
+            except FileNotFoundError:
+                pass
+
+        with _connect(target_path) as conn:
+            if target_path != ":memory:":
+                conn.execute("PRAGMA journal_mode = WAL")
+                conn.execute("PRAGMA synchronous = NORMAL")
+            conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS weekly_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -151,7 +177,14 @@ def init_db(db_path: str | None = None) -> None:
                 PRIMARY KEY (league_id, season, completed_weeks, tone)
             );
             """
-        )
+            )
+        if target_path != ":memory:":
+            abs_path = os.path.abspath(target_path)
+            try:
+                st = os.stat(abs_path)
+                _INITIALIZED_DBS.add((abs_path, st.st_ino))
+            except FileNotFoundError:
+                pass
 
 
 def upsert_weekly_snapshot(

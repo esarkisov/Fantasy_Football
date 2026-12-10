@@ -22,6 +22,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import logging
 import re
+import threading
 import time
 from typing import Any
 
@@ -33,6 +34,7 @@ S3_BASE = "https://s3-us-west-1.amazonaws.com/fftiers/out"
 CACHE_TTL_SECONDS = 1800  # 30 minutes
 HTTP_TIMEOUT = 10
 
+_CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
 POSITION_FILES: dict[str, dict[str, str]] = {
@@ -170,9 +172,10 @@ def _fetch_single_position(pos: str, filename: str) -> tuple[str, list[dict[str,
 def _load_raw_tiers(scoring: str = "ppr") -> dict[str, Any]:
     fmt = scoring if scoring in POSITION_FILES else "ppr"
     now = time.time()
-    cached = _CACHE.get(fmt)
-    if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
-        return cached[1]
+    with _CACHE_LOCK:
+        cached = _CACHE.get(fmt)
+        if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
+            return cached[1]
 
     files_map = POSITION_FILES[fmt]
     boards: dict[str, list[dict[str, Any]]] = {}
@@ -194,7 +197,8 @@ def _load_raw_tiers(scoring: str = "ppr") -> dict[str, Any]:
         "boards": boards,
     }
     if available:
-        _CACHE[fmt] = (now, payload)
+        with _CACHE_LOCK:
+            _CACHE[fmt] = (now, payload)
     return payload
 
 

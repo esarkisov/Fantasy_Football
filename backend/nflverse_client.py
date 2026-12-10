@@ -23,6 +23,7 @@ import csv
 import gzip
 import io
 import re
+import threading
 import time
 from typing import Any
 
@@ -45,6 +46,8 @@ PLAYER_IDS_URL = (
 )
 
 SKILL_POSITIONS = {"QB", "RB", "WR", "TE"}
+_CACHE_LOCK = threading.Lock()
+_KEY_LOCKS: dict[str, threading.Lock] = {}
 _CACHE: dict[str, tuple[float, Any]] = {}
 _CACHE_TTL_SECONDS = 1800  # 30 minutes
 _IDS_TTL_SECONDS = 86400   # 24 hours
@@ -87,15 +90,25 @@ def _fetch_csv_rows(url: str, gzipped: bool = False) -> list[dict[str, str]]:
 
 def _get_cached(key: str, ttl: int, loader) -> Any:
     now = time.time()
-    cached = _CACHE.get(key)
-    if cached and (now - cached[0]) < ttl:
-        return cached[1]
-    try:
-        data = loader()
-    except Exception:
-        data = None
-    _CACHE[key] = (now, data)
-    return data
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+        if cached and (now - cached[0]) < ttl:
+            return cached[1]
+        key_lock = _KEY_LOCKS.setdefault(key, threading.Lock())
+
+    with key_lock:
+        now = time.time()
+        with _CACHE_LOCK:
+            cached = _CACHE.get(key)
+            if cached and (now - cached[0]) < ttl:
+                return cached[1]
+        try:
+            data = loader()
+        except Exception:
+            data = None
+        with _CACHE_LOCK:
+            _CACHE[key] = (time.time(), data)
+        return data
 
 
 def _load_player_id_maps() -> dict[str, Any]:

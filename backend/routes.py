@@ -1853,90 +1853,34 @@ def get_season_wrapped():
     return jsonify(wrapped)
 
 
-@api_bp.route('/api/playoffs/machine', methods=['GET', 'POST'])
-def playoff_what_if_machine():
-    """Interactive What-If Playoff Machine supporting live remaining weeks & Time-Machine replays."""
-    provider, league_id, season, auth = _resolve_source_context()
-    body = request.get_json(silent=True) if request.method == "POST" else {}
-    if not isinstance(body, dict):
-        body = {}
-
-    raw_from_week = body.get("from_week") if "from_week" in body else request.args.get("from_week")
-    from_week = None
-    if raw_from_week is not None and str(raw_from_week).strip() != "":
-        try:
-            from_week = int(raw_from_week)
-        except (TypeError, ValueError) as exc:
-            raise SleeperAPIError("Invalid from_week parameter", 400) from exc
-
-    picks = body.get("picks") if isinstance(body.get("picks"), dict) else {}
-
-    if provider is not None:
-        summary, league = provider.get_league(league_id, season, auth=auth)
-        standings, _ = provider.get_standings(league_id, season, auth=auth)
-        settings = league.get("settings") or {}
-        playoff_week_start = int(settings.get("playoff_week_start") or 15)
-        regular_season_weeks = max(1, playoff_week_start - 1)
-        default_playoff_teams = min(6, max(1, len(standings) // 2))
-        playoff_teams = max(1, min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)))
-        games_played = max(((t["wins"] + t["losses"] + t["ties"]) for t in standings), default=0)
-        completed_weeks = (
-            regular_season_weeks
-            if league.get("status") == "complete"
-            else min(regular_season_weeks, games_played)
-        )
-        weekly_data = provider.get_all_weekly_matchups(league_id, regular_season_weeks, season, auth=auth)
-    else:
-        summary, league = fetch_league_summary(league_id, include_nfl_state=False)
-        standings, _ = build_team_profiles(league_id)
-        settings = league.get("settings") or {}
-        playoff_week_start = int(settings.get("playoff_week_start") or 15)
-        regular_season_weeks = max(1, playoff_week_start - 1)
-        default_playoff_teams = min(6, max(1, len(standings) // 2))
-        playoff_teams = max(1, min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)))
-        games_played = max(((t["wins"] + t["losses"] + t["ties"]) for t in standings), default=0)
-        completed_weeks = (
-            regular_season_weeks
-            if league.get("status") == "complete"
-            else min(regular_season_weeks, games_played)
-        )
-        weekly_data = fetch_weeks_matchups(league_id, list(range(1, regular_season_weeks + 1)))
-
-    result = build_what_if_playoff_machine(
-        teams=standings,
-        weekly_data=weekly_data,
-        playoff_teams=playoff_teams,
-        regular_season_weeks=regular_season_weeks,
-        completed_weeks=completed_weeks,
-        from_week=from_week,
-        picks=picks,
-        simulations=2000,
-    )
-    result["league_id"] = summary.get("league_id", league_id)
-    result["league_name"] = summary.get("name")
-    return jsonify(result)
-
-
-@api_bp.route('/api/trade-calculator', methods=['GET'])
-def get_trade_calculator():
-    """Return every roster enriched with live FantasyCalc market values & projected PPG."""
-    league_id = resolve_league_id()
-    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
-    standings, _ = build_team_profiles(league_id)
-    raw_rosters = sleeper_get(f"/league/{league_id}/rosters")
-    if not isinstance(raw_rosters, list):
-        raw_rosters = []
-    players_map = get_nfl_players_map()
-
+def _resolve_league_season_state(league: dict, standings: list[dict]) -> tuple[int, int, int]:
+    """Return (regular_season_weeks, playoff_teams, completed_weeks) consistently across routes."""
     settings = league.get("settings") or {}
     playoff_week_start = int(settings.get("playoff_week_start") or 15)
     regular_season_weeks = max(1, playoff_week_start - 1)
+    default_playoff_teams = min(6, max(1, len(standings) // 2))
+    playoff_teams = max(
+        1,
+        min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)),
+    ) if standings else 0
     games_played = max(((t["wins"] + t["losses"] + t["ties"]) for t in standings), default=0)
     completed_weeks = (
         regular_season_weeks
         if league.get("status") == "complete"
         else min(regular_season_weeks, games_played)
     )
+    return regular_season_weeks, playoff_teams, completed_weeks
+
+
+def _load_trade_calculator_context(league_id: str) -> tuple[dict, dict]:
+    """Load league, rosters, weekly matchups, and FantasyCalc payload for Calculator & Finder."""
+    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+    standings, _ = build_team_profiles(league_id)
+    raw_rosters = sleeper_get(f"/league/{league_id}/rosters")
+    if not isinstance(raw_rosters, list):
+        raw_rosters = []
+    players_map = get_nfl_players_map()
+    _, _, completed_weeks = _resolve_league_season_state(league, standings)
     weekly_data = (
         fetch_weeks_matchups(league_id, list(range(1, completed_weeks + 1)))
         if completed_weeks > 0
@@ -1959,7 +1903,7 @@ def get_trade_calculator():
     ppr_override = request.args.get("ppr")
     force_refresh = request.args.get("refresh") in ("1", "true", "yes")
 
-    payload = fantasycalc_client.build_trade_calculator_payload(
+    calc_payload = fantasycalc_client.build_trade_calculator_payload(
         league_summary=summary,
         league_raw=league,
         standings=standings,
@@ -1971,6 +1915,58 @@ def get_trade_calculator():
         num_qbs_override=num_qbs_override,
         force_refresh=force_refresh,
     )
+    return summary, calc_payload
+
+
+@api_bp.route('/api/playoffs/machine', methods=['GET', 'POST'])
+def playoff_what_if_machine():
+    """Interactive What-If Playoff Machine supporting live remaining weeks & Time-Machine replays."""
+    provider, league_id, season, auth = _resolve_source_context()
+    body = request.get_json(silent=True) if request.method == "POST" else {}
+    if not isinstance(body, dict):
+        body = {}
+
+    raw_from_week = body.get("from_week") if "from_week" in body else request.args.get("from_week")
+    from_week = None
+    if raw_from_week is not None and str(raw_from_week).strip() != "":
+        try:
+            from_week = int(raw_from_week)
+        except (TypeError, ValueError) as exc:
+            raise SleeperAPIError("Invalid from_week parameter", 400) from exc
+
+    picks = body.get("picks") if isinstance(body.get("picks"), dict) else {}
+
+    if provider is not None:
+        summary, league = provider.get_league(league_id, season, auth=auth)
+        standings, _ = provider.get_standings(league_id, season, auth=auth)
+        regular_season_weeks, playoff_teams, completed_weeks = _resolve_league_season_state(league, standings)
+        weekly_data = provider.get_all_weekly_matchups(league_id, regular_season_weeks, season, auth=auth)
+    else:
+        summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+        standings, _ = build_team_profiles(league_id)
+        regular_season_weeks, playoff_teams, completed_weeks = _resolve_league_season_state(league, standings)
+        weekly_data = fetch_weeks_matchups(league_id, list(range(1, regular_season_weeks + 1)))
+
+    result = build_what_if_playoff_machine(
+        teams=standings,
+        weekly_data=weekly_data,
+        playoff_teams=playoff_teams,
+        regular_season_weeks=regular_season_weeks,
+        completed_weeks=completed_weeks,
+        from_week=from_week,
+        picks=picks,
+        simulations=2000,
+    )
+    result["league_id"] = summary.get("league_id", league_id)
+    result["league_name"] = summary.get("name")
+    return jsonify(result)
+
+
+@api_bp.route('/api/trade-calculator', methods=['GET'])
+def get_trade_calculator():
+    """Return every roster enriched with live FantasyCalc market values & projected PPG."""
+    league_id = resolve_league_id()
+    _, payload = _load_trade_calculator_context(league_id)
     return jsonify(payload)
 
 
@@ -2137,55 +2133,7 @@ def get_auto_trade_finder():
             partner_roster_id = None
 
     deal_type = (request.args.get("deal_type") or "all").strip().lower()
-
-    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
-    standings, _ = build_team_profiles(league_id)
-    raw_rosters = sleeper_get(f"/league/{league_id}/rosters")
-    if not isinstance(raw_rosters, list):
-        raw_rosters = []
-    players_map = get_nfl_players_map()
-
-    settings = league.get("settings") or {}
-    playoff_week_start = int(settings.get("playoff_week_start") or 15)
-    regular_season_weeks = max(1, playoff_week_start - 1)
-    games_played = max(((t["wins"] + t["losses"] + t["ties"]) for t in standings), default=0)
-    completed_weeks = (
-        regular_season_weeks
-        if league.get("status") == "complete"
-        else min(regular_season_weeks, games_played)
-    )
-    weekly_data = (
-        fetch_weeks_matchups(league_id, list(range(1, completed_weeks + 1)))
-        if completed_weeks > 0
-        else {}
-    )
-
-    raw_dyn = request.args.get("is_dynasty")
-    is_dynasty_override = None
-    if raw_dyn is not None and raw_dyn != "":
-        is_dynasty_override = raw_dyn.strip().lower() in ("1", "true", "yes", "dynasty")
-
-    raw_qbs = request.args.get("num_qbs")
-    num_qbs_override = None
-    if raw_qbs is not None and raw_qbs != "":
-        try:
-            num_qbs_override = int(raw_qbs)
-        except ValueError:
-            num_qbs_override = None
-
-    ppr_override = request.args.get("ppr")
-
-    calc_payload = fantasycalc_client.build_trade_calculator_payload(
-        league_summary=summary,
-        league_raw=league,
-        standings=standings,
-        raw_rosters=raw_rosters,
-        players_map=players_map,
-        weekly_data=weekly_data,
-        is_dynasty_override=is_dynasty_override,
-        ppr_override=ppr_override,
-        num_qbs_override=num_qbs_override,
-    )
+    summary, calc_payload = _load_trade_calculator_context(league_id)
     finder_payload = fantasycalc_client.find_fair_trades(
         calc_payload=calc_payload,
         target_roster_id=target_roster_id,
@@ -2241,14 +2189,28 @@ def get_root_and_boo_hub():
     target_leagues = [lg for lg in leagues_raw if isinstance(lg, dict) and lg.get("league_id")][:12]
     players_map = get_nfl_players_map()
 
+    force_refresh = request.args.get("refresh") in ("1", "true", "yes")
+    allow_cache = not (
+        current_app.config.get("TESTING")
+        and not current_app.config.get("ENABLE_SLEEPER_CACHE_IN_TESTS")
+    )
+
     def _fetch_bundle(lg: dict) -> tuple[str, dict | None]:
         lid = str(lg["league_id"])
         lg_settings = lg.get("settings") or {}
         week_to_load = requested_week or max(1, min(18, int(lg_settings.get("leg") or 1)))
         try:
-            rosters = sleeper_get(f"/league/{lid}/rosters")
-            users_list = sleeper_get(f"/league/{lid}/users")
-            matchups = sleeper_get(f"/league/{lid}/matchups/{week_to_load}")
+            rosters = sleeper_get(
+                f"/league/{lid}/rosters", force_refresh=force_refresh, allow_cache=allow_cache
+            )
+            users_list = sleeper_get(
+                f"/league/{lid}/users", force_refresh=force_refresh, allow_cache=allow_cache
+            )
+            matchups = sleeper_get(
+                f"/league/{lid}/matchups/{week_to_load}",
+                force_refresh=force_refresh,
+                allow_cache=allow_cache,
+            )
             return lid, {
                 "week": week_to_load,
                 "avatar_url": build_avatar_url(lg.get("avatar")),

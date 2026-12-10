@@ -20,11 +20,13 @@ import threading
 import time
 
 from dotenv import load_dotenv
+from flask import current_app, has_app_context, has_request_context, request
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 import analytics
+import cache
 import storage
 
 load_dotenv()
@@ -41,6 +43,29 @@ POSITION_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF"]
 PLAYERS_MEM_CACHE_TTL_SECONDS = 6 * 3600
 _players_mem_lock = threading.Lock()
 _players_mem_cache: dict[str, tuple[float, dict[str, dict]]] = {}
+SLEEPER_RAW_CACHE_TTL_SECONDS = float(os.getenv("SLEEPER_RAW_CACHE_TTL_SECONDS", "180"))
+sleeper_raw_cache = cache.TTLCache(default_ttl=SLEEPER_RAW_CACHE_TTL_SECONDS, max_entries=1024)
+
+
+def clear_sleeper_cache(league_id: str | None = None) -> None:
+    """Clear low-level Sleeper GET cache (all entries or entries mentioning league_id)."""
+    if league_id:
+        sleeper_raw_cache.invalidate_prefix(str(league_id))
+    else:
+        sleeper_raw_cache.clear()
+
+
+def _sleeper_cache_active() -> tuple[bool, bool]:
+    """Return (can_use_cache, force_refresh) respecting Flask testing & ?refresh=1."""
+    if SLEEPER_RAW_CACHE_TTL_SECONDS <= 0:
+        return False, False
+    if has_app_context():
+        if current_app.config.get("TESTING") and not current_app.config.get("ENABLE_SLEEPER_CACHE_IN_TESTS"):
+            return False, False
+    force_refresh = False
+    if has_request_context():
+        force_refresh = request.args.get("refresh") in ("1", "true", "yes")
+    return True, force_refresh
 
 
 def _build_http_session() -> requests.Session:
@@ -71,8 +96,21 @@ class SleeperAPIError(Exception):
         self.status_code = status_code
 
 
-def sleeper_get(path: str):
-    """Fetch JSON data from the Sleeper v1 API with connection pooling and error handling."""
+def sleeper_get(path: str, force_refresh: bool | None = None, allow_cache: bool | None = None):
+    """Fetch JSON data from the Sleeper v1 API with pooling, short-TTL caching, and error handling."""
+    cacheable_path = path != "/players/nfl"
+    if cacheable_path:
+        default_can_cache, default_force = _sleeper_cache_active()
+        can_cache = default_can_cache if allow_cache is None else bool(allow_cache)
+        bypass_read = default_force if force_refresh is None else bool(force_refresh)
+    else:
+        can_cache, bypass_read = False, False
+
+    if can_cache and not bypass_read:
+        cached = sleeper_raw_cache.get(path)
+        if cached is not None:
+            return cached
+
     url = f"{SLEEPER_BASE_URL}{path}"
     try:
         response = http_session.get(url, headers=REQUEST_HEADERS, timeout=REQUEST_TIMEOUT)
@@ -82,6 +120,9 @@ def sleeper_get(path: str):
         data = response.json()
         if data is None:
             raise SleeperAPIError("League or resource not found on Sleeper", 404)
+        if can_cache:
+            ttl = 60.0 if path == "/state/nfl" else SLEEPER_RAW_CACHE_TTL_SECONDS
+            sleeper_raw_cache.set(path, data, ttl=ttl)
         return data
     except SleeperAPIError:
         raise
@@ -134,9 +175,27 @@ def build_avatar_url(avatar_id: str | None) -> str | None:
 
 
 def build_team_profiles(league_id: str) -> tuple[list[dict], dict[int, dict]]:
-    """Fetch rosters and users for a league and return sorted profiles + lookup by roster_id."""
-    rosters = sleeper_get(f"/league/{league_id}/rosters")
-    users = sleeper_get(f"/league/{league_id}/users")
+    """Fetch rosters and users concurrently for a league and return sorted profiles + lookup."""
+    can_cache, force_refresh = _sleeper_cache_active()
+    rosters_path = f"/league/{league_id}/rosters"
+    users_path = f"/league/{league_id}/users"
+    if can_cache and not force_refresh:
+        rosters_cached = sleeper_raw_cache.get(rosters_path)
+        users_cached = sleeper_raw_cache.get(users_path)
+        if rosters_cached is not None and users_cached is not None:
+            rosters, users = rosters_cached, users_cached
+        else:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_rosters = pool.submit(sleeper_get, rosters_path, False, True)
+                f_users = pool.submit(sleeper_get, users_path, False, True)
+                rosters = f_rosters.result()
+                users = f_users.result()
+    else:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_rosters = pool.submit(sleeper_get, rosters_path, force_refresh, can_cache)
+            f_users = pool.submit(sleeper_get, users_path, force_refresh, can_cache)
+            rosters = f_rosters.result()
+            users = f_users.result()
 
     if not isinstance(rosters, list) or not isinstance(users, list):
         raise SleeperAPIError("Unexpected response shape from Sleeper API", 502)
@@ -238,6 +297,7 @@ SLEEPER_PROJECTIONS_URL = (
     "https://api.sleeper.com/projections/nfl/{season}/{week}"
     "?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE&position[]=K&position[]=DEF"
 )
+_PROJECTIONS_LOCK = threading.Lock()
 _PROJECTIONS_MEM_CACHE: dict[tuple[int, int], tuple[float, dict[str, dict[str, float]]]] = {}
 _PROJECTIONS_CACHE_TTL_SECONDS = 1800  # 30 minutes
 
@@ -246,9 +306,10 @@ def fetch_sleeper_weekly_projections(season: int, week: int) -> dict[str, dict[s
     """Fetch weekly player stat projections from Sleeper's public projections endpoint (cached)."""
     cache_key = (int(season), int(week))
     now = time.time()
-    cached = _PROJECTIONS_MEM_CACHE.get(cache_key)
-    if cached and (now - cached[0]) < _PROJECTIONS_CACHE_TTL_SECONDS:
-        return cached[1]
+    with _PROJECTIONS_LOCK:
+        cached = _PROJECTIONS_MEM_CACHE.get(cache_key)
+        if cached and (now - cached[0]) < _PROJECTIONS_CACHE_TTL_SECONDS:
+            return cached[1]
 
     url = SLEEPER_PROJECTIONS_URL.format(season=int(season), week=int(week))
     try:
@@ -280,7 +341,8 @@ def fetch_sleeper_weekly_projections(season: int, week: int) -> dict[str, dict[s
             if isinstance(stats, dict):
                 projections[str(pid)] = stats
 
-    _PROJECTIONS_MEM_CACHE[cache_key] = (now, projections)
+    with _PROJECTIONS_LOCK:
+        _PROJECTIONS_MEM_CACHE[cache_key] = (now, projections)
     return projections
 
 
@@ -429,10 +491,19 @@ def format_matchups_payload(
     }
 
 
-def fetch_week_matchups_safe(league_id: str, week: int) -> tuple[int, list[dict]]:
+def fetch_week_matchups_safe(
+    league_id: str,
+    week: int,
+    force_refresh: bool | None = None,
+    allow_cache: bool | None = None,
+) -> tuple[int, list[dict]]:
     """Fetch weekly matchups, returning an empty list if a future week isn't populated."""
     try:
-        data = sleeper_get(f"/league/{league_id}/matchups/{week}")
+        data = sleeper_get(
+            f"/league/{league_id}/matchups/{week}",
+            force_refresh=force_refresh,
+            allow_cache=allow_cache,
+        )
         return week, data if isinstance(data, list) else []
     except SleeperAPIError:
         return week, []
@@ -442,12 +513,28 @@ def fetch_weeks_matchups(league_id: str, weeks: list[int]) -> dict[int, list[dic
     """Concurrently fetch matchup payloads for an explicit list of weeks."""
     if not weeks:
         return {}
+    can_cache, force_refresh = _sleeper_cache_active()
     weekly_data: dict[int, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        for week, payload in executor.map(
-            lambda w: fetch_week_matchups_safe(league_id, w), weeks
-        ):
-            weekly_data[week] = payload
+    missing_weeks: list[int] = []
+    if can_cache and not force_refresh:
+        for w in weeks:
+            cached = sleeper_raw_cache.get(f"/league/{league_id}/matchups/{w}")
+            if cached is not None and isinstance(cached, list):
+                weekly_data[w] = cached
+            else:
+                missing_weeks.append(w)
+    else:
+        missing_weeks = list(weeks)
+
+    if missing_weeks:
+        with ThreadPoolExecutor(max_workers=min(6, len(missing_weeks))) as executor:
+            for week, payload in executor.map(
+                lambda w: fetch_week_matchups_safe(
+                    league_id, w, force_refresh=force_refresh, allow_cache=can_cache
+                ),
+                missing_weeks,
+            ):
+                weekly_data[week] = payload
     return weekly_data
 
 
@@ -455,19 +542,44 @@ def fetch_weeks_transactions(league_id: str, weeks: list[int]) -> dict[int, list
     """Concurrently fetch transaction payloads for an explicit list of weeks."""
     if not weeks:
         return {}
+    can_cache, force_refresh = _sleeper_cache_active()
     weekly_transactions: dict[int, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        for week, payload in executor.map(
-            lambda w: fetch_week_transactions_safe(league_id, w), weeks
-        ):
-            weekly_transactions[week] = payload
+    missing_weeks: list[int] = []
+    if can_cache and not force_refresh:
+        for w in weeks:
+            cached = sleeper_raw_cache.get(f"/league/{league_id}/transactions/{w}")
+            if cached is not None and isinstance(cached, list):
+                weekly_transactions[w] = cached
+            else:
+                missing_weeks.append(w)
+    else:
+        missing_weeks = list(weeks)
+
+    if missing_weeks:
+        with ThreadPoolExecutor(max_workers=min(6, len(missing_weeks))) as executor:
+            for week, payload in executor.map(
+                lambda w: fetch_week_transactions_safe(
+                    league_id, w, force_refresh=force_refresh, allow_cache=can_cache
+                ),
+                missing_weeks,
+            ):
+                weekly_transactions[week] = payload
     return weekly_transactions
 
 
-def fetch_week_transactions_safe(league_id: str, week: int) -> tuple[int, list[dict]]:
+def fetch_week_transactions_safe(
+    league_id: str,
+    week: int,
+    force_refresh: bool | None = None,
+    allow_cache: bool | None = None,
+) -> tuple[int, list[dict]]:
     """Fetch weekly league transactions, returning an empty list if unavailable."""
     try:
-        data = sleeper_get(f"/league/{league_id}/transactions/{week}")
+        data = sleeper_get(
+            f"/league/{league_id}/transactions/{week}",
+            force_refresh=force_refresh,
+            allow_cache=allow_cache,
+        )
         return week, data if isinstance(data, list) else []
     except SleeperAPIError:
         return week, []

@@ -2301,6 +2301,88 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(data["available_adds"][0]["boris_tier"], 3)
         self.assertEqual(data["all_drops"][0]["owner_team"], "Alpha")
 
+    def test_ttl_cache_max_bytes_and_sleeper_raw_cache(self):
+        import cache as cache_mod
+        import sleeper_client
+
+        # Verify TTLCache enforces max_bytes cap
+        bounded = cache_mod.TTLCache(default_ttl=60.0, max_entries=10, max_bytes=100)
+        bounded.set("k1", "a" * 60)
+        bounded.set("k2", "b" * 60)  # forces eviction of k1 so total stays <= 100 bytes
+        self.assertIsNone(bounded.get("k1"))
+        self.assertEqual(bounded.get("k2"), "b" * 60)
+
+        # Verify sleeper_get low-level cache caches hits and bypasses on force_refresh
+        sleeper_client.clear_sleeper_cache()
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.json.return_value = {"league_id": "999", "name": "Cached League"}
+        with patch.object(sleeper_client.http_session, "get", return_value=fake_resp) as mock_get:
+            first = sleeper_client.sleeper_get("/league/999", allow_cache=True)
+            second = sleeper_client.sleeper_get("/league/999", allow_cache=True)
+            third = sleeper_client.sleeper_get("/league/999", force_refresh=True, allow_cache=True)
+        self.assertEqual(first["name"], "Cached League")
+        self.assertEqual(second["name"], "Cached League")
+        self.assertEqual(third["name"], "Cached League")
+        # Only 2 upstream HTTP calls (first + forced refresh); second was served from RAM cache!
+        self.assertEqual(mock_get.call_count, 2)
+        sleeper_client.clear_sleeper_cache()
+
+    def test_gzip_compression_and_immutable_asset_headers(self):
+        import gzip
+        import json
+        import tempfile
+        import app as app_module
+
+        app_module.app.config["TESTING"] = True
+        client = app_module.app.test_client()
+
+        # Verify large JSON responses are gzip-compressed when client accepts gzip
+        with tempfile.TemporaryDirectory() as tmpdir:
+            assets_dir = os.path.join(tmpdir, "assets")
+            os.makedirs(assets_dir, exist_ok=True)
+            with open(os.path.join(tmpdir, "index.html"), "w", encoding="utf-8") as fh:
+                fh.write("<html><body>" + ("x" * 2048) + "</body></html>")
+            with open(os.path.join(assets_dir, "app-abc123.js"), "w", encoding="utf-8") as fh:
+                fh.write("console.log('" + ("hello world " * 200) + "');")
+
+            prev_dist = app_module.app.config.get("FRONTEND_DIST_DIR")
+            app_module.app.config["FRONTEND_DIST_DIR"] = tmpdir
+            try:
+                idx_resp = client.get("/", headers={"Accept-Encoding": "gzip"})
+                self.assertEqual(idx_resp.status_code, 200)
+                self.assertEqual(idx_resp.headers.get("Cache-Control"), "no-cache")
+                idx_resp.close()
+
+                asset_resp = client.get("/assets/app-abc123.js", headers={"Accept-Encoding": "gzip"})
+                self.assertEqual(asset_resp.status_code, 200)
+                self.assertIn("immutable", asset_resp.headers.get("Cache-Control", ""))
+                asset_resp.close()
+            finally:
+                if prev_dist is None:
+                    app_module.app.config.pop("FRONTEND_DIST_DIR", None)
+                else:
+                    app_module.app.config["FRONTEND_DIST_DIR"] = prev_dist
+
+        # Verify JSON API response > 1KB gets gzipped cleanly
+        big_payload = {"items": [{"idx": i, "label": "fantasy-football-test"} for i in range(60)]}
+        with patch.object(app_module.api_bp, "name", app_module.api_bp.name):
+            resp = client.get("/api/providers", headers={"Accept-Encoding": "gzip"})
+            self.assertEqual(resp.status_code, 200)
+            if len(resp.data) >= 1024 or resp.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(resp.data) if resp.headers.get("Content-Encoding") == "gzip" else resp.data
+                parsed = json.loads(raw.decode("utf-8"))
+                self.assertIsInstance(parsed, dict)
+
+        # Direct test with a >= 1KB response via a test route check on gzip helper
+        with app_module.app.test_request_context("/api/test-gzip", headers={"Accept-Encoding": "gzip"}):
+            mock_resp = app_module.jsonify(big_payload)
+            out_resp = app_module.store_response_cache(mock_resp)
+            self.assertEqual(out_resp.headers.get("Content-Encoding"), "gzip")
+            self.assertIn("Accept-Encoding", out_resp.headers.get("Vary", ""))
+            decompressed = json.loads(gzip.decompress(out_resp.get_data()).decode("utf-8"))
+            self.assertEqual(len(decompressed["items"]), 60)
+
 
 if __name__ == "__main__":
     unittest.main()

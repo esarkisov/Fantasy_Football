@@ -13,6 +13,7 @@
 # =============================================================================
 
 from collections import defaultdict, deque
+import gzip
 import os
 import threading
 import time
@@ -30,6 +31,7 @@ from sleeper_client import (
     DEFAULT_LEAGUE_ID,
     SleeperAPIError,
     _players_mem_cache,
+    clear_sleeper_cache,
     http_session,
     validate_league_id,
 )
@@ -43,8 +45,24 @@ app = Flask(__name__, static_folder=None)
 
 API_CACHE_TTL_SECONDS = float(os.getenv("API_CACHE_TTL_SECONDS", "300"))
 ARCHIVE_CACHE_TTL_SECONDS = float(os.getenv("ARCHIVE_CACHE_TTL_SECONDS", "3600"))
-response_cache = cache.TTLCache(default_ttl=API_CACHE_TTL_SECONDS)
+RESPONSE_CACHE_MAX_BYTES = int(os.getenv("RESPONSE_CACHE_MAX_BYTES", str(32 * 1024 * 1024)))
+response_cache = cache.TTLCache(
+    default_ttl=API_CACHE_TTL_SECONDS,
+    max_entries=256,
+    max_bytes=RESPONSE_CACHE_MAX_BYTES,
+)
 app.extensions["response_cache"] = response_cache
+
+COMPRESSIBLE_MIMETYPES = frozenset({
+    "application/json",
+    "application/javascript",
+    "text/javascript",
+    "text/html",
+    "text/css",
+    "text/plain",
+    "image/svg+xml",
+})
+GZIP_MIN_BYTES = 1024
 
 SECURITY_CSP = (
     "default-src 'self'; "
@@ -253,8 +271,10 @@ def store_response_cache(response):
         lid = (request.args.get("league_id") or "").strip()
         if lid:
             response_cache.invalidate_prefix(lid)
+            clear_sleeper_cache(lid)
         else:
             response_cache.clear()
+            clear_sleeper_cache()
 
     cache_key = getattr(g, "cache_key", None)
     if (
@@ -273,6 +293,27 @@ def store_response_cache(response):
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     response.headers.setdefault("Content-Security-Policy", SECURITY_CSP)
+
+    # Compress larger JSON / static payloads when client advertises gzip support.
+    if (
+        not response.direct_passthrough
+        and "Content-Encoding" not in response.headers
+        and response.status_code == 200
+        and response.mimetype in COMPRESSIBLE_MIMETYPES
+        and "gzip" in (request.headers.get("Accept-Encoding") or "").lower()
+    ):
+        raw_body = response.get_data()
+        if len(raw_body) >= GZIP_MIN_BYTES:
+            compressed = gzip.compress(raw_body, compresslevel=5)
+            if len(compressed) < len(raw_body):
+                response.set_data(compressed)
+                response.headers["Content-Encoding"] = "gzip"
+                response.headers["Content-Length"] = str(len(compressed))
+                vary = response.headers.get("Vary")
+                if not vary:
+                    response.headers["Vary"] = "Accept-Encoding"
+                elif "accept-encoding" not in vary.lower():
+                    response.headers["Vary"] = f"{vary}, Accept-Encoding"
     return response
 
 
@@ -292,14 +333,19 @@ def serve_frontend(path: str):
             candidate = os.path.abspath(os.path.join(dist_dir, path))
             if candidate.startswith(dist_dir + os.sep) and os.path.isfile(candidate):
                 try:
-                    return send_from_directory(dist_dir, path)
+                    resp = send_from_directory(dist_dir, path)
+                    if path.startswith("assets/"):
+                        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                    return resp
                 except (FileNotFoundError, IsADirectoryError, PermissionError) as exc:
                     app.logger.warning("Static asset unavailable (%s): %s", path, exc)
                     return jsonify({"error": "Requested static asset is unavailable"}), 404
         index_file = os.path.join(dist_dir, "index.html")
         if os.path.isfile(index_file):
             try:
-                return send_from_directory(dist_dir, "index.html")
+                resp = send_from_directory(dist_dir, "index.html")
+                resp.headers["Cache-Control"] = "no-cache"
+                return resp
             except (FileNotFoundError, IsADirectoryError, PermissionError) as exc:
                 app.logger.error("Failed to serve SPA index.html: %s", exc)
                 return jsonify({"error": "Frontend entrypoint is temporarily unavailable"}), 503
