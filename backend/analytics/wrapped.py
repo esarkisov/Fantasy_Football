@@ -521,57 +521,99 @@ CLOWN_LEAGUE_IDS = {
     "384444",
 }
 
-# Historical trophy & notable finals context for Clown Football for Clowns (2013–2025)
+# Historical trophy & personal league context for Clown Football for Clowns (2013–2025)
 CLOWN_MANAGER_HISTORY: dict[str, dict[str, Any]] = {
     "themightyduckman": {
         "real_name": "Emil",
         "titles": [2025],
         "title_teams": ["Constipation Connection"],
+        "custom_hist": (
+            "Fresh off hoisting the {last_title} trophy, you're out partying with kAnDyBoiZ while fighting him "
+            "for the aux cord to play actual good music. Easily the funniest, coolest manager in the chat — "
+            "even if #{rank} ({record_str}) screams championship hangover."
+        ),
     },
     "emil sarkisov": {
         "real_name": "Emil",
         "titles": [2025],
         "title_teams": ["Constipation Connection"],
+        "custom_hist": (
+            "Fresh off hoisting the {last_title} trophy, you're out partying with kAnDyBoiZ while fighting him "
+            "for the aux cord to play actual good music. Easily the funniest, coolest manager in the chat — "
+            "even if #{rank} ({record_str}) screams championship hangover."
+        ),
     },
     "teamchatfield": {
         "real_name": "Kevin Chatfield",
         "titles": [2024],
         "title_teams": ["Team Chatfield"],
+        "custom_hist": (
+            "Only {drought} years removed from your {last_title} ring, you're posted up at #{rank} ({record_str}) "
+            "with a controller in one hand, a cold drink in the other, and a playlist that actually hits about half the time."
+        ),
     },
     "lucid truth": {
         "real_name": "Kevin Chatfield",
         "titles": [2024],
         "title_teams": ["Team Chatfield"],
+        "custom_hist": (
+            "Only {drought} years removed from your {last_title} ring, you're posted up at #{rank} ({record_str}) "
+            "with a controller in one hand, a cold drink in the other, and a playlist that actually hits about half the time."
+        ),
     },
     "molbork": {
         "real_name": "Bart",
         "titles": [2014, 2023],
         "title_teams": ["Vaguely Unimpressive", "COMPETITIVE PUNISHMENT"],
+        "custom_hist": (
+            "A {titles_len}x champion ({yrs}) who treats fantasy football like a World of Warcraft raid night — "
+            "dual monitors glowing, grinding loot, and hovering at #{rank} ({record_str}) until it's time to wipe the bracket."
+        ),
     },
     "bart gasiewski": {
         "real_name": "Bart",
         "titles": [2014, 2023],
         "title_teams": ["Vaguely Unimpressive", "COMPETITIVE PUNISHMENT"],
+        "custom_hist": (
+            "A {titles_len}x champion ({yrs}) who treats fantasy football like a World of Warcraft raid night — "
+            "dual monitors glowing, grinding loot, and hovering at #{rank} ({record_str}) until it's time to wipe the bracket."
+        ),
     },
     "acthecoolest": {
         "real_name": "AC Money",
         "titles": [2015, 2018],
         "title_teams": ["Oakland Bay Sharks", "The Tundra"],
+        "custom_hist": (
+            "Two rings ({yrs}) and somehow still the only guy in the league who actually lives up to his username — "
+            "effortlessly cool while cruising at #{rank} ({record_str}) after {drought} years off the trophy."
+        ),
     },
     "ac money": {
         "real_name": "AC Money",
         "titles": [2015, 2018],
         "title_teams": ["Oakland Bay Sharks", "The Tundra"],
+        "custom_hist": (
+            "Two rings ({yrs}) and somehow still the only guy in the league who actually lives up to his username — "
+            "effortlessly cool while cruising at #{rank} ({record_str}) after {drought} years off the trophy."
+        ),
     },
     "itsscottinhere": {
         "real_name": "Scotty B",
         "titles": [2013, 2022],
         "title_teams": ["Romo Phobia", "Ja' Marroquai"],
+        "custom_hist": (
+            "A {titles_len}x champion ({yrs}) riding the ultimate emotional pendulum — sometimes funny, sometimes sad, "
+            "and currently staring at #{rank} ({record_str}) wondering which mood Sunday is going to bring."
+        ),
     },
     "scottyblunt": {
         "real_name": "Scotty B",
         "titles": [2013, 2022],
         "title_teams": ["Romo Phobia", "Ja' Marroquai"],
+        "custom_hist": (
+            "A {titles_len}x champion ({yrs}) riding the ultimate emotional pendulum — sometimes funny, sometimes sad, "
+            "and currently staring at #{rank} ({record_str}) wondering which mood Sunday is going to bring."
+        ),
     },
     "kmeyer268": {
         "real_name": "Kevin Meyer",
@@ -600,6 +642,10 @@ CLOWN_MANAGER_HISTORY: dict[str, dict[str, Any]] = {
         "real_name": "Tom Barber",
         "titles": [2016],
         "title_teams": ["San Francisco 4th and 9ers"],
+        "custom_hist": (
+            "A former swimmer who sells insurance and still picks unflavored tobacco pouches — somehow you found an even blander "
+            "way to sit at #{rank} ({record_str}) a full {drought} years after your {last_title} title. Did you underwrite a policy against tough matchups too?"
+        ),
     },
     "adolescent00": {
         "real_name": "Matt Sanchez",
@@ -610,6 +656,46 @@ CLOWN_MANAGER_HISTORY: dict[str, dict[str, Any]] = {
         "real_name": "Glienke",
         "titles": [],
         "runner_ups": [2025],
+        "custom_hist": (
+            "Still carrying the scars of that 2025 finals loss, you're genuinely good at fantasy football, funny about 40% of the time, "
+            "and definitely setting your #{rank} ({record_str}) lineup while blasting children's music on repeat."
+        ),
+    },
+    "kandyboiz": {
+        "real_name": "kAnDyBoiZ",
+        "titles": [],
+        "runner_ups": [],
+        "custom_hist": (
+            "Zero rings on the plaque so far, yet you're charging into #{rank} ({record_str}) fueled entirely by terrible 174 BPM "
+            "drum & bass and questionable 3 AM afterparty energy. Nobody else is submitting waiver claims with bass rattling the windows at dawn."
+        ),
+    },
+    "berkeleyfc": {
+        "real_name": "berkeleyfc",
+        "titles": [],
+        "runner_ups": [],
+        "custom_hist": (
+            "Still ringless on the plaque, sitting at #{rank} ({record_str}) while burning through cheap cigarettes and leaving "
+            "a 9% tip on the bar tab. At least your fantasy points are more generous than your tipping."
+        ),
+    },
+    "reggielives": {
+        "real_name": "reggielives",
+        "titles": [],
+        "runner_ups": [],
+        "custom_hist": (
+            "Still zero engravings on the trophy, and sitting at #{rank} ({record_str}) confirms you're taking L's on both "
+            "the console and the Sleeper app — at least you're consistent across every screen."
+        ),
+    },
+    "illsauce": {
+        "real_name": "illsauce",
+        "titles": [],
+        "runner_ups": [],
+        "custom_hist": (
+            "Still ringless at #{rank} ({record_str}), bringing loud East Coast Italian hand-gesturing confidence to a squad "
+            "that's allergic to winning — and somehow your roster is still funnier than any joke you've ever dropped in the group chat."
+        ),
     },
     "irishchemist": {
         "real_name": "irishchemist",
@@ -664,12 +750,15 @@ def _build_team_says_about_you(
     if history is not None:
         titles = [y for y in (history.get("titles") or []) if y < season_num]
         runner_ups = [y for y in (history.get("runner_ups") or []) if y < season_num]
-        if titles and history.get("custom_hist"):
-            last_title = max(titles)
-            drought = season_num - last_title
+        if history.get("custom_hist") and (not history.get("titles") or titles):
+            last_title = max(titles) if titles else 0
+            drought = (season_num - last_title) if last_title else 0
+            yrs = " & ".join(str(y) for y in titles)
             hist_sentence = history["custom_hist"].format(
                 last_title=last_title,
                 drought=drought,
+                titles_len=len(titles),
+                yrs=yrs,
                 rank=rank,
                 record_str=record_str,
             )
