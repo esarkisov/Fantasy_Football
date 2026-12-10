@@ -1879,6 +1879,95 @@ tr:last-child td {
   color: var(--text);
 }
 
+.quadrant-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.quadrant-svg {
+  width: 100%;
+  min-width: 560px;
+  height: auto;
+  display: block;
+}
+
+.quadrant-bg {
+  fill: var(--panel-2);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.quadrant-avg-line {
+  stroke: var(--muted);
+  stroke-opacity: 0.45;
+  stroke-width: 1.25;
+  stroke-dasharray: 5 5;
+}
+
+.quadrant-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  fill: var(--muted);
+  opacity: 0.82;
+}
+
+.quadrant-label-good {
+  fill: var(--good);
+}
+
+.quadrant-label-cursed {
+  fill: var(--accent);
+}
+
+.quadrant-label-bad {
+  fill: var(--danger);
+}
+
+.quadrant-axis-label {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--muted);
+}
+
+.quadrant-point {
+  cursor: pointer;
+}
+
+.quadrant-dot {
+  stroke: var(--bg);
+  stroke-width: 2;
+  transition: r 0.14s ease, filter 0.14s ease;
+}
+
+.quadrant-dot-pos {
+  fill: var(--good);
+}
+
+.quadrant-dot-neg {
+  fill: var(--danger);
+}
+
+.quadrant-dot-neutral {
+  fill: var(--accent);
+}
+
+.quadrant-dot.is-hovered {
+  filter: drop-shadow(0 0 6px var(--accent));
+}
+
+.quadrant-point-label {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--text);
+  pointer-events: none;
+}
+
+.quadrant-point-label.is-hovered {
+  font-weight: 800;
+  fill: var(--accent);
+}
+
 .wrapped-split-title {
   font-size: 0.72rem;
   font-weight: 800;

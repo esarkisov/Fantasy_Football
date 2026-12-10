@@ -1447,6 +1447,7 @@ export default function App() {
       ) : activeTab === 'analytics' ? (
         <AnalyticsView
           analyticsData={analyticsData}
+          standings={standings}
           loading={analyticsLoading}
           error={analyticsError}
           Avatar={Avatar}

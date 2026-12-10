@@ -1,8 +1,204 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { InfoTip } from './SharedUI.jsx';
+
+function ScoringQuadrantChart({ teams, onSelectTeam }) {
+  const [hoveredId, setHoveredId] = useState(null);
+
+  const chartModel = useMemo(() => {
+    const valid = teams.filter((t) => Number.isFinite(t.pf) && Number.isFinite(t.pa) && (t.pf > 0 || t.pa > 0));
+    if (valid.length < 2) return null;
+
+    const pfs = valid.map((t) => t.pf);
+    const pas = valid.map((t) => t.pa);
+    const avgPf = pfs.reduce((a, b) => a + b, 0) / pfs.length;
+    const avgPa = pas.reduce((a, b) => a + b, 0) / pas.length;
+
+    const pfSpan = Math.max(40, Math.max(...pfs) - Math.min(...pfs));
+    const paSpan = Math.max(40, Math.max(...pas) - Math.min(...pas));
+    const minPf = Math.min(...pfs) - pfSpan * 0.14;
+    const maxPf = Math.max(...pfs) + pfSpan * 0.14;
+    const minPa = Math.min(...pas) - paSpan * 0.16;
+    const maxPa = Math.max(...pas) + paSpan * 0.16;
+
+    const width = 760;
+    const height = 380;
+    const pad = { top: 28, right: 28, bottom: 44, left: 60 };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+
+    const scaleX = (pf) => pad.left + ((pf - minPf) / (maxPf - minPf)) * plotW;
+    const scaleY = (pa) => pad.top + plotH - ((pa - minPa) / (maxPa - minPa)) * plotH;
+
+    return {
+      width,
+      height,
+      pad,
+      plotW,
+      plotH,
+      avgPf,
+      avgPa,
+      avgX: scaleX(avgPf),
+      avgY: scaleY(avgPa),
+      points: valid.map((t) => ({
+        ...t,
+        cx: scaleX(t.pf),
+        cy: scaleY(t.pa),
+      })),
+    };
+  }, [teams]);
+
+  if (!chartModel) return null;
+
+  const activeTeam = chartModel.points.find((p) => p.roster_id === hoveredId) || null;
+  const { width, height, pad, plotW, plotH, avgX, avgY, avgPf, avgPa } = chartModel;
+
+  return (
+    <section className="card">
+      <div className="card-header">
+        <div>
+          <h2>
+            Scoring vs. Schedule Quadrant (PF vs. PA){' '}
+            <InfoTip
+              label="About PF vs. PA Quadrant"
+              text="Plots each team's Points For (horizontal) against Points Against (vertical) with dashed league-average crosshairs. Hover any dot for details or click to open that team's profile."
+            />
+          </h2>
+          <div className="manager-name">
+            League Avg: {avgPf.toFixed(1)} PF · {avgPa.toFixed(1)} PA · Click any dot to inspect roster
+          </div>
+        </div>
+        {activeTeam && (
+          <div className="badges" style={{ marginTop: 0 }}>
+            <span className="badge badge-accent">{activeTeam.team_name}</span>
+            <span className="badge">
+              {activeTeam.actual_wins}-{activeTeam.actual_losses}
+              {activeTeam.actual_ties > 0 ? `-${activeTeam.actual_ties}` : ''}
+            </span>
+            <span className="badge">{activeTeam.pf.toFixed(1)} PF</span>
+            <span className="badge">{activeTeam.pa.toFixed(1)} PA</span>
+            <span className="badge">
+              Luck {activeTeam.luck_wins >= 0 ? `+${activeTeam.luck_wins.toFixed(2)}` : activeTeam.luck_wins.toFixed(2)}
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div className="quadrant-chart-wrap">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="quadrant-svg"
+          role="img"
+          aria-label="Points For versus Points Against quadrant scatter plot"
+        >
+          {/* Plot border */}
+          <rect
+            x={pad.left}
+            y={pad.top}
+            width={plotW}
+            height={plotH}
+            rx="8"
+            className="quadrant-bg"
+          />
+
+          {/* Quadrant labels */}
+          <text x={pad.left + 12} y={pad.top + 20} className="quadrant-label quadrant-label-bad">
+            REBUILDING (Low PF · Hard PA)
+          </text>
+          <text
+            x={pad.left + plotW - 12}
+            y={pad.top + 20}
+            textAnchor="end"
+            className="quadrant-label quadrant-label-cursed"
+          >
+            CURSED (High PF · Hard PA)
+          </text>
+          <text
+            x={pad.left + 12}
+            y={pad.top + plotH - 12}
+            className="quadrant-label quadrant-label-lucky"
+          >
+            LUCKY (Low PF · Easy PA)
+          </text>
+          <text
+            x={pad.left + plotW - 12}
+            y={pad.top + plotH - 12}
+            textAnchor="end"
+            className="quadrant-label quadrant-label-good"
+          >
+            JUGGERNAUTS (High PF · Easy PA)
+          </text>
+
+          {/* League average crosshairs */}
+          <line x1={avgX} y1={pad.top} x2={avgX} y2={pad.top + plotH} className="quadrant-avg-line" />
+          <line x1={pad.left} y1={avgY} x2={pad.left + plotW} y2={avgY} className="quadrant-avg-line" />
+
+          {/* Axis labels */}
+          <text
+            x={pad.left + plotW / 2}
+            y={height - 10}
+            textAnchor="middle"
+            className="quadrant-axis-label"
+          >
+            Points For (PF) →
+          </text>
+          <text
+            x={16}
+            y={pad.top + plotH / 2}
+            textAnchor="middle"
+            transform={`rotate(-90 16 ${pad.top + plotH / 2})`}
+            className="quadrant-axis-label"
+          >
+            Points Against (PA) →
+          </text>
+
+          {/* Team dots */}
+          {chartModel.points.map((pt) => {
+            const isHovered = hoveredId === pt.roster_id;
+            const dotClass =
+              pt.luck_wins >= 0.75
+                ? 'quadrant-dot-pos'
+                : pt.luck_wins <= -0.75
+                ? 'quadrant-dot-neg'
+                : 'quadrant-dot-neutral';
+            const shortLabel =
+              (pt.display_name || pt.team_name || '').length > 14
+                ? `${(pt.display_name || pt.team_name).slice(0, 13)}…`
+                : pt.display_name || pt.team_name;
+            const anchorEnd = pt.cx > pad.left + plotW * 0.78;
+            return (
+              <g
+                key={pt.roster_id}
+                className="quadrant-point"
+                onMouseEnter={() => setHoveredId(pt.roster_id)}
+                onMouseLeave={() => setHoveredId(null)}
+                onClick={() => onSelectTeam(pt)}
+              >
+                <circle
+                  cx={pt.cx}
+                  cy={pt.cy}
+                  r={isHovered ? 8.5 : 6.5}
+                  className={`quadrant-dot ${dotClass} ${isHovered ? 'is-hovered' : ''}`}
+                />
+                <text
+                  x={anchorEnd ? pt.cx - 10 : pt.cx + 10}
+                  y={pt.cy + 4}
+                  textAnchor={anchorEnd ? 'end' : 'start'}
+                  className={`quadrant-point-label ${isHovered ? 'is-hovered' : ''}`}
+                >
+                  {shortLabel}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </section>
+  );
+}
 
 export default function AnalyticsView({
   analyticsData,
+  standings = [],
   loading,
   error,
   Avatar,
@@ -23,8 +219,20 @@ export default function AnalyticsView({
     (a, b) => b.coach_efficiency_pct - a.coach_efficiency_pct
   );
 
+  const standingsByRid = new Map((standings || []).map((s) => [s.roster_id, s]));
+  const quadrantTeams = analyticsData.teams.map((t) => {
+    const st = standingsByRid.get(t.roster_id);
+    return {
+      ...t,
+      pf: Number(st?.fpts ?? t.actual_points ?? 0),
+      pa: Number(st?.fpts_against ?? 0),
+    };
+  });
+
   return (
     <div className="history-stack">
+      <ScoringQuadrantChart teams={quadrantTeams} onSelectTeam={onSelectTeam} />
+
       <section className="card">
         <div className="card-header">
           <div>
