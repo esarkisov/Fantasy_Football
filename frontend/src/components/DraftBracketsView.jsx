@@ -113,7 +113,7 @@ export default function DraftBracketsView({
               {draftData?.draft?.season ? ` · ${draftData.draft.season}` : ''}
             </h2>
             <div className="manager-name">
-              Grades compare each pick&apos;s drafted positional rank against actual season finish
+              Position-weighted grades comparing each pick&apos;s drafted positional rank against actual season finish
             </div>
           </div>
           {seasons.length > 1 && (
@@ -165,14 +165,14 @@ export default function DraftBracketsView({
                     Avg Value
                     <InfoTip
                       label="About Average Draft Value"
-                      text="Average Value Score (Drafted Positional Rank − Actual Season Positional Rank) across all picks. Example: drafted WR25, finished WR8 = +17."
+                      text="Position-weighted average Value Score (Drafted Positional Rank − Actual Season Positional Rank) across all picks. Weights: RB/WR 1.25×, QB/TE 1.0×, K/DEF 0.45×. Example: drafted WR25, finished WR8 = +17."
                     />
                   </th>
                   <th className="num">
                     Grade
                     <InfoTip
                       label="About Draft Grade"
-                      text="Letter grade from Average Value: A+ (≥ 12), A (≥ 7), B+ (≥ 3), B (≥ 0), C+ (≥ −4), C (≥ −8), D (< −8)."
+                      text="Letter grade from position-weighted Average Value: A+ (≥ 12), A (≥ 7), B+ (≥ 3), B (≥ 0), C+ (≥ −4), C (≥ −8), D (< −8)."
                     />
                   </th>
                 </tr>

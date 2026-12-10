@@ -1,6 +1,26 @@
 """Draft pick grading, manager draft grades, and playoff bracket formatting."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/analytics/drafts.py
+# =============================================================================
+# Grades every draft pick by comparing its Drafted Positional Rank against its
+# Actual Season Positional Finish, then computes position-weighted Manager
+# Draft Grades (RB/WR 1.25x, QB/TE 1.0x, K/DEF 0.45x), Top 10 Steals (Rd 3+),
+# Top 10 Busts (Rd 1-6), and formatted Winners/Losers Playoff Brackets.
+# =============================================================================
+
 from typing import Any
+
+# Relative positional importance weights used when averaging Manager Draft Grades.
+POSITION_WEIGHTS: dict[str, float] = {
+    "RB": 1.25,
+    "WR": 1.25,
+    "QB": 1.0,
+    "TE": 1.0,
+    "K": 0.45,
+    "DEF": 0.45,
+}
+DEFAULT_POSITION_WEIGHT = 0.75
 
 def score_to_letter_grade(avg_value: float) -> str:
     """Convert average draft value score into a readable letter grade."""
@@ -68,6 +88,7 @@ def compute_draft_report(
         season_pts = round(float(player_totals.get(pid, 0.0)), 2)
         actual_pos_rank = pos_ranks.get(pid, drafted_pos_rank + 15)
         value_score = round(float(drafted_pos_rank - actual_pos_rank), 1)
+        pos_weight = POSITION_WEIGHTS.get(position, DEFAULT_POSITION_WEIGHT)
 
         picked_by = str(pick.get("picked_by") or "")
         roster_id = int(pick["roster_id"]) if pick.get("roster_id") is not None else None
@@ -86,6 +107,7 @@ def compute_draft_report(
             "actual_pos_rank": actual_pos_rank if pid in pos_ranks else None,
             "season_points": season_pts,
             "value_score": value_score,
+            "position_weight": pos_weight,
             "owner_id": team.get("owner_id"),
             "team_name": team_name,
             "display_name": display_name,
@@ -103,12 +125,14 @@ def compute_draft_report(
                 "picks_count": 0,
                 "total_points": 0.0,
                 "total_value": 0.0,
+                "total_weight": 0.0,
                 "best_pick": graded,
             }
         mgr = manager_totals[mgr_key]
         mgr["picks_count"] += 1
         mgr["total_points"] += season_pts
-        mgr["total_value"] += value_score
+        mgr["total_value"] += value_score * pos_weight
+        mgr["total_weight"] += pos_weight
         if value_score > mgr["best_pick"]["value_score"]:
             mgr["best_pick"] = graded
 
@@ -125,7 +149,7 @@ def compute_draft_report(
 
     manager_grades = []
     for mgr in manager_totals.values():
-        avg_val = mgr["total_value"] / mgr["picks_count"] if mgr["picks_count"] > 0 else 0.0
+        avg_val = mgr["total_value"] / mgr["total_weight"] if mgr["total_weight"] > 0 else 0.0
         manager_grades.append({
             "owner_id": mgr.get("owner_id"),
             "team_name": mgr["team_name"],

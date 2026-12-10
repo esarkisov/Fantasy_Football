@@ -76,7 +76,7 @@ const FAQ_ITEMS = [
     details: [
       'Each pick gets a Drafted Positional Rank (e.g., the 12th WR selected = WR12) and is compared against their Actual Season Positional Rank in your league’s scoring.',
       'Value Score = Drafted Positional Rank − Actual Positional Rank. If a drafted player finishes the season with no recorded scoring rank, they are assigned a −15 Value Score fallback.',
-      'Manager Draft Grade averages Value Score across all picks by that manager: A+ (≥ 12), A (≥ 7), B+ (≥ 3), B (≥ 0), C+ (≥ −4), C (≥ −8), D (< −8).',
+      'Manager Draft Grade computes a position-weighted average Value Score across all picks by that manager (RB/WR = 1.25×, QB/TE = 1.0×, K/DEF = 0.45×) so core skill-position hits and misses matter more than late kickers/defenses: A+ (≥ 12), A (≥ 7), B+ (≥ 3), B (≥ 0), C+ (≥ −4), C (≥ −8), D (< −8).',
       'Biggest Draft Steals filter to Round 3+ picks with positive season points; Biggest Draft Busts filter to Rounds 1–6.',
     ],
     example: {
