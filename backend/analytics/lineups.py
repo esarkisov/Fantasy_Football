@@ -197,14 +197,22 @@ def compute_start_sit_advice(
             pos = player.get("position") or "FLEX"
             slot_for_starter.append((pos if pos in SLOT_ELIGIBILITY else "FLEX", player))
 
-    # Build recommendations: greedily match highest-projected bench upgrades against weakest eligible starter
+    # Build recommendations: match bench upgrades against eligible starters using
+    # Boris Chen Weekly Tiers (primary consensus signal) + weighted Projected PPG.
     recommendations: list[dict[str, Any]] = []
     used_starter_ids: set[str] = set()
+
+    def _effective_tier(player: dict[str, Any], slot: str) -> int | None:
+        if "FLEX" in slot and player.get("boris_flex_tier") is not None:
+            return int(player["boris_flex_tier"])
+        if player.get("boris_tier") is not None:
+            return int(player["boris_tier"])
+        return None
 
     for bench_player in bench:
         b_proj = bench_player.get("projected_ppg") or 0.0
         b_pos = bench_player.get("position") or "OTHER"
-        best_target: tuple[str, dict[str, Any], float] | None = None
+        best_target: tuple[str, dict[str, Any], float, int | None, str, float] | None = None
 
         for slot, starter in slot_for_starter:
             if starter["player_id"] in used_starter_ids:
@@ -214,19 +222,48 @@ def compute_start_sit_advice(
                 continue
             s_proj = starter.get("projected_ppg") or 0.0
             delta = round(b_proj - s_proj, 2)
-            if delta >= 0.5:
-                if best_target is None or delta > best_target[2]:
-                    best_target = (slot, starter, delta)
+
+            b_tier = _effective_tier(bench_player, slot)
+            s_tier = _effective_tier(starter, slot)
+            # Lower tier number is better (Tier 1 > Tier 3); unranked starter loses to ranked bench
+            tier_gain: int | None = None
+            if b_tier is not None and s_tier is not None:
+                tier_gain = s_tier - b_tier
+            elif b_tier is not None and s_tier is None and b_tier <= 6:
+                tier_gain = 1
+
+            reason = None
+            priority = 0.0
+            if tier_gain is not None and tier_gain >= 1 and delta >= 0.5:
+                reason = "tier_and_proj"
+                priority = tier_gain * 5.0 + delta
+            elif tier_gain is not None and tier_gain >= 1:
+                reason = "boris_tier"
+                priority = tier_gain * 4.0 + max(0.0, delta)
+            elif delta >= 0.5 and (tier_gain is None or tier_gain >= 0):
+                reason = "projected_ppg"
+                priority = delta
+
+            if reason is not None:
+                if best_target is None or priority > best_target[5]:
+                    best_target = (slot, starter, delta, tier_gain, reason, priority)
 
         if best_target is not None:
-            slot, starter, delta = best_target
+            slot, starter, delta, tier_gain, reason, _ = best_target
             used_starter_ids.add(starter["player_id"])
             recommendations.append({
                 "slot": slot,
                 "start_player": bench_player,
                 "sit_player": starter,
                 "projected_gain": delta,
+                "tier_gain": tier_gain,
+                "reason": reason,
             })
+
+    recommendations.sort(
+        key=lambda r: ((r.get("tier_gain") or 0) * 4.0 + (r.get("projected_gain") or 0.0)),
+        reverse=True,
+    )
 
     return {
         "starters": starters,

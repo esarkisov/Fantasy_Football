@@ -23,6 +23,7 @@ import re
 from flask import Blueprint, current_app, jsonify, request
 
 import analytics
+import borischen_client
 import nflverse_client
 import providers
 import storage
@@ -1341,6 +1342,47 @@ def get_buy_low_sell_high():
     return jsonify(data)
 
 
+@api_bp.route('/api/tiers', methods=['GET'])
+def get_weekly_tiers():
+    """Return Boris Chen weekly positional tier boards enriched with league roster ownership."""
+    raw_scoring = (request.args.get("scoring") or "").strip().lower()
+    owner_by_player_id: dict[str, dict] = {}
+    players_map: dict[str, dict] = {}
+    detected_scoring = "ppr"
+    league_name = None
+
+    try:
+        league_id = resolve_league_id()
+        summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+        league_name = summary.get("name")
+        detected_scoring = borischen_client.detect_scoring_format(league.get("scoring_settings"))
+        _, teams_by_roster = build_team_profiles(league_id)
+        players_map = get_nfl_players_map()
+        rosters_raw = sleeper_get(f"/league/{league_id}/rosters")
+        if isinstance(rosters_raw, list):
+            for r in rosters_raw:
+                if not isinstance(r, dict) or r.get("roster_id") is None:
+                    continue
+                team = teams_by_roster.get(int(r["roster_id"]), {})
+                for pid in (r.get("players") or []) + (r.get("reserve") or []):
+                    if pid:
+                        owner_by_player_id[str(pid)] = team
+    except SleeperAPIError:
+        pass
+
+    scoring = raw_scoring if raw_scoring in ("ppr", "half", "std") else detected_scoring
+    data = borischen_client.get_weekly_tiers(
+        scoring=scoring,
+        players_map=players_map,
+        owner_by_player_id=owner_by_player_id,
+    )
+    return jsonify({
+        **data,
+        "league_name": league_name,
+        "detected_scoring": detected_scoring,
+    })
+
+
 @api_bp.route('/api/advisor/<int:roster_id>', methods=['GET'])
 def get_lineup_advisor(roster_id: int):
     league_id = resolve_league_id()
@@ -1376,6 +1418,16 @@ def get_lineup_advisor(roster_id: int):
     all_ids = [str(pid) for pid in (raw_roster.get("players") or []) if pid]
     bench_ids = [pid for pid in all_ids if pid not in starter_set and pid not in reserve_set]
 
+    boris_scoring = borischen_client.detect_scoring_format(league.get("scoring_settings"))
+    pos_tiers: dict = {}
+    flex_tiers: dict = {}
+    boris_updated: str | None = None
+    if not current_app.config.get("TESTING"):
+        try:
+            pos_tiers, flex_tiers, boris_updated = borischen_client.lookup_player_tiers(boris_scoring)
+        except Exception:
+            pos_tiers, flex_tiers, boris_updated = {}, {}, None
+
     player_records: dict[str, dict] = {}
     for pid in starter_ids + bench_ids:
         if pid in player_records:
@@ -1389,11 +1441,20 @@ def get_lineup_advisor(roster_id: int):
             (s for s in career["seasons"] if s["season"] == current_season_str),
             None,
         )
+        pos = meta.get("position") or ("DEF" if pid.isalpha() else "OTHER")
+        name = meta.get("name") or pid
+        nm = borischen_client.norm_player_name(name)
+        tier_info = (
+            pos_tiers.get((nm, pos))
+            or (pos_tiers.get((pid.lower(), "DEF")) if pos == "DEF" else None)
+        )
+        flex_info = flex_tiers.get(nm) if pos in ("RB", "WR", "TE") else None
         player_records[pid] = {
             "player_id": pid,
-            "name": meta.get("name") or pid,
-            "position": meta.get("position") or ("DEF" if pid.isalpha() else "OTHER"),
+            "name": name,
+            "position": pos,
             "nfl_team": meta.get("team"),
+            "injury_status": meta.get("injury_status"),
             "projected_ppg": career["projected_ppg"] or 0.0,
             "floor": career["floor"] or 0.0,
             "ceiling": career["ceiling"] or 0.0,
@@ -1401,6 +1462,10 @@ def get_lineup_advisor(roster_id: int):
             "bust_pct": career["bust_pct"],
             "season_points": cur_season_summary["total_points"] if cur_season_summary else 0.0,
             "season_ppg": cur_season_summary["ppg"] if cur_season_summary else 0.0,
+            "boris_tier": tier_info["tier"] if tier_info else None,
+            "boris_rank": tier_info["rank"] if tier_info else None,
+            "boris_flex_tier": flex_info["tier"] if flex_info else None,
+            "boris_flex_rank": flex_info["rank"] if flex_info else None,
         }
 
     advice = analytics.compute_start_sit_advice(
@@ -1413,6 +1478,8 @@ def get_lineup_advisor(roster_id: int):
     return jsonify({
         "league_id": league_id,
         "team": team,
+        "boris_scoring": boris_scoring,
+        "boris_updated": boris_updated,
         **advice,
     })
 

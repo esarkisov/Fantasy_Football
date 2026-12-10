@@ -87,6 +87,23 @@ const FAQ_ITEMS = [
       'Together, these four views answer the biggest late-season questions: who is peaking right now, who makes a logical trade partner before the deadline, which contenders have a safe floor vs. wild volatility, and whose season is on the line this Sunday.',
   },
   {
+    id: 'boris-chen-tiers',
+    category: 'Analytics & Luck',
+    question: 'How do Boris Chen Weekly Tiers and the upgraded Start / Sit Advisor work?',
+    summary: 'Pulls live weekly consensus tiers from borischen.co, overlays your league rosters, and combines tiers with Projected PPG for Start/Sit swaps.',
+    details: [
+      'Weekly Tiers (borischen.co) clusters FantasyPros Expert Consensus Rankings (ECR) using a Gaussian Mixture Model into natural performance tiers (Tier 1 = elite must-starts, Tier 2 = strong starters, etc.) across QB, RB, WR, TE, FLEX, K, and DEF.',
+      'Your league’s scoring format (PPR, Half-PPR, or Standard) is automatically detected from Sleeper scoring_settings, and every player chip shows whether they are on Your Roster, rostered by another team, or an available Free Agent.',
+      'Start / Sit Advisor checks both Boris Chen Weekly Tiers (using FLEX tiers for FLEX slots and positional tiers for QB/RB/WR/TE/K/DEF) and your league’s weighted Projected PPG—flagging swaps when a bench player sits in a strictly better Boris Chen tier or holds a clear projection edge.',
+    ],
+    example: {
+      title: 'Example (Tier-backed Start / Sit swap)',
+      text: 'If your starting FLEX WR is ranked in Boris Chen FLEX Tier 5 (11.2 proj PPG) while a bench RB is ranked in FLEX Tier 2 (14.6 proj PPG), the advisor flags: Start Bench RB over Starter WR (+3 Boris Tiers · +3.4 proj pts).',
+    },
+    context:
+      'Expert consensus tiers reflect the upcoming week’s exact NFL matchups, injuries, and Vegas totals—complementing our historical rolling PPG projection so you never get burned by starting a player on a bad matchup or returning from injury.',
+  },
+  {
     id: 'draft-grades',
     category: 'Drafts & Players',
     question: 'How do Manager Draft Grades, Steals, and Busts work?',

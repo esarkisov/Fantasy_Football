@@ -2264,6 +2264,142 @@ tr:last-child td {
   background: var(--panel-2);
 }
 
+.tiers-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.tier-board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tier-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--tier-accent, var(--accent));
+}
+
+.tier-row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 4px;
+}
+
+.tier-num {
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: var(--tier-accent, var(--accent));
+}
+
+.tier-players-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tier-player-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.12s ease, background 0.14s ease;
+}
+
+.tier-player-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.tier-player-chip:disabled {
+  cursor: default;
+}
+
+.tier-player-chip.is-fa {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.tier-player-chip.is-mine {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tier-chip-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+}
+
+.tier-chip-rank {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.tier-chip-name {
+  font-weight: 600;
+}
+
+.tier-chip-nfl {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.tier-chip-inj {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.tier-chip-owner {
+  font-size: 0.71rem;
+  color: var(--muted);
+}
+
+.tier-owner-fa {
+  color: var(--good);
+  font-weight: 700;
+}
+
+.tier-owner-mine {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .tier-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .tier-row-label {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+}
+
 .wrapped-split-title {
   font-size: 0.72rem;
   font-weight: 800;

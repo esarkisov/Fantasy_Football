@@ -1,5 +1,27 @@
 import React from 'react';
-import { InfoTip } from './SharedUI.jsx';
+import { InfoTip, SkeletonCard } from './SharedUI.jsx';
+
+function TierBadge({ tier, flexTier }) {
+  if (tier == null && flexTier == null) {
+    return <span className="manager-name">—</span>;
+  }
+  const primary = tier ?? flexTier;
+  const toneClass =
+    primary <= 2 ? 'odds-high' : primary <= 5 ? 'odds-mid' : 'odds-low';
+  return (
+    <span
+      className={`odds-pill ${toneClass}`}
+      title={
+        flexTier != null && tier != null
+          ? `Positional Tier ${tier} · FLEX Tier ${flexTier}`
+          : `Boris Chen Weekly Tier ${primary}`
+      }
+    >
+      Tier {primary}
+      {flexTier != null && tier != null ? ` (F${flexTier})` : ''}
+    </span>
+  );
+}
 
 export default function AdvisorView({
   standings,
@@ -17,7 +39,11 @@ export default function AdvisorView({
           <div>
             <h2>Start / Sit Lineup Advisor</h2>
             <div className="manager-name">
-              Compares your active starters against bench options using weighted Projected PPG &amp; floor/ceiling
+              Combines live Boris Chen Weekly Tiers
+              {advisorData?.boris_scoring
+                ? ` (${advisorData.boris_scoring.toUpperCase()})`
+                : ''}{' '}
+              with weighted Projected PPG &amp; floor/ceiling
             </div>
           </div>
           {standings.length > 0 && (
@@ -38,7 +64,7 @@ export default function AdvisorView({
         {error ? (
           <div className="error-banner">{error}</div>
         ) : loading && !advisorData ? (
-          <div className="empty-state">Analyzing lineup projections...</div>
+          <SkeletonCard title="Analyzing lineup projections and Boris Chen tiers..." rows={6} />
         ) : !advisorData ? (
           <div className="empty-state">Select a team to inspect lineup recommendations.</div>
         ) : advisorData.recommendations?.length ? (
@@ -56,7 +82,11 @@ export default function AdvisorView({
                     {rec.start_player.name}
                   </button>{' '}
                   <span className="manager-name">
-                    ({rec.start_player.projected_ppg.toFixed(1)} proj)
+                    (
+                    {rec.start_player.boris_tier != null
+                      ? `Tier ${rec.start_player.boris_tier} · `
+                      : ''}
+                    {rec.start_player.projected_ppg.toFixed(1)} proj)
                   </span>{' '}
                   <strong>over </strong>
                   <button
@@ -67,16 +97,33 @@ export default function AdvisorView({
                     {rec.sit_player.name}
                   </button>{' '}
                   <span className="manager-name">
-                    ({rec.sit_player.projected_ppg.toFixed(1)} proj)
+                    (
+                    {rec.sit_player.boris_tier != null
+                      ? `Tier ${rec.sit_player.boris_tier} · `
+                      : ''}
+                    {rec.sit_player.projected_ppg.toFixed(1)} proj)
                   </span>
                 </div>
-                <span className="odds-pill odds-high">+{rec.projected_gain.toFixed(1)} proj pts</span>
+                <div className="controls" style={{ gap: 6 }}>
+                  {rec.tier_gain != null && rec.tier_gain >= 1 && (
+                    <span className="odds-pill odds-high">
+                      +{rec.tier_gain} Boris Tier{rec.tier_gain === 1 ? '' : 's'}
+                    </span>
+                  )}
+                  {rec.projected_gain >= 0.5 && (
+                    <span className="odds-pill odds-mid">
+                      +{rec.projected_gain.toFixed(1)} proj pts
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
         ) : (
           <div className="swap-alert swap-optimal">
-            <span>Your current starters are already optimal by Projected PPG!</span>
+            <span>
+              Your current starters are already optimal by Boris Chen Weekly Tiers &amp; Projected PPG!
+            </span>
           </div>
         )}
       </section>
@@ -100,6 +147,13 @@ export default function AdvisorView({
                       <tr>
                         <th>Pos</th>
                         <th>Player</th>
+                        <th className="num">
+                          Boris Tier
+                          <InfoTip
+                            label="About Boris Chen Tier"
+                            text="Live weekly consensus tier from borischen.co (lower is better; Tier 1 = elite must-start). F# in parentheses shows FLEX tier for RB/WR/TE."
+                          />
+                        </th>
                         <th className="num">
                           Floor–Ceil
                           <InfoTip
@@ -134,6 +188,26 @@ export default function AdvisorView({
                             {player.nfl_team && (
                               <span className="nfl-team-tag"> · {player.nfl_team}</span>
                             )}
+                            {player.injury_status && (
+                              <span
+                                className="badge"
+                                style={{
+                                  marginLeft: 6,
+                                  padding: '1px 5px',
+                                  fontSize: '0.7rem',
+                                  color: 'var(--danger)',
+                                  borderColor: 'var(--danger)',
+                                }}
+                              >
+                                {player.injury_status}
+                              </span>
+                            )}
+                          </td>
+                          <td className="num">
+                            <TierBadge
+                              tier={player.boris_tier}
+                              flexTier={player.boris_flex_tier}
+                            />
                           </td>
                           <td className="num manager-name">
                             {player.floor.toFixed(1)}–{player.ceiling.toFixed(1)}

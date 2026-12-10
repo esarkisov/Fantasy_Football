@@ -14,6 +14,7 @@ import SourceBar, {
   SOURCE_MAP,
   buildSourceHeaders,
 } from './components/SourceBar.jsx';
+import TiersView from './components/TiersView.jsx';
 import TradesWaiversView from './components/TradesWaiversView.jsx';
 import WeeklyHistoryView from './components/WeeklyHistoryView.jsx';
 import WrappedView from './components/WrappedView.jsx';
@@ -44,6 +45,7 @@ const VALID_TABS = new Set([
   'draft',
   'trades',
   'advisor',
+  'tiers',
   'rivalries',
   'wrapped',
   'champions',
@@ -191,6 +193,11 @@ export default function App() {
   const [advisorData, setAdvisorData] = useState(null);
   const [advisorLoading, setAdvisorLoading] = useState(false);
   const [advisorError, setAdvisorError] = useState('');
+  const [tiersData, setTiersData] = useState(null);
+  const [tiersLoading, setTiersLoading] = useState(false);
+  const [tiersError, setTiersError] = useState('');
+  const [tiersScoring, setTiersScoring] = useState('');
+  const [tiersHighlightRosterId, setTiersHighlightRosterId] = useState(null);
   const [rivalriesAwardsData, setRivalriesAwardsData] = useState(null);
   const [rivalriesAwardsLoading, setRivalriesAwardsLoading] = useState(false);
   const [rivalriesAwardsError, setRivalriesAwardsError] = useState('');
@@ -572,6 +579,37 @@ export default function App() {
     loadAdvisor();
     return () => controller.abort();
   }, [activeTab, advisorRosterId, leagueId, refreshTick]);
+
+  useEffect(() => {
+    if (activeTab !== 'tiers') return;
+    const controller = new AbortController();
+
+    async function loadTiers() {
+      setTiersLoading(true);
+      setTiersError('');
+      try {
+        const params = new URLSearchParams();
+        if (isSleeper && leagueId) params.set('league_id', leagueId);
+        if (tiersScoring) params.set('scoring', tiersScoring);
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        const json = await fetchApi(
+          `/api/tiers${qs}`,
+          'Failed to load Boris Chen weekly tiers',
+          controller.signal
+        );
+        setTiersData(json);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setTiersError(err.message || 'Unable to load Boris Chen weekly tiers');
+        }
+      } finally {
+        if (!controller.signal.aborted) setTiersLoading(false);
+      }
+    }
+
+    loadTiers();
+    return () => controller.abort();
+  }, [activeTab, isSleeper, leagueId, tiersScoring, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'rivalries' || !hasActiveLeague) return;
@@ -1146,6 +1184,7 @@ export default function App() {
           { id: 'draft', label: 'Draft & Brackets' },
           { id: 'trades', label: 'Trades & Waivers' },
           { id: 'advisor', label: 'Start / Sit' },
+          { id: 'tiers', label: 'Weekly Tiers' },
           { id: 'rivalries', label: 'Rivalries & Awards' },
           { id: 'wrapped', label: 'Season Wrapped' },
           { id: 'champions', label: 'Past Champions' },
@@ -1590,6 +1629,18 @@ export default function App() {
           advisorData={advisorData}
           loading={advisorLoading}
           error={advisorError}
+          onSelectPlayer={(player) => setSelectedPlayer(player)}
+        />
+      ) : activeTab === 'tiers' ? (
+        <TiersView
+          tiersData={tiersData}
+          loading={tiersLoading}
+          error={tiersError}
+          scoring={tiersScoring}
+          onChangeScoring={setTiersScoring}
+          standings={standings}
+          highlightRosterId={tiersHighlightRosterId}
+          onChangeHighlightRosterId={setTiersHighlightRosterId}
           onSelectPlayer={(player) => setSelectedPlayer(player)}
         />
       ) : activeTab === 'rivalries' ? (

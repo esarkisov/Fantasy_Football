@@ -1973,6 +1973,59 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertGreater(beta["win_playoff_pct"], beta["loss_playoff_pct"])
         self.assertGreater(beta["leverage_swing"], 0.0)
 
+    def test_borischen_tiers_parsing_ownership_and_advisor_tier_swaps(self):
+        import borischen_client
+
+        raw = "Tier 1: Josh Allen, Jared Goff\nTier 2: Brock Purdy\n"
+        parsed = borischen_client.parse_tier_text(raw)
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[0]["tier"], 1)
+        self.assertEqual([p["name"] for p in parsed[0]["players"]], ["Josh Allen", "Jared Goff"])
+        self.assertEqual(parsed[1]["players"][0]["rank"], 3)
+
+        self.assertEqual(borischen_client.detect_scoring_format({"rec": 1.0}), "ppr")
+        self.assertEqual(borischen_client.detect_scoring_format({"rec": 0.5}), "half")
+        self.assertEqual(borischen_client.detect_scoring_format({"rec": 0.0}), "std")
+
+        fake_raw = {
+            "scoring": "ppr",
+            "available": True,
+            "last_updated": "Thu, 10 Dec 2026 14:01:06 GMT",
+            "boards": {
+                "QB": [{"tier": 1, "players": [{"name": "Josh Allen", "tier": 1, "rank": 1}]}],
+                "DEF": [{"tier": 1, "players": [{"name": "Minnesota Vikings", "tier": 1, "rank": 1}]}],
+            },
+        }
+        pmap = {
+            "4984": {"name": "Josh Allen", "position": "QB", "team": "BUF"},
+            "MIN": {"name": "Minnesota Vikings", "position": "DEF", "team": "MIN"},
+        }
+        owners = {"4984": {"team_name": "Boyz II Purdy", "display_name": "acthecoolest", "roster_id": 10}}
+        with patch.object(borischen_client, "_load_raw_tiers", return_value=fake_raw):
+            data = borischen_client.get_weekly_tiers("ppr", players_map=pmap, owner_by_player_id=owners)
+            self.assertTrue(data["available"])
+            qb_board = next(p for p in data["positions"] if p["position"] == "QB")
+            self.assertEqual(qb_board["tiers"][0]["players"][0]["owner_team"], "Boyz II Purdy")
+            def_board = next(p for p in data["positions"] if p["position"] == "DEF")
+            self.assertEqual(def_board["tiers"][0]["players"][0]["player_id"], "MIN")
+            self.assertIsNone(def_board["tiers"][0]["players"][0]["owner_team"])
+
+        # Advisor should recommend a bench player in a strictly better Boris Chen tier
+        advice = self.analytics.compute_start_sit_advice(
+            roster_positions=["WR"],
+            starter_ids=["w1"],
+            bench_ids=["w2"],
+            player_records={
+                "w1": {"player_id": "w1", "name": "Cold WR", "position": "WR", "projected_ppg": 12.0, "boris_tier": 5},
+                "w2": {"player_id": "w2", "name": "Hot WR", "position": "WR", "projected_ppg": 14.5, "boris_tier": 2},
+            },
+        )
+        self.assertEqual(len(advice["recommendations"]), 1)
+        rec = advice["recommendations"][0]
+        self.assertEqual(rec["start_player"]["player_id"], "w2")
+        self.assertEqual(rec["tier_gain"], 3)
+        self.assertEqual(rec["reason"], "tier_and_proj")
+
 
 if __name__ == "__main__":
     unittest.main()
