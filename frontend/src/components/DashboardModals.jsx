@@ -109,9 +109,20 @@ export default function DashboardModals({
                 </h2>
                 <div className="manager-name">
                   {playerHistory?.player?.position || selectedPlayer.position}
+                  {playerHistory?.player?.depth_chart_order != null
+                    ? ` #${playerHistory.player.depth_chart_order}`
+                    : ''}
                   {playerHistory?.player?.nfl_team || selectedPlayer.nfl_team
                     ? ` · ${playerHistory?.player?.nfl_team || selectedPlayer.nfl_team}`
                     : ''}
+                  {playerHistory?.player?.injury_status && (
+                    <span
+                      className="badge"
+                      style={{ marginLeft: 6, color: 'var(--danger)', borderColor: 'var(--danger)' }}
+                    >
+                      {playerHistory.player.injury_status}
+                    </span>
+                  )}
                   {playerHistory?.player?.total_points != null
                     ? ` · ${playerHistory.player.total_points.toFixed(2)} season pts`
                     : ''}

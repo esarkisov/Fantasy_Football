@@ -1730,5 +1730,135 @@ class SeasonWrappedTests(unittest.TestCase):
             backend_app.rate_limiter.reset()
 
 
+class NflverseClientTests(unittest.TestCase):
+    """Unit tests for nflverse_client ID resolution, Buy-Low/Sell-High, and Waiver enrichment."""
+
+    def setUp(self):
+        import nflverse_client
+        self.nfl = nflverse_client
+        self.nfl._CACHE.clear()
+        self.sample_bundle = {
+            "season": 2026,
+            "available": True,
+            "players": {
+                "00-0036900": {
+                    "gsis_id": "00-0036900",
+                    "sleeper_id": "7564",
+                    "name": "Ja'Marr Chase",
+                    "position": "WR",
+                    "team": "CIN",
+                    "summary": {
+                        "season": 2026,
+                        "games": 4,
+                        "targets": 40,
+                        "receptions": 28,
+                        "carries": 0,
+                        "air_yards": 420.0,
+                        "yac": 150.0,
+                        "avg_target_share": 31.2,
+                        "recent_target_share": 33.0,
+                        "avg_air_yards_share": 41.0,
+                        "avg_wopr": 0.755,
+                        "total_epa": 24.5,
+                        "epa_per_game": 6.13,
+                        "avg_snap_pct": 91.5,
+                        "recent_snap_pct": 94.0,
+                        "snap_trend": 2.5,
+                        "actual_fp": 95.0,
+                        "expected_fp": 70.0,
+                        "expected_fp_per_game": 17.5,
+                        "fp_diff": 25.0,
+                        "recent_fp_avg": 23.4,
+                        "opportunity_games": 4,
+                    },
+                    "weekly": [],
+                },
+                "00-0039999": {
+                    "gsis_id": "00-0039999",
+                    "sleeper_id": "9999",
+                    "name": "Breakout Receiver",
+                    "position": "WR",
+                    "team": "ARI",
+                    "summary": {
+                        "season": 2026,
+                        "games": 4,
+                        "targets": 36,
+                        "receptions": 20,
+                        "carries": 0,
+                        "air_yards": 390.0,
+                        "yac": 80.0,
+                        "avg_target_share": 26.5,
+                        "recent_target_share": 29.0,
+                        "avg_air_yards_share": 35.0,
+                        "avg_wopr": 0.642,
+                        "total_epa": 8.2,
+                        "epa_per_game": 2.05,
+                        "avg_snap_pct": 80.0,
+                        "recent_snap_pct": 90.0,
+                        "snap_trend": 10.0,
+                        "actual_fp": 44.0,
+                        "expected_fp": 68.0,
+                        "expected_fp_per_game": 17.0,
+                        "fp_diff": -24.0,
+                        "recent_fp_avg": 13.5,
+                        "opportunity_games": 4,
+                    },
+                    "weekly": [],
+                },
+            },
+            "name_index": {
+                ("jamarrchase", "WR"): "00-0036900",
+                ("breakoutreceiver", "WR"): "00-0039999",
+            },
+            "name_only_index": {
+                "jamarrchase": "00-0036900",
+                "breakoutreceiver": "00-0039999",
+            },
+        }
+        self.sample_id_maps = {
+            "sleeper_to_gsis": {"7564": "00-0036900", "9999": "00-0039999"},
+            "gsis_to_sleeper": {"00-0036900": "7564", "00-0039999": "9999"},
+            "pfr_to_gsis": {},
+            "name_pos_to_gsis": {},
+            "name_to_gsis": {},
+        }
+
+    def test_profile_lookup_by_id_name_and_missing_returns_none(self):
+        with patch.object(self.nfl, "_load_season_bundle", return_value=self.sample_bundle), \
+             patch.object(self.nfl, "_load_player_id_maps", return_value=self.sample_id_maps):
+            by_id = self.nfl.get_player_advanced_profile(2026, sleeper_id="7564")
+            self.assertIsNotNone(by_id)
+            self.assertEqual(by_id["name"], "Ja'Marr Chase")
+            self.assertEqual(by_id["summary"]["recent_fp_avg"], 23.4)
+
+            by_name = self.nfl.get_player_advanced_profile(2026, name="Breakout Receiver", position="WR")
+            self.assertIsNotNone(by_name)
+            self.assertEqual(by_name["gsis_id"], "00-0039999")
+
+            missing = self.nfl.get_player_advanced_profile(2026, sleeper_id="00000", name="Nobody Real", position="RB")
+            self.assertIsNone(missing)
+
+    def test_buy_low_sell_high_and_waiver_enrichment(self):
+        with patch.object(self.nfl, "_load_season_bundle", return_value=self.sample_bundle), \
+             patch.object(self.nfl, "_load_player_id_maps", return_value=self.sample_id_maps):
+            owners = {"7564": {"team_name": "Boyz II Purdy", "display_name": "acthecoolest", "roster_id": 10}}
+            blsh = self.nfl.get_buy_low_sell_high(2026, owner_by_sleeper_id=owners, position="WR", limit=5)
+            self.assertTrue(blsh["available"])
+            self.assertEqual(blsh["buy_low"][0]["name"], "Breakout Receiver")
+            self.assertIsNone(blsh["buy_low"][0]["owner_team"])
+            self.assertEqual(blsh["sell_high"][0]["name"], "Ja'Marr Chase")
+            self.assertEqual(blsh["sell_high"][0]["owner_team"], "Boyz II Purdy")
+
+            enriched = self.nfl.enrich_waiver_gems_with_usage(
+                2026,
+                [{"position": "WR", "players": [{"player_id": "9999", "name": "Breakout Receiver", "position": "WR"}]}],
+            )
+            pl = enriched[0]["players"][0]
+            self.assertEqual(pl["recent_snap_pct"], 90.0)
+            self.assertEqual(pl["snap_trend"], 10.0)
+            self.assertEqual(pl["recent_fp_avg"], 13.5)
+            self.assertEqual(pl["expected_fp_per_game"], 17.0)
+
+
 if __name__ == "__main__":
     unittest.main()

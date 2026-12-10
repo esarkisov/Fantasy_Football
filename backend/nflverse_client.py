@@ -275,10 +275,17 @@ def _load_season_bundle(season: int) -> dict[str, Any]:
             snap_vals = [w["snap_pct"] for w in wk_list if w["snap_pct"] is not None]
             recent_snaps = [w["snap_pct"] for w in wk_list[-3:] if w["snap_pct"] is not None]
             recent_ts = [w["target_share"] for w in wk_list[-3:] if w["target_share"] > 0]
+            recent_fps = [w["fantasy_points_ppr"] for w in wk_list[-3:]]
+            recent_fp_avg = round(sum(recent_fps) / len(recent_fps), 1) if recent_fps else None
 
             opp_weeks = [w for w in wk_list if w["expected_fp"] is not None]
             actual_fp = round(sum(w["actual_fp"] for w in opp_weeks), 2) if opp_weeks else None
             expected_fp = round(sum(w["expected_fp"] for w in opp_weeks), 2) if opp_weeks else None
+            expected_fp_per_game = (
+                round(expected_fp / len(opp_weeks), 1)
+                if expected_fp is not None and opp_weeks
+                else None
+            )
             fp_diff = (
                 round(actual_fp - expected_fp, 2)
                 if actual_fp is not None and expected_fp is not None
@@ -309,7 +316,9 @@ def _load_season_bundle(season: int) -> dict[str, Any]:
                 else None,
                 "actual_fp": actual_fp,
                 "expected_fp": expected_fp,
+                "expected_fp_per_game": expected_fp_per_game,
                 "fp_diff": fp_diff,
+                "recent_fp_avg": recent_fp_avg,
                 "opportunity_games": len(opp_weeks),
             }
             p["weekly"] = wk_list
@@ -494,7 +503,9 @@ def enrich_waiver_gems_with_usage(
                 "recent_target_share": adv.get("recent_target_share") if adv else None,
                 "avg_wopr": adv.get("avg_wopr") if adv else None,
                 "expected_fp": adv.get("expected_fp") if adv else None,
+                "expected_fp_per_game": adv.get("expected_fp_per_game") if adv else None,
                 "fp_diff": adv.get("fp_diff") if adv else None,
+                "recent_fp_avg": adv.get("recent_fp_avg") if adv else None,
             })
         enriched_positions.append({**group, "players": enriched_players})
     return enriched_positions

@@ -470,6 +470,20 @@ export default function TradesWaiversView({
                               {player.nfl_team && (
                                 <span className="nfl-team-tag"> · {player.nfl_team}</span>
                               )}
+                              {player.injury_status && (
+                                <span
+                                  className="badge"
+                                  style={{
+                                    marginLeft: 6,
+                                    padding: '1px 5px',
+                                    fontSize: '0.7rem',
+                                    color: 'var(--danger)',
+                                    borderColor: 'var(--danger)',
+                                  }}
+                                >
+                                  {player.injury_status}
+                                </span>
+                              )}
                             </td>
                             <td className="num">{player.avg_points.toFixed(1)}</td>
                             <td className="num">
@@ -492,9 +506,14 @@ export default function TradesWaiversView({
                                   {player.avg_target_share != null
                                     ? ` · ${player.avg_target_share.toFixed(0)}% tgt`
                                     : ''}
+                                  {player.recent_fp_avg != null
+                                    ? ` · L3 ${player.recent_fp_avg.toFixed(1)}`
+                                    : ''}
                                 </span>
                               ) : player.avg_target_share != null ? (
-                                `${player.avg_target_share.toFixed(0)}% tgt`
+                                `${player.avg_target_share.toFixed(0)}% tgt${player.recent_fp_avg != null ? ` · L3 ${player.recent_fp_avg.toFixed(1)}` : ''}`
+                              ) : player.recent_fp_avg != null ? (
+                                `L3 ${player.recent_fp_avg.toFixed(1)} pts`
                               ) : (
                                 '—'
                               )}

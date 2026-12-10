@@ -506,6 +506,8 @@ def get_nfl_players_map() -> dict[str, dict]:
             "team": team,
             "age": info.get("age"),
             "years_exp": info.get("years_exp"),
+            "injury_status": info.get("injury_status"),
+            "depth_chart_order": info.get("depth_chart_order"),
         }
 
     storage.save_cached_players(trimmed)
