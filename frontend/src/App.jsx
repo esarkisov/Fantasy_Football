@@ -1356,7 +1356,7 @@ export default function App() {
             aria-label="FAQ and Metric Glossary"
             title="FAQ & Metric Glossary"
           >
-            ? FAQ
+            FAQ
           </button>
           <button
             className="btn btn-secondary theme-toggle"
