@@ -254,10 +254,18 @@ def serve_frontend(path: str):
         if path:
             candidate = os.path.abspath(os.path.join(dist_dir, path))
             if candidate.startswith(dist_dir + os.sep) and os.path.isfile(candidate):
-                return send_from_directory(dist_dir, path)
+                try:
+                    return send_from_directory(dist_dir, path)
+                except (FileNotFoundError, IsADirectoryError, PermissionError) as exc:
+                    app.logger.warning("Static asset unavailable (%s): %s", path, exc)
+                    return jsonify({"error": "Requested static asset is unavailable"}), 404
         index_file = os.path.join(dist_dir, "index.html")
         if os.path.isfile(index_file):
-            return send_from_directory(dist_dir, "index.html")
+            try:
+                return send_from_directory(dist_dir, "index.html")
+            except (FileNotFoundError, IsADirectoryError, PermissionError) as exc:
+                app.logger.error("Failed to serve SPA index.html: %s", exc)
+                return jsonify({"error": "Frontend entrypoint is temporarily unavailable"}), 503
 
     return jsonify({
         "status": "ok",
@@ -267,7 +275,11 @@ def serve_frontend(path: str):
 
 def start_weekly_snapshot_worker() -> None:
     """Periodically capture/refresh the configured league's current weekly snapshot."""
-    interval_hours = float(os.getenv("AUTO_SNAPSHOT_INTERVAL_HOURS", "6"))
+    try:
+        interval_hours = float(os.getenv("AUTO_SNAPSHOT_INTERVAL_HOURS", "6"))
+    except ValueError:
+        app.logger.warning("Invalid AUTO_SNAPSHOT_INTERVAL_HOURS; defaulting to 6 hours")
+        interval_hours = 6.0
     if interval_hours <= 0:
         return
 
@@ -276,8 +288,12 @@ def start_weekly_snapshot_worker() -> None:
             try:
                 league_id = validate_league_id(DEFAULT_LEAGUE_ID)
                 compute_and_save_playoffs(league_id, auto_save=True)
-            except Exception as exc:  # noqa: BLE001 - keep background worker alive
-                print(f"[auto-snapshot] skipped: {exc}")
+            except SleeperAPIError as exc:
+                app.logger.warning("[auto-snapshot] Sleeper API error (HTTP %s): %s", exc.status_code, exc.message)
+            except (KeyError, TypeError, ValueError) as exc:
+                app.logger.warning("[auto-snapshot] Data format error while building snapshot: %s", exc)
+            except Exception:  # noqa: BLE001 - keep background worker alive
+                app.logger.exception("[auto-snapshot] Unexpected error while saving snapshot")
             time.sleep(interval_hours * 3600)
 
     thread = threading.Thread(target=_worker, name="weekly-snapshot-worker", daemon=True)
