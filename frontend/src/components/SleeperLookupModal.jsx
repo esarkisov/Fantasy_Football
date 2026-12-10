@@ -6,6 +6,7 @@ export default function SleeperLookupModal({
   onClose,
   initialUsername = '',
   onSelectLeague,
+  onOpenRootAndBoo,
 }) {
   const [username, setUsername] = useState(initialUsername);
   const [season, setSeason] = useState('auto');
@@ -96,13 +97,25 @@ export default function SleeperLookupModal({
           <div style={{ marginTop: 16 }}>
             <div className="lookup-user-banner">
               <Avatar src={result.user?.avatar_url} name={result.user?.display_name || username} />
-              <div>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="team-name">{result.user?.display_name}</div>
                 <div className="manager-name">
                   @{result.user?.username} · {result.season} NFL Season · {result.leagues?.length || 0} league
                   {result.leagues?.length === 1 ? '' : 's'}
                 </div>
               </div>
+              {onOpenRootAndBoo && (
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => {
+                    onOpenRootAndBoo(result.user);
+                    onClose();
+                  }}
+                >
+                  Root &amp; Boo Hub →
+                </button>
+              )}
             </div>
 
             {!result.leagues?.length ? (

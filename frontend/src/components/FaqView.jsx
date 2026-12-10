@@ -226,6 +226,17 @@ const FAQ_ITEMS = [
       'Available from Standings, Weekly Matchups, and Season Wrapped with both Copy for League Chat (Sleeper/Discord/iMessage) and Download PNG Card.',
     ],
   },
+  {
+    id: 'root-boo-finder-trending',
+    category: 'Trades & Lineup Tools',
+    question: 'How do Root & Boo Hub, Auto Trade Finder, and Live Trending Waiver Radar work?',
+    summary: 'Three live in-season tools built for multi-league Sundays, automated trade discovery, and fast waiver reaction.',
+    details: [
+      'Root & Boo Sunday Hub scans all of a Sleeper user’s active NFL leagues in parallel to show a 1-screen scoreboard, Out/IR/Empty starter alerts, ROOT FOR players, BOO opponent players, and Cross-League Conflicts.',
+      'Auto Trade Finder (inside Trade Calculator) scans every league mate’s roster using live FantasyCalc values + optimal Starter PPG to generate realistic 1-for-1, 2-for-1, and 1-for-2 win-win offers you can tweak in the builder or copy to Sleeper chat.',
+      'Live Trending Waiver Radar (top of Trades & Waivers) pulls real-time 24h/48h/7d Sleeper nationwide add/drop spikes, filters down to available Free Agents in your league, overlays Boris Chen weekly tiers, and flags any player on your roster being mass-dropped.',
+    ],
+  },
 ];
 
 export default function FaqView() {

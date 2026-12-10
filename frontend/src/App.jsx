@@ -8,6 +8,7 @@ import DynastyView from './components/DynastyView.jsx';
 import FaqView from './components/FaqView.jsx';
 import PlayoffsView from './components/PlayoffsView.jsx';
 import RivalriesAwardsView from './components/RivalriesAwardsView.jsx';
+import RootAndBooView from './components/RootAndBooView.jsx';
 import {
   Avatar,
   InfoTip,
@@ -56,6 +57,7 @@ const VALID_TABS = new Set([
   'draft',
   'trades',
   'trade-calc',
+  'root-boo',
   'advisor',
   'tiers',
   'rivalries',
@@ -84,6 +86,7 @@ const NAV_HUBS = [
       { id: 'tiers', label: 'Weekly Tiers' },
       { id: 'trades', label: 'Trades & Waivers' },
       { id: 'trade-calc', label: 'Trade Calculator' },
+      { id: 'root-boo', label: 'Root & Boo Hub' },
     ],
   },
   {
@@ -248,6 +251,9 @@ export default function App() {
   const [tradesData, setTradesData] = useState(null);
   const [waiversData, setWaiversData] = useState(null);
   const [buyLowSellHighData, setBuyLowSellHighData] = useState(null);
+  const [trendingData, setTrendingData] = useState(null);
+  const [trendingLoading, setTrendingLoading] = useState(false);
+  const [trendingHours, setTrendingHours] = useState(24);
   const [tradesWaiversLoading, setTradesWaiversLoading] = useState(false);
   const [tradesWaiversError, setTradesWaiversError] = useState('');
   const [advisorRosterId, setAdvisorRosterId] = useState(null);
@@ -752,6 +758,7 @@ export default function App() {
     setWrappedData(null);
     setTradeCalcData(null);
     setTradeCalcFormat(null);
+    setTrendingData(null);
   }, [source, externalSeason, leagueId]);
 
   // Restore or auto-pin "My Team" for the active league (from localStorage or Sleeper user match)
@@ -856,6 +863,30 @@ export default function App() {
     loadTradeCalc();
     return () => controller.abort();
   }, [activeTab, isSleeper, leagueId, hasActiveLeague, tradeCalcFormat, refreshTick]);
+
+  useEffect(() => {
+    if (activeTab !== 'trades' || !isSleeper || !hasActiveLeague) return;
+    const controller = new AbortController();
+
+    async function loadTrending() {
+      setTrendingLoading(true);
+      try {
+        const json = await fetchApi(
+          `/api/trending-waivers?league_id=${encodeURIComponent(leagueId)}&hours=${trendingHours}`,
+          'Failed to load trending waivers',
+          controller.signal
+        );
+        setTrendingData(json);
+      } catch {
+        // Non-fatal: rest of Trades & Waivers tab continues cleanly
+      } finally {
+        if (!controller.signal.aborted) setTrendingLoading(false);
+      }
+    }
+
+    loadTrending();
+    return () => controller.abort();
+  }, [activeTab, isSleeper, leagueId, hasActiveLeague, trendingHours, refreshTick]);
 
   // Silently prefetch Analytics & Season Wrapped after initial Standings load so tab switches feel instant
   useEffect(() => {
@@ -1884,6 +1915,11 @@ export default function App() {
           tradesData={tradesData}
           waiversData={waiversData}
           buyLowSellHighData={buyLowSellHighData}
+          trendingData={trendingData}
+          trendingLoading={trendingLoading}
+          trendingHours={trendingHours}
+          onChangeTrendingHours={setTrendingHours}
+          myRosterId={myRosterId}
           loading={tradesWaiversLoading}
           error={tradesWaiversError}
           Avatar={Avatar}
@@ -1894,10 +1930,26 @@ export default function App() {
           data={tradeCalcData}
           loading={tradeCalcLoading}
           error={tradeCalcError}
+          leagueId={leagueId}
           myRosterId={myRosterId}
           formatOverrides={tradeCalcFormat}
           onChangeFormat={setTradeCalcFormat}
           onSelectPlayer={(player) => setSelectedPlayer(player)}
+        />
+      ) : activeTab === 'root-boo' ? (
+        <RootAndBooView
+          savedSleeperUser={savedSleeperUser}
+          onSaveSleeperUser={(userObj) => {
+            setSavedSleeperUser(userObj);
+            try {
+              window.localStorage.setItem('ff_sleeper_user', JSON.stringify(userObj));
+            } catch {
+              // ignore storage errors
+            }
+          }}
+          onOpenLeague={(targetLid, userObj) => {
+            handleSelectSleeperUserLeague({ league_id: targetLid }, userObj);
+          }}
         />
       ) : activeTab === 'advisor' ? (
         <AdvisorView
@@ -2352,6 +2404,18 @@ export default function App() {
         onClose={() => setSleeperLookupOpen(false)}
         initialUsername={savedSleeperUser?.username || ''}
         onSelectLeague={handleSelectSleeperUserLeague}
+        onOpenRootAndBoo={(userObj) => {
+          if (userObj) {
+            setSavedSleeperUser(userObj);
+            try {
+              window.localStorage.setItem('ff_sleeper_user', JSON.stringify(userObj));
+            } catch {
+              // ignore storage errors
+            }
+          }
+          setSource('sleeper');
+          setActiveTab('root-boo');
+        }}
       />
 
       <TuesdayRecapModal

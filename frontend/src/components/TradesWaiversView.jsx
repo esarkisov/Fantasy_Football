@@ -5,6 +5,11 @@ export default function TradesWaiversView({
   tradesData,
   waiversData,
   buyLowSellHighData,
+  trendingData,
+  trendingLoading,
+  trendingHours,
+  onChangeTrendingHours,
+  myRosterId,
   loading,
   error,
   Avatar,
@@ -14,6 +19,9 @@ export default function TradesWaiversView({
   const [pickupFilter, setPickupFilter] = useState('ALL');
   const [pickupPage, setPickupPage] = useState(1);
   const [blshPos, setBlshPos] = useState('ALL');
+  const [trendMode, setTrendMode] = useState('add'); // 'add' | 'drop'
+  const [trendOnlyFa, setTrendOnlyFa] = useState(true);
+  const [trendPos, setTrendPos] = useState('ALL');
 
   if (error) {
     return <div className="error-banner">{error}</div>;
@@ -36,8 +44,213 @@ export default function TradesWaiversView({
   );
   const waiverPositions = waiversData?.positions || [];
 
+  const rawTrendList =
+    trendMode === 'add'
+      ? trendOnlyFa
+        ? trendingData?.available_adds || []
+        : trendingData?.all_adds || []
+      : trendingData?.all_drops || [];
+  const visibleTrendList = rawTrendList.filter(
+    (p) => trendPos === 'ALL' || p.position === trendPos
+  );
+  const myDropWatch =
+    myRosterId != null
+      ? (trendingData?.all_drops || []).filter((p) => p.owner_roster_id === myRosterId)
+      : [];
+
+  function formatTrendCount(n) {
+    if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+    return String(n);
+  }
+
   return (
     <div className="history-stack">
+      {/* Live Trending Waiver Radar */}
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2>
+              Live Trending Waiver Radar{' '}
+              <InfoTip
+                label="About Live Trending Waiver Radar"
+                text="Live nationwide Sleeper waiver add/drop velocity over the last 24h, 48h, or 7 days — automatically filtered against your league's rosters and overlaid with Boris Chen Weekly Tiers so you spot hot Free Agents before league mates."
+              />
+            </h2>
+            <div className="manager-name">
+              Real-time Sleeper add/drop spikes filtered to your league&apos;s wire
+              {trendingData
+                ? ` · ${trendingData.available_adds_count} trending Free Agent${trendingData.available_adds_count === 1 ? '' : 's'} available now`
+                : ''}
+            </div>
+          </div>
+
+          <div className="controls" style={{ gap: 8 }}>
+            <div className="scope-toggle" role="group" aria-label="Trending Direction">
+              <button
+                type="button"
+                className={`tab ${trendMode === 'add' ? 'active' : ''}`}
+                onClick={() => setTrendMode('add')}
+              >
+                Most Added
+              </button>
+              <button
+                type="button"
+                className={`tab ${trendMode === 'drop' ? 'active' : ''}`}
+                onClick={() => setTrendMode('drop')}
+              >
+                Most Dropped
+              </button>
+            </div>
+
+            {onChangeTrendingHours && (
+              <div className="scope-toggle" role="group" aria-label="Lookback Window">
+                {[
+                  { hrs: 24, label: '24h' },
+                  { hrs: 48, label: '48h' },
+                  { hrs: 168, label: '7d' },
+                ].map((opt) => (
+                  <button
+                    key={opt.hrs}
+                    type="button"
+                    className={`tab ${(trendingHours || 24) === opt.hrs ? 'active' : ''}`}
+                    onClick={() => onChangeTrendingHours(opt.hrs)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {myDropWatch.length > 0 && (
+          <div className="trend-drop-watch">
+            <span className="badge" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}>
+              Drop Watch · On Your Roster
+            </span>
+            <span className="manager-name">
+              Being mass-dropped across Sleeper right now:{' '}
+              {myDropWatch.slice(0, 4).map((p, idx) => (
+                <React.Fragment key={p.player_id}>
+                  {idx > 0 ? ', ' : ''}
+                  <button
+                    type="button"
+                    className="player-link-btn"
+                    onClick={() => onSelectPlayer(p)}
+                  >
+                    {p.name}
+                  </button>{' '}
+                  (-{formatTrendCount(p.count)})
+                </React.Fragment>
+              ))}
+            </span>
+          </div>
+        )}
+
+        <div className="tiers-toolbar" style={{ marginBottom: 12 }}>
+          <div className="position-filters" style={{ marginBottom: 0 }}>
+            {['ALL', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((pos) => (
+              <button
+                key={pos}
+                type="button"
+                className={`badge filter-pill ${trendPos === pos ? 'active' : ''}`}
+                onClick={() => setTrendPos(pos)}
+              >
+                {pos === 'ALL' ? 'All Pos' : pos}
+              </button>
+            ))}
+          </div>
+
+          {trendMode === 'add' && (
+            <div className="position-filters" style={{ marginBottom: 0 }}>
+              <button
+                type="button"
+                className={`badge filter-pill ${trendOnlyFa ? 'active' : ''}`}
+                onClick={() => setTrendOnlyFa(true)}
+              >
+                Free Agents Only ({trendingData?.available_adds_count ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`badge filter-pill ${!trendOnlyFa ? 'active' : ''}`}
+                onClick={() => setTrendOnlyFa(false)}
+              >
+                All Trending ({trendingData?.all_adds?.length ?? 0})
+              </button>
+            </div>
+          )}
+        </div>
+
+        {trendingLoading && !trendingData ? (
+          <div className="empty-state">Scanning live Sleeper waiver wire trends...</div>
+        ) : !visibleTrendList.length ? (
+          <div className="empty-state">
+            No trending {trendMode === 'add' ? 'adds' : 'drops'} match this filter right now.
+          </div>
+        ) : (
+          <div className="trending-radar-grid">
+            {visibleTrendList.slice(0, 18).map((pl) => {
+              const isMine = myRosterId != null && pl.owner_roster_id === myRosterId;
+              return (
+                <button
+                  key={`${trendMode}-${pl.player_id}`}
+                  type="button"
+                  className={`trending-player-card ${pl.is_fa ? 'is-fa' : ''} ${isMine ? 'is-mine' : ''}`}
+                  onClick={() => onSelectPlayer(pl)}
+                >
+                  <div className="player-name-cell" style={{ minWidth: 0, flex: 1 }}>
+                    <PlayerAvatar
+                      playerId={pl.player_id}
+                      name={pl.name}
+                      position={pl.position}
+                      nflTeam={pl.nfl_team}
+                      size="sm"
+                    />
+                    <div style={{ minWidth: 0, textAlign: 'left' }}>
+                      <div className="trade-player-title">
+                        <PositionBadge position={pl.position} />
+                        <span className="trade-player-name">{pl.name}</span>
+                        {pl.injury_status && (
+                          <span className="tier-chip-inj">{pl.injury_status[0]}</span>
+                        )}
+                      </div>
+                      <div className="manager-name" style={{ marginTop: 2 }}>
+                        {pl.nfl_team || 'FA'} ·{' '}
+                        {pl.is_fa ? (
+                          <span className="positive" style={{ fontWeight: 700 }}>
+                            Free Agent
+                          </span>
+                        ) : isMine ? (
+                          <span className="positive" style={{ fontWeight: 700 }}>
+                            Your Roster
+                          </span>
+                        ) : (
+                          <span>{pl.owner_team}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="trade-player-val-col">
+                    <span
+                      className={`odds-pill ${trendMode === 'add' ? 'odds-high' : 'odds-low'}`}
+                    >
+                      {trendMode === 'add' ? '+' : '-'}
+                      {formatTrendCount(pl.count)}
+                    </span>
+                    {pl.boris_tier != null && (
+                      <span className="manager-name" style={{ fontSize: '0.7rem', marginTop: 3 }}>
+                        Boris T{pl.boris_tier}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       <section className="card">
         <div className="card-header">
           <div>

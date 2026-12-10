@@ -541,3 +541,52 @@ def _load_league_transactions_and_matchups(league_id: str) -> tuple[dict, dict, 
     weekly_transactions = fetch_weeks_transactions(league_id, weeks)
 
     return summary, teams_by_roster, players_map, weekly_data, weekly_transactions
+
+
+_TRENDING_MEM_LOCK = threading.Lock()
+_TRENDING_MEM_CACHE: dict[tuple[str, int, int], tuple[float, list[dict]]] = {}
+_TRENDING_CACHE_TTL_SECONDS = 900  # 15 minutes
+
+
+def fetch_sleeper_trending_players(
+    trend_type: str = "add",
+    lookback_hours: int = 24,
+    limit: int = 60,
+    force_refresh: bool = False,
+) -> list[dict]:
+    """Fetch Sleeper's live nationwide trending added or dropped NFL players (cached 15m)."""
+    kind = "drop" if str(trend_type).strip().lower() == "drop" else "add"
+    hours = max(1, min(168, int(lookback_hours)))
+    capped_limit = max(1, min(100, int(limit)))
+    cache_key = (kind, hours, capped_limit)
+
+    now = time.monotonic()
+    if not force_refresh:
+        with _TRENDING_MEM_LOCK:
+            cached = _TRENDING_MEM_CACHE.get(cache_key)
+            if cached and now < cached[0]:
+                return cached[1]
+
+    try:
+        raw = sleeper_get(
+            f"/players/nfl/trending/{kind}?lookback_hours={hours}&limit={capped_limit}"
+        )
+        items = [
+            {
+                "player_id": str(row.get("player_id")),
+                "count": int(row.get("count") or 0),
+            }
+            for row in (raw if isinstance(raw, list) else [])
+            if isinstance(row, dict) and row.get("player_id")
+        ]
+    except SleeperAPIError as exc:
+        logger.warning("Sleeper trending/%s fetch failed: %s", kind, exc.message)
+        with _TRENDING_MEM_LOCK:
+            stale = _TRENDING_MEM_CACHE.get(cache_key)
+            if stale:
+                return stale[1]
+        return []
+
+    with _TRENDING_MEM_LOCK:
+        _TRENDING_MEM_CACHE[cache_key] = (now + _TRENDING_CACHE_TTL_SECONDS, items)
+    return items

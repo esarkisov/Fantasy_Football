@@ -54,6 +54,7 @@ export default function TradeCalculatorView({
   data,
   loading,
   error,
+  leagueId,
   myRosterId,
   formatOverrides,
   onChangeFormat,
@@ -62,6 +63,15 @@ export default function TradeCalculatorView({
   const teams = data?.teams || [];
   const picks = data?.picks || [];
   const rosterPositions = data?.roster_positions || [];
+
+  const [subMode, setSubMode] = useState('manual'); // 'manual' | 'finder'
+  const [finderRosterId, setFinderRosterId] = useState(null);
+  const [finderPartnerId, setFinderPartnerId] = useState('');
+  const [finderDealType, setFinderDealType] = useState('all');
+  const [finderData, setFinderData] = useState(null);
+  const [finderLoading, setFinderLoading] = useState(false);
+  const [finderError, setFinderError] = useState('');
+  const [copiedProposalId, setCopiedProposalId] = useState(null);
 
   const [teamAId, setTeamAId] = useState(null);
   const [teamBId, setTeamBId] = useState(null);
@@ -87,7 +97,76 @@ export default function TradeCalculatorView({
     }
     setTeamAId(nextA);
     setTeamBId(nextB);
+    setFinderRosterId((prev) => (prev && validIds.has(prev) ? prev : nextA));
   }, [teams, myRosterId]);
+
+  useEffect(() => {
+    if (subMode !== 'finder' || !leagueId || !finderRosterId) return;
+    const controller = new AbortController();
+
+    async function loadFinder() {
+      setFinderLoading(true);
+      setFinderError('');
+      try {
+        const params = new URLSearchParams({
+          league_id: leagueId,
+          roster_id: String(finderRosterId),
+          deal_type: finderDealType,
+        });
+        if (finderPartnerId) params.set('partner_roster_id', String(finderPartnerId));
+        if (formatOverrides) {
+          params.set('is_dynasty', formatOverrides.is_dynasty ? 'true' : 'false');
+          params.set('num_qbs', String(formatOverrides.num_qbs));
+          params.set('ppr', String(formatOverrides.ppr));
+        }
+        const resp = await fetch(`/api/trade-finder?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const json = await resp.json();
+        if (!resp.ok) throw new Error(json.error || 'Could not scan fair trades');
+        setFinderData(json);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setFinderError(err.message || 'Trade Finder failed');
+        }
+      } finally {
+        if (!controller.signal.aborted) setFinderLoading(false);
+      }
+    }
+
+    loadFinder();
+    return () => controller.abort();
+  }, [subMode, leagueId, finderRosterId, finderPartnerId, finderDealType, formatOverrides]);
+
+  function openProposalInCalculator(prop) {
+    setTeamAId(finderRosterId);
+    setTeamBId(prop.partner.roster_id);
+    setSendAIds(prop.you_send.map((p) => p.player_id));
+    setSendBIds(prop.you_receive.map((p) => p.player_id));
+    setSendAPicks([]);
+    setSendBPicks([]);
+    setSubMode('manual');
+  }
+
+  async function copyProposalPitch(prop) {
+    const myName = finderData?.team?.team_name || 'My Team';
+    const sendNames = prop.you_send.map((p) => p.name).join(' + ');
+    const recvNames = prop.you_receive.map((p) => p.name).join(' + ');
+    const text = [
+      `🤝 Win-Win Trade Idea (${myName} ⇄ ${prop.partner.team_name})`,
+      `• I send: ${sendNames} (${prop.send_value.toLocaleString()} val)`,
+      `• You send: ${recvNames} (${prop.receive_value.toLocaleString()} val)`,
+      `⚖️ ${prop.verdict} (${prop.fairness_pct}% FantasyCalc match)`,
+      `📈 Starter PPG Boost: ${myName} ${prop.your_ppg_delta >= 0 ? '+' : ''}${prop.your_ppg_delta.toFixed(1)} · ${prop.partner.team_name} ${prop.partner_ppg_delta >= 0 ? '+' : ''}${prop.partner_ppg_delta.toFixed(1)}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedProposalId(prop.id);
+      setTimeout(() => setCopiedProposalId(null), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
 
   const teamA = useMemo(() => teams.find((t) => t.roster_id === teamAId) || null, [teams, teamAId]);
   const teamB = useMemo(() => teams.find((t) => t.roster_id === teamBId) || null, [teams, teamBId]);
@@ -284,18 +363,37 @@ export default function TradeCalculatorView({
         <div className="card-header">
           <div>
             <h2>
-              Interactive Trade Calculator{' '}
+              {subMode === 'finder' ? 'Auto Win-Win Trade Finder' : 'Interactive Trade Calculator'}{' '}
               <InfoTip
-                label="About Trade Calculator"
-                text="Live market trade values pulled from FantasyCalc (derived from millions of real Sleeper trades), paired with your league's exact starting lineup slots to calculate before/after optimal Starter PPG and Roster Value Rank."
+                label="About Trade Calculator and Finder"
+                text="Live market trade values pulled from FantasyCalc (derived from millions of real Sleeper trades), paired with your league's exact starting lineup slots to calculate before/after optimal Starter PPG, Roster Value Rank, and automated win-win trade offers."
               />
             </h2>
             <div className="manager-name">
-              Powered by FantasyCalc real-trade market values · Auto-detected league format (override below anytime)
+              {subMode === 'finder'
+                ? 'Scans every league mate to auto-generate fair 1-for-1, 2-for-1, and 1-for-2 deals that improve both starting lineups'
+                : 'Powered by FantasyCalc real-trade market values · Auto-detected league format (override below anytime)'}
             </div>
           </div>
 
           <div className="controls" style={{ gap: 8 }}>
+            <div className="scope-toggle" role="group" aria-label="Trade Tool Mode">
+              <button
+                type="button"
+                className={`tab ${subMode === 'manual' ? 'active' : ''}`}
+                onClick={() => setSubMode('manual')}
+              >
+                Manual Builder
+              </button>
+              <button
+                type="button"
+                className={`tab ${subMode === 'finder' ? 'active' : ''}`}
+                onClick={() => setSubMode('finder')}
+              >
+                Auto Trade Finder
+              </button>
+            </div>
+
             <div className="scope-toggle" role="group" aria-label="League Format">
               <button
                 type="button"
@@ -355,6 +453,196 @@ export default function TradeCalculatorView({
           </div>
         )}
 
+        {subMode === 'finder' ? (
+          <div className="trade-finder-body">
+            <div className="whatif-toolbar" style={{ marginBottom: 14 }}>
+              <div className="controls" style={{ gap: 8 }}>
+                <select
+                  value={finderRosterId || ''}
+                  onChange={(e) => {
+                    setFinderRosterId(Number(e.target.value));
+                    setFinderPartnerId('');
+                  }}
+                  aria-label="Find Trades For Team"
+                >
+                  {teams.map((t) => (
+                    <option key={t.roster_id} value={t.roster_id}>
+                      Find Trades For: {t.team_name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={finderPartnerId}
+                  onChange={(e) => setFinderPartnerId(e.target.value)}
+                  aria-label="Filter Trade Partner"
+                >
+                  <option value="">All League Partners</option>
+                  {teams
+                    .filter((t) => t.roster_id !== finderRosterId)
+                    .map((t) => (
+                      <option key={t.roster_id} value={String(t.roster_id)}>
+                        Partner: {t.team_name}
+                      </option>
+                    ))}
+                </select>
+
+                <div className="scope-toggle" role="group" aria-label="Deal Structure">
+                  {[
+                    { id: 'all', label: 'All' },
+                    { id: '1-for-1', label: '1-for-1' },
+                    { id: '2-for-1', label: '2-for-1' },
+                    { id: '1-for-2', label: '1-for-2' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`tab ${finderDealType === opt.id ? 'active' : ''}`}
+                      onClick={() => setFinderDealType(opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {finderData && (
+                <div className="controls" style={{ gap: 6 }}>
+                  {finderData.needs?.length > 0 && (
+                    <span className="badge" style={{ color: 'var(--danger)', borderColor: 'rgba(248,113,113,0.4)' }}>
+                      Needs: {finderData.needs.join(', ')}
+                    </span>
+                  )}
+                  {finderData.strengths?.length > 0 && (
+                    <span className="badge badge-accent">
+                      Surplus: {finderData.strengths.join(', ')}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {finderError ? (
+              <div className="error-banner">{finderError}</div>
+            ) : finderLoading && !finderData ? (
+              <SkeletonCard title="Scanning all league rosters for fair win-win trades..." rows={5} />
+            ) : !finderData?.proposals?.length ? (
+              <div className="empty-state">
+                No balanced win-win {finderDealType === 'all' ? '' : `${finderDealType} `}trades found for this filter. Try switching Deal Structure to &ldquo;All&rdquo; or picking another partner.
+              </div>
+            ) : (
+              <div className="trade-finder-grid">
+                {finderData.proposals.map((prop) => (
+                  <article className="trade-proposal-card" key={prop.id}>
+                    <div className="trade-proposal-head">
+                      <div className="team-cell">
+                        <Avatar src={prop.partner.avatar_url} name={prop.partner.team_name} />
+                        <div>
+                          <div className="team-name">{prop.partner.team_name}</div>
+                          <div className="manager-name">
+                            {prop.partner.display_name} · #{prop.partner.rank} Standings
+                          </div>
+                        </div>
+                      </div>
+                      <div className="controls" style={{ gap: 6 }}>
+                        <span className="badge">{prop.type}</span>
+                        <span className="odds-pill odds-high">{prop.fairness_pct}% Fair</span>
+                      </div>
+                    </div>
+
+                    <div className="trade-proposal-swap">
+                      <div className="trade-proposal-side">
+                        <div className="kpi-label">You Send ({prop.send_value.toLocaleString()})</div>
+                        {prop.you_send.map((pl) => (
+                          <div className="trade-proposal-player" key={pl.player_id}>
+                            <PlayerAvatar
+                              playerId={pl.player_id}
+                              name={pl.name}
+                              position={pl.position}
+                              nflTeam={pl.nfl_team}
+                              size="xs"
+                            />
+                            <PositionBadge position={pl.position} />
+                            <button
+                              type="button"
+                              className="player-link-btn"
+                              onClick={() => onSelectPlayer(pl)}
+                            >
+                              {pl.name}
+                            </button>
+                            <span className="manager-name" style={{ marginLeft: 'auto' }}>
+                              {pl.fc_value.toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="trade-proposal-side">
+                        <div className="kpi-label">You Receive ({prop.receive_value.toLocaleString()})</div>
+                        {prop.you_receive.map((pl) => (
+                          <div className="trade-proposal-player" key={pl.player_id}>
+                            <PlayerAvatar
+                              playerId={pl.player_id}
+                              name={pl.name}
+                              position={pl.position}
+                              nflTeam={pl.nfl_team}
+                              size="xs"
+                            />
+                            <PositionBadge position={pl.position} />
+                            <button
+                              type="button"
+                              className="player-link-btn"
+                              onClick={() => onSelectPlayer(pl)}
+                            >
+                              {pl.name}
+                            </button>
+                            <span className="manager-name" style={{ marginLeft: 'auto' }}>
+                              {pl.fc_value.toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="trade-proposal-why">{prop.why_it_works}</div>
+
+                    <div className="trade-proposal-foot">
+                      <div className="controls" style={{ gap: 8 }}>
+                        <span className="odds-pill odds-high">
+                          You: {prop.your_ppg_delta >= 0 ? '+' : ''}
+                          {prop.your_ppg_delta.toFixed(1)} PPG
+                        </span>
+                        <span
+                          className={`odds-pill ${prop.partner_ppg_delta >= 0 ? 'odds-mid' : 'odds-low'}`}
+                        >
+                          Them: {prop.partner_ppg_delta >= 0 ? '+' : ''}
+                          {prop.partner_ppg_delta.toFixed(1)} PPG
+                        </span>
+                      </div>
+                      <div className="controls" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => openProposalInCalculator(prop)}
+                        >
+                          Tweak in Builder →
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={() => copyProposalPitch(prop)}
+                        >
+                          {copiedProposalId === prop.id ? 'Copied!' : 'Copy Pitch'}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
         {/* Trade Verdict & Fairness Meter */}
         {evaluation && teamA && teamB && (
           <div className={`trade-verdict-box tone-${evaluation.verdictTone}`}>
@@ -655,6 +943,8 @@ export default function TradeCalculatorView({
             );
           })}
         </div>
+          </>
+        )}
       </section>
 
       {/* Market-Value Power Rankings */}

@@ -2149,6 +2149,158 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertIn("WEEK 3 TUESDAY RECEIPTS", recap["share_text"])
         self.assertIn("SCOREBOARD:", recap["share_text"])
 
+    def test_auto_trade_finder_generates_win_win_offers(self):
+        import fantasycalc_client
+
+        # Team 1 has 2 stud WRs + weak RB; Team 2 has 2 stud RBs + weak WR -> clear 1-for-1 win-win!
+        calc_payload = {
+            "available": True,
+            "settings": {"is_dynasty": False, "num_qbs": 1, "num_teams": 12, "ppr": 1.0},
+            "roster_positions": ["QB", "RB", "WR"],
+            "teams": [
+                {
+                    "roster_id": 1,
+                    "team_name": "WR Heavy",
+                    "display_name": "Alice",
+                    "avatar_url": None,
+                    "rank": 2,
+                    "value_rank": 1,
+                    "players": [
+                        {"player_id": "q1", "name": "QB A", "position": "QB", "nfl_team": "BUF", "fc_value": 4000, "projected_ppg": 21.0},
+                        {"player_id": "w1", "name": "WR Stud 1", "position": "WR", "nfl_team": "CIN", "fc_value": 6500, "projected_ppg": 19.0},
+                        {"player_id": "w2", "name": "WR Stud 2", "position": "WR", "nfl_team": "MIN", "fc_value": 5400, "projected_ppg": 17.5},
+                        {"player_id": "r1", "name": "Weak RB", "position": "RB", "nfl_team": "NYG", "fc_value": 1000, "projected_ppg": 7.0},
+                    ],
+                },
+                {
+                    "roster_id": 2,
+                    "team_name": "RB Heavy",
+                    "display_name": "Bob",
+                    "avatar_url": None,
+                    "rank": 1,
+                    "value_rank": 2,
+                    "players": [
+                        {"player_id": "q2", "name": "QB B", "position": "QB", "nfl_team": "KC", "fc_value": 4000, "projected_ppg": 20.5},
+                        {"player_id": "r2", "name": "RB Stud 1", "position": "RB", "nfl_team": "DET", "fc_value": 6600, "projected_ppg": 19.5},
+                        {"player_id": "r3", "name": "RB Stud 2", "position": "RB", "nfl_team": "TB", "fc_value": 5300, "projected_ppg": 17.0},
+                        {"player_id": "w3", "name": "Weak WR", "position": "WR", "nfl_team": "TEN", "fc_value": 1000, "projected_ppg": 6.5},
+                    ],
+                },
+            ],
+        }
+
+        res = fantasycalc_client.find_fair_trades(calc_payload, target_roster_id=1)
+        self.assertTrue(res["available"])
+        self.assertGreaterEqual(len(res["proposals"]), 1)
+        top = res["proposals"][0]
+        self.assertEqual(top["partner"]["roster_id"], 2)
+        self.assertGreater(top["your_ppg_delta"], 5.0)
+        self.assertGreater(top["partner_ppg_delta"], 5.0)
+        self.assertEqual(top["you_send"][0]["position"], "WR")
+        self.assertEqual(top["you_receive"][0]["position"], "RB")
+
+    def test_root_and_boo_hub_aggregates_conflicts_and_alerts(self):
+        user = {"user_id": "u1", "username": "alice", "display_name": "Alice"}
+        leagues_raw = [
+            {"league_id": "L1", "name": "Redraft League", "settings": {"type": 0, "leg": 10}},
+            {"league_id": "L2", "name": "Dynasty League", "settings": {"type": 2, "leg": 10}},
+        ]
+        bundles = {
+            "L1": {
+                "week": 10,
+                "avatar_url": None,
+                "rosters": [
+                    {"roster_id": 1, "owner_id": "u1", "settings": {"wins": 7, "losses": 2}, "starters": ["p_both", "p_conflict", "p_out"]},
+                    {"roster_id": 2, "owner_id": "u2", "settings": {"wins": 5, "losses": 4}, "starters": ["p_opp"]},
+                ],
+                "users": [
+                    {"user_id": "u1", "display_name": "Alice", "metadata": {"team_name": "Alice Redraft"}},
+                    {"user_id": "u2", "display_name": "Bob", "metadata": {"team_name": "Bob Squad"}},
+                ],
+                "matchups": [
+                    {"roster_id": 1, "matchup_id": 1, "points": 120.5, "starters": ["p_both", "p_conflict", "p_out"], "players_points": {"p_both": 22.0, "p_conflict": 14.0, "p_out": 0.0}},
+                    {"roster_id": 2, "matchup_id": 1, "points": 108.0, "starters": ["p_opp"], "players_points": {"p_opp": 18.0}},
+                ],
+            },
+            "L2": {
+                "week": 10,
+                "avatar_url": None,
+                "rosters": [
+                    {"roster_id": 3, "owner_id": "u1", "settings": {"wins": 6, "losses": 3}, "starters": ["p_both", "0"]},
+                    {"roster_id": 4, "owner_id": "u3", "settings": {"wins": 6, "losses": 3}, "starters": ["p_conflict"]},
+                ],
+                "users": [
+                    {"user_id": "u1", "display_name": "Alice", "metadata": {"team_name": "Alice Dynasty"}},
+                    {"user_id": "u3", "display_name": "Cara", "metadata": {"team_name": "Cara FC"}},
+                ],
+                "matchups": [
+                    {"roster_id": 3, "matchup_id": 2, "points": 95.0, "starters": ["p_both", "0"], "players_points": {"p_both": 22.0}},
+                    {"roster_id": 4, "matchup_id": 2, "points": 110.0, "starters": ["p_conflict"], "players_points": {"p_conflict": 14.0}},
+                ],
+            },
+        }
+        pmap = {
+            "p_both": {"name": "Anchor Star", "position": "WR", "team": "CIN"},
+            "p_conflict": {"name": "Split Allegiance", "position": "RB", "team": "DET"},
+            "p_out": {"name": "Hurt Guy", "position": "TE", "team": "KC", "injury_status": "Out"},
+            "p_opp": {"name": "Villain QB", "position": "QB", "team": "BUF"},
+        }
+        hub = self.analytics.build_root_and_boo_hub(
+            user=user,
+            season="2026",
+            leagues_raw=leagues_raw,
+            league_bundles=bundles,
+            players_map=pmap,
+        )
+        self.assertEqual(hub["league_count"], 2)
+        self.assertEqual(hub["critical_alerts"], 2)  # p_out (Out) + empty slot "0"
+        self.assertEqual(hub["root_for"][0]["player_id"], "p_both")
+        self.assertEqual(hub["root_for"][0]["league_count"], 2)
+        self.assertEqual(len(hub["conflicts"]), 1)
+        self.assertEqual(hub["conflicts"][0]["player_id"], "p_conflict")
+        self.assertEqual(hub["conflicts"][0]["verdict"], "Even Split")
+
+    def test_trending_waivers_endpoint_filters_free_agents(self):
+        import app as app_module
+        import borischen_client
+        import routes
+
+        app_module.app.config["TESTING"] = True
+        client = app_module.app.test_client()
+
+        fake_summary = {"league_id": "123", "name": "Test League"}
+        fake_league = {"league_id": "123", "scoring_settings": {"rec": 1.0}}
+        fake_standings = [{"roster_id": 1, "team_name": "Alpha", "display_name": "A"}]
+        fake_teams = {1: fake_standings[0]}
+        fake_rosters = [{"roster_id": 1, "players": ["1001"]}]
+        fake_players = {
+            "1001": {"name": "Owned Breakout", "position": "RB", "team": "MIA"},
+            "1002": {"name": "Free Agent Gem", "position": "WR", "team": "LAR"},
+        }
+
+        with (
+            patch.object(routes, "fetch_league_summary", return_value=(fake_summary, fake_league)),
+            patch.object(routes, "build_team_profiles", return_value=(fake_standings, fake_teams)),
+            patch.object(routes, "sleeper_get", return_value=fake_rosters),
+            patch.object(routes, "get_nfl_players_map", return_value=fake_players),
+            patch.object(routes, "fetch_sleeper_trending_players", side_effect=[
+                [{"player_id": "1001", "count": 50000}, {"player_id": "1002", "count": 32000}],
+                [{"player_id": "1001", "count": 12000}],
+            ]),
+            patch.object(
+                borischen_client,
+                "lookup_player_tiers",
+                return_value=({("freeagentgem", "WR"): {"tier": 3, "rank": 15}}, {}, None),
+            ),
+        ):
+            resp = client.get("/api/trending-waivers?league_id=123&hours=24")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertEqual(data["available_adds_count"], 1)
+        self.assertEqual(data["available_adds"][0]["name"], "Free Agent Gem")
+        self.assertEqual(data["available_adds"][0]["boris_tier"], 3)
+        self.assertEqual(data["all_drops"][0]["owner_team"], "Alpha")
+
 
 if __name__ == "__main__":
     unittest.main()

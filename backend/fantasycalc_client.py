@@ -452,3 +452,326 @@ def build_trade_calculator_payload(
         "teams": teams_out,
         "picks": fc["picks"] if is_dynasty else [],
     }
+
+
+def _consolidation_bonus(receiving: list[dict[str, Any]], sending: list[dict[str, Any]]) -> int:
+    """Estimate FantasyCalc-style stud consolidation bonus when getting fewer pieces."""
+    diff = len(sending) - len(receiving)
+    if diff <= 0 or not receiving:
+        return 0
+    top_val = max(int(item.get("fc_value") or 0) for item in receiving)
+    return int(round(min(1800, diff * max(250.0, top_val * 0.08))))
+
+
+def _summarize_team_needs(
+    team: dict[str, Any],
+    all_teams: list[dict[str, Any]],
+) -> dict[str, list[str]]:
+    """Identify a team's relative positional strengths (surpluses) and weaknesses (needs)."""
+    positions = ("QB", "RB", "WR", "TE")
+    league_avgs: dict[str, float] = {}
+    team_totals: dict[str, float] = {}
+
+    for pos in positions:
+        per_team = []
+        for t in all_teams:
+            top_n = 1 if pos in ("QB", "TE") else 2
+            vals = sorted(
+                (float(p.get("projected_ppg") or 0.0) for p in t.get("players", []) if p.get("position") == pos),
+                reverse=True,
+            )[:top_n]
+            score = sum(vals)
+            per_team.append(score)
+            if t.get("roster_id") == team.get("roster_id"):
+                team_totals[pos] = score
+        league_avgs[pos] = (sum(per_team) / len(per_team)) if per_team else 0.0
+
+    deltas = [(pos, team_totals.get(pos, 0.0) - league_avgs.get(pos, 0.0)) for pos in positions]
+    deltas.sort(key=lambda item: item[1])
+    needs = [pos for pos, d in deltas if d < -0.5][:2]
+    strengths = [pos for pos, d in reversed(deltas) if d > 0.5][:2]
+    return {"needs": needs, "strengths": strengths}
+
+
+def find_fair_trades(
+    calc_payload: dict[str, Any],
+    target_roster_id: int,
+    max_results: int = 12,
+    partner_roster_id: int | None = None,
+    deal_type: str = "all",
+) -> dict[str, Any]:
+    """Scan every other league roster to auto-generate realistic, mutually beneficial trade offers.
+
+    Evaluates 1-for-1 positional swaps, 2-for-1 stud upgrades, and 1-for-2 depth splits
+    using FantasyCalc market values (with consolidation adjustment) and exact before/after
+    optimal Starter Lineup PPG deltas for both managers.
+    """
+    teams = calc_payload.get("teams") or []
+    roster_positions = calc_payload.get("roster_positions") or []
+    my_team = next((t for t in teams if t.get("roster_id") == target_roster_id), None)
+    if my_team is None:
+        return {
+            "available": bool(calc_payload.get("available")),
+            "target_roster_id": target_roster_id,
+            "team": None,
+            "needs": [],
+            "strengths": [],
+            "proposals": [],
+            "settings": calc_payload.get("settings") or {},
+        }
+
+    team_profile = _summarize_team_needs(my_team, teams)
+    my_players = my_team.get("players") or []
+    my_base_ppg, _ = compute_optimal_lineup_ppg(my_players, roster_positions)
+
+    # Focus on tradeable skill/QB assets with real market value
+    tradeable_pos = {"QB", "RB", "WR", "TE"}
+    my_pool = [
+        p for p in my_players
+        if p.get("position") in tradeable_pos and int(p.get("fc_value") or 0) >= 600
+    ][:12]
+
+    normalized_type = (deal_type or "all").strip().lower()
+    allow_1_1 = normalized_type in ("all", "1-for-1")
+    allow_2_1 = normalized_type in ("all", "2-for-1")
+    allow_1_2 = normalized_type in ("all", "1-for-2")
+
+    raw_candidates: list[dict[str, Any]] = []
+    fallback_candidates: list[dict[str, Any]] = []
+
+    def _evaluate_offer(
+        partner: dict[str, Any],
+        partner_players: list[dict[str, Any]],
+        partner_base_ppg: float,
+        send_list: list[dict[str, Any]],
+        recv_list: list[dict[str, Any]],
+        kind: str,
+    ) -> None:
+        send_val = sum(int(p.get("fc_value") or 0) for p in send_list)
+        recv_val = sum(int(p.get("fc_value") or 0) for p in recv_list)
+        if send_val <= 0 or recv_val <= 0:
+            return
+
+        # Skip redundant same-position-only 1-for-1 swaps unless value/tier clearly differs
+        if kind == "1-for-1" and send_list[0].get("position") == recv_list[0].get("position"):
+            return
+
+        bonus_me = _consolidation_bonus(recv_list, send_list)
+        bonus_partner = _consolidation_bonus(send_list, recv_list)
+        adj_me_gets = recv_val + bonus_me
+        adj_partner_gets = send_val + bonus_partner
+        net_val = adj_me_gets - adj_partner_gets
+        max_side = max(adj_me_gets, adj_partner_gets, 1)
+        pct_diff = (abs(net_val) / max_side) * 100.0
+
+        # Require genuinely realistic market fairness (<= 11% gap)
+        if pct_diff > 11.0:
+            return
+
+        send_ids = {p["player_id"] for p in send_list}
+        recv_ids = {p["player_id"] for p in recv_list}
+
+        my_after = [p for p in my_players if p["player_id"] not in send_ids] + recv_list
+        partner_after = [p for p in partner_players if p["player_id"] not in recv_ids] + send_list
+
+        my_after_ppg, _ = compute_optimal_lineup_ppg(my_after, roster_positions)
+        partner_after_ppg, _ = compute_optimal_lineup_ppg(partner_after, roster_positions)
+
+        my_ppg_delta = round(my_after_ppg - my_base_ppg, 1)
+        partner_ppg_delta = round(partner_after_ppg - partner_base_ppg, 1)
+
+        is_strict_win_win = (
+            my_ppg_delta >= 0.2
+            and partner_ppg_delta >= -0.4
+            and (my_ppg_delta + partner_ppg_delta) >= 0.6
+        )
+        # Fallback for stacked/top teams: very fair market deals (<= 7.5% gap) that preserve/upgrade
+        # roster value or consolidate 2-for-1 without tanking either starting lineup.
+        is_fair_consolidation = (
+            pct_diff <= 7.5
+            and my_ppg_delta >= -0.8
+            and partner_ppg_delta >= -0.5
+            and (kind == "2-for-1" or my_ppg_delta >= 0.0 or partner_ppg_delta >= 0.5)
+        )
+        if not is_strict_win_win and not is_fair_consolidation:
+            return
+
+        fairness_score = max(0.0, 100.0 - pct_diff * 4.5)
+        mutual_bonus = 3.0 if (my_ppg_delta > 0 and partner_ppg_delta > 0) else 0.0
+        # Reward upgrading into a detected team need
+        need_bonus = 1.5 if any(p.get("position") in team_profile["needs"] for p in recv_list) else 0.0
+        consolidation_pref = 1.2 if kind == "2-for-1" else 0.0
+        rank_score = (
+            min(my_ppg_delta, max(0.0, partner_ppg_delta)) * 2.5
+            + (my_ppg_delta + partner_ppg_delta) * 1.4
+            + mutual_bonus
+            + need_bonus
+            + consolidation_pref
+            + (fairness_score / 25.0)
+        )
+
+        verdict = "Fair Deal" if pct_diff <= 6.5 else (
+            f"Slight Edge to {my_team['team_name']}" if net_val > 0 else f"Slight Edge to {partner['team_name']}"
+        )
+
+        recv_positions = "/".join(dict.fromkeys(p["position"] for p in recv_list))
+        send_positions = "/".join(dict.fromkeys(p["position"] for p in send_list))
+        if partner_ppg_delta >= 0.2 and my_ppg_delta >= 0.2:
+            why = (
+                f"Win-win: boosts your starter PPG by +{my_ppg_delta:.1f} ({recv_positions}) "
+                f"while lifting {partner['team_name']} by +{partner_ppg_delta:.1f} PPG ({send_positions})."
+            )
+        elif kind == "2-for-1":
+            why = (
+                f"Consolidates depth into top-end {recv_positions} upside at fair market value "
+                f"({100 - round(pct_diff)}% match) while giving {partner['team_name']} two startable pieces."
+            )
+        elif my_ppg_delta >= 0.2:
+            why = (
+                f"Boosts your {recv_positions} starting lineup by +{my_ppg_delta:.1f} PPG "
+                f"at fair FantasyCalc market value ({100 - round(pct_diff)}% match)."
+            )
+        else:
+            why = (
+                f"Balanced {send_positions}-for-{recv_positions} roster rebalance "
+                f"({100 - round(pct_diff)}% FantasyCalc value match)."
+            )
+
+        offer_obj = {
+            "id": f"{partner['roster_id']}:{'+'.join(sorted(send_ids))}->{'+'.join(sorted(recv_ids))}",
+            "type": kind,
+            "score": round(rank_score, 3),
+            "fairness_pct": round(max(0.0, 100.0 - pct_diff), 1),
+            "verdict": verdict,
+            "why_it_works": why,
+            "partner": {
+                "roster_id": partner["roster_id"],
+                "team_name": partner["team_name"],
+                "display_name": partner["display_name"],
+                "avatar_url": partner.get("avatar_url"),
+                "rank": partner.get("rank"),
+                "value_rank": partner.get("value_rank"),
+            },
+            "you_send": send_list,
+            "you_receive": recv_list,
+            "send_value": send_val,
+            "receive_value": recv_val,
+            "net_value": net_val,
+            "your_ppg_before": my_base_ppg,
+            "your_ppg_after": my_after_ppg,
+            "your_ppg_delta": my_ppg_delta,
+            "partner_ppg_before": partner_base_ppg,
+            "partner_ppg_after": partner_after_ppg,
+            "partner_ppg_delta": partner_ppg_delta,
+        }
+        if is_strict_win_win:
+            raw_candidates.append(offer_obj)
+        else:
+            fallback_candidates.append(offer_obj)
+
+    for partner in teams:
+        pid = partner.get("roster_id")
+        if pid is None or pid == target_roster_id:
+            continue
+        if partner_roster_id is not None and pid != partner_roster_id:
+            continue
+
+        partner_players = partner.get("players") or []
+        partner_base_ppg, _ = compute_optimal_lineup_ppg(partner_players, roster_positions)
+        partner_pool = [
+            p for p in partner_players
+            if p.get("position") in tradeable_pos and int(p.get("fc_value") or 0) >= 600
+        ][:12]
+
+        # 1-for-1 positional swaps
+        if allow_1_1:
+            for a in my_pool:
+                for b in partner_pool:
+                    if abs(a["fc_value"] - b["fc_value"]) > max(a["fc_value"], b["fc_value"]) * 0.14:
+                        continue
+                    _evaluate_offer(partner, partner_players, partner_base_ppg, [a], [b], "1-for-1")
+
+        # 2-for-1 upgrades (you send 2 solid pieces for 1 higher-value player)
+        if allow_2_1 and len(my_pool) >= 2:
+            top_targets = partner_pool[:7]
+            my_pieces = my_pool[:9]
+            for b in top_targets:
+                target_val = b["fc_value"]
+                for i in range(len(my_pieces)):
+                    if my_pieces[i]["fc_value"] >= target_val * 0.95:
+                        continue
+                    for j in range(i + 1, len(my_pieces)):
+                        if my_pieces[j]["fc_value"] >= target_val * 0.95:
+                            continue
+                        pair_sum = my_pieces[i]["fc_value"] + my_pieces[j]["fc_value"]
+                        if pair_sum < target_val * 0.85 or pair_sum > target_val * 1.32:
+                            continue
+                        _evaluate_offer(
+                            partner,
+                            partner_players,
+                            partner_base_ppg,
+                            [my_pieces[i], my_pieces[j]],
+                            [b],
+                            "2-for-1",
+                        )
+
+        # 1-for-2 depth splits (you send 1 stud for 2 strong starters)
+        if allow_1_2 and len(partner_pool) >= 2:
+            my_studs = my_pool[:6]
+            partner_pieces = partner_pool[:9]
+            for a in my_studs:
+                stud_val = a["fc_value"]
+                for i in range(len(partner_pieces)):
+                    if partner_pieces[i]["fc_value"] >= stud_val * 0.95:
+                        continue
+                    for j in range(i + 1, len(partner_pieces)):
+                        if partner_pieces[j]["fc_value"] >= stud_val * 0.95:
+                            continue
+                        pair_sum = partner_pieces[i]["fc_value"] + partner_pieces[j]["fc_value"]
+                        if pair_sum < stud_val * 0.85 or pair_sum > stud_val * 1.32:
+                            continue
+                        _evaluate_offer(
+                            partner,
+                            partner_players,
+                            partner_base_ppg,
+                            [a],
+                            [partner_pieces[i], partner_pieces[j]],
+                            "1-for-2",
+                        )
+
+    raw_candidates.sort(key=lambda item: (-item["score"], -item["fairness_pct"]))
+    fallback_candidates.sort(key=lambda item: (-item["score"], -item["fairness_pct"]))
+    combined_candidates = raw_candidates if len(raw_candidates) >= 4 else (raw_candidates + fallback_candidates)
+
+    # Cap per partner (max 3 if scanning whole league) for great league-wide variety
+    per_partner_cap = max_results if partner_roster_id is not None else 3
+    partner_counts: dict[int, int] = {}
+    selected: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for cand in combined_candidates:
+        if cand["id"] in seen_ids:
+            continue
+        p_rid = cand["partner"]["roster_id"]
+        if partner_counts.get(p_rid, 0) >= per_partner_cap:
+            continue
+        seen_ids.add(cand["id"])
+        partner_counts[p_rid] = partner_counts.get(p_rid, 0) + 1
+        selected.append(cand)
+        if len(selected) >= max_results:
+            break
+
+    return {
+        "available": bool(calc_payload.get("available")),
+        "target_roster_id": target_roster_id,
+        "team": {
+            "roster_id": my_team["roster_id"],
+            "team_name": my_team["team_name"],
+            "display_name": my_team["display_name"],
+            "optimal_starter_ppg": my_base_ppg,
+            "value_rank": my_team.get("value_rank"),
+        },
+        "needs": team_profile["needs"],
+        "strengths": team_profile["strengths"],
+        "proposals": selected,
+        "settings": calc_payload.get("settings") or {},
+    }

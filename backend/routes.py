@@ -17,6 +17,7 @@
 #   - source=espn/yahoo/mfl/fleaflicker -> Live platform adapters (providers/*.py)
 # =============================================================================
 
+from concurrent.futures import ThreadPoolExecutor
 import math
 import re
 
@@ -44,6 +45,7 @@ from sleeper_client import (
     build_team_profiles,
     fetch_league_summary,
     fetch_league_weekly_matchups,
+    fetch_sleeper_trending_players,
     fetch_sleeper_weekly_projections,
     fetch_weeks_matchups,
     fetch_weeks_transactions,
@@ -2009,3 +2011,274 @@ def get_tuesday_recap():
         players_map=players_map,
     )
     return jsonify(recap)
+
+
+@api_bp.route('/api/trending-waivers', methods=['GET'])
+def get_trending_waivers():
+    """Return Sleeper's live 24h/48h/7d trending adds & drops filtered against league rosters."""
+    league_id = resolve_league_id()
+    raw_hours = (request.args.get("hours") or "24").strip()
+    try:
+        hours = int(raw_hours)
+    except ValueError:
+        hours = 24
+    hours = min((24, 48, 168), key=lambda h: abs(h - max(1, min(168, hours))))
+    force_refresh = request.args.get("refresh") in ("1", "true", "yes")
+
+    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+    standings, teams_by_roster = build_team_profiles(league_id)
+    raw_rosters = sleeper_get(f"/league/{league_id}/rosters")
+    if not isinstance(raw_rosters, list):
+        raw_rosters = []
+    players_map = get_nfl_players_map()
+
+    owner_by_pid: dict[str, dict] = {}
+    for roster in raw_rosters:
+        if not isinstance(roster, dict):
+            continue
+        rid = roster.get("roster_id")
+        team = teams_by_roster.get(rid) or {}
+        for pid in (
+            (roster.get("players") or [])
+            + (roster.get("reserve") or [])
+            + (roster.get("taxi") or [])
+        ):
+            if pid:
+                owner_by_pid[str(pid)] = {
+                    "roster_id": rid,
+                    "team_name": team.get("team_name") or f"Team {rid}",
+                    "display_name": team.get("display_name") or "",
+                }
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_adds = pool.submit(
+            fetch_sleeper_trending_players, "add", hours, 60, force_refresh
+        )
+        f_drops = pool.submit(
+            fetch_sleeper_trending_players, "drop", hours, 60, force_refresh
+        )
+        raw_adds = f_adds.result()
+        raw_drops = f_drops.result()
+
+    # Best-effort Boris Chen weekly tier lookup so trending gems show their consensus tier
+    pos_tier_lookup: dict = {}
+    flex_tier_lookup: dict = {}
+    try:
+        scoring_fmt = borischen_client.detect_scoring_format(league.get("scoring_settings") or {})
+        pos_tier_lookup, flex_tier_lookup, _ = borischen_client.lookup_player_tiers(scoring_fmt)
+    except Exception:  # noqa: BLE001
+        pos_tier_lookup, flex_tier_lookup = {}, {}
+
+    def _enrich(raw_items: list[dict]) -> list[dict]:
+        enriched = []
+        for idx, item in enumerate(raw_items, start=1):
+            pid = str(item["player_id"])
+            meta = players_map.get(pid) or {}
+            pos = (meta.get("position") or ("DEF" if pid.isalpha() else "")).upper()
+            if not pos:
+                pos = "FLEX"
+            name = meta.get("name") or meta.get("full_name") or pid
+            nfl_team = meta.get("team") or (pid if pos == "DEF" else None)
+            owner = owner_by_pid.get(pid)
+
+            norm_nm = borischen_client.norm_player_name(name)
+            tier_info = (
+                pos_tier_lookup.get((norm_nm, pos))
+                or (pos_tier_lookup.get((pid.lower(), "DEF")) if pos == "DEF" else None)
+                or flex_tier_lookup.get(norm_nm)
+            )
+            enriched.append({
+                "rank": idx,
+                "player_id": pid,
+                "name": name,
+                "position": pos,
+                "nfl_team": nfl_team,
+                "injury_status": meta.get("injury_status"),
+                "count": int(item.get("count") or 0),
+                "is_fa": owner is None,
+                "owner_roster_id": owner["roster_id"] if owner else None,
+                "owner_team": owner["team_name"] if owner else None,
+                "owner_display_name": owner["display_name"] if owner else None,
+                "boris_tier": tier_info.get("tier") if tier_info else None,
+            })
+        return enriched
+
+    all_adds = _enrich(raw_adds)
+    all_drops = _enrich(raw_drops)
+    available_adds = [p for p in all_adds if p["is_fa"]]
+
+    return jsonify({
+        "league_id": summary.get("league_id", league_id),
+        "league_name": summary.get("name"),
+        "lookback_hours": hours,
+        "available_adds_count": len(available_adds),
+        "available_adds": available_adds,
+        "all_adds": all_adds,
+        "all_drops": all_drops,
+    })
+
+
+@api_bp.route('/api/trade-finder', methods=['GET'])
+def get_auto_trade_finder():
+    """Scan all league rosters with FantasyCalc values to generate mutual win-win trade offers."""
+    league_id = resolve_league_id()
+    raw_rid = (request.args.get("roster_id") or "").strip()
+    try:
+        target_roster_id = int(raw_rid)
+    except ValueError as exc:
+        raise SleeperAPIError("Missing or invalid roster_id parameter", 400) from exc
+
+    raw_partner = (request.args.get("partner_roster_id") or "").strip()
+    partner_roster_id = None
+    if raw_partner:
+        try:
+            partner_roster_id = int(raw_partner)
+        except ValueError:
+            partner_roster_id = None
+
+    deal_type = (request.args.get("deal_type") or "all").strip().lower()
+
+    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+    standings, _ = build_team_profiles(league_id)
+    raw_rosters = sleeper_get(f"/league/{league_id}/rosters")
+    if not isinstance(raw_rosters, list):
+        raw_rosters = []
+    players_map = get_nfl_players_map()
+
+    settings = league.get("settings") or {}
+    playoff_week_start = int(settings.get("playoff_week_start") or 15)
+    regular_season_weeks = max(1, playoff_week_start - 1)
+    games_played = max(((t["wins"] + t["losses"] + t["ties"]) for t in standings), default=0)
+    completed_weeks = (
+        regular_season_weeks
+        if league.get("status") == "complete"
+        else min(regular_season_weeks, games_played)
+    )
+    weekly_data = (
+        fetch_weeks_matchups(league_id, list(range(1, completed_weeks + 1)))
+        if completed_weeks > 0
+        else {}
+    )
+
+    raw_dyn = request.args.get("is_dynasty")
+    is_dynasty_override = None
+    if raw_dyn is not None and raw_dyn != "":
+        is_dynasty_override = raw_dyn.strip().lower() in ("1", "true", "yes", "dynasty")
+
+    raw_qbs = request.args.get("num_qbs")
+    num_qbs_override = None
+    if raw_qbs is not None and raw_qbs != "":
+        try:
+            num_qbs_override = int(raw_qbs)
+        except ValueError:
+            num_qbs_override = None
+
+    ppr_override = request.args.get("ppr")
+
+    calc_payload = fantasycalc_client.build_trade_calculator_payload(
+        league_summary=summary,
+        league_raw=league,
+        standings=standings,
+        raw_rosters=raw_rosters,
+        players_map=players_map,
+        weekly_data=weekly_data,
+        is_dynasty_override=is_dynasty_override,
+        ppr_override=ppr_override,
+        num_qbs_override=num_qbs_override,
+    )
+    finder_payload = fantasycalc_client.find_fair_trades(
+        calc_payload=calc_payload,
+        target_roster_id=target_roster_id,
+        max_results=12,
+        partner_roster_id=partner_roster_id,
+        deal_type=deal_type,
+    )
+    finder_payload["league_id"] = summary.get("league_id", league_id)
+    finder_payload["league_name"] = summary.get("name")
+    return jsonify(finder_payload)
+
+
+@api_bp.route('/api/root-and-boo', methods=['GET'])
+def get_root_and_boo_hub():
+    """Aggregate all of a Sleeper user's active leagues into a Sunday Root & Boo Hub."""
+    username = (request.args.get("username") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", username):
+        raise SleeperAPIError("Invalid Sleeper username", 400)
+
+    raw_season = (request.args.get("season") or "").strip()
+    auto_fallback = not raw_season or request.args.get("auto_fallback") in ("1", "true", "yes")
+    season = raw_season or "2026"
+    if not re.fullmatch(r"\d{4}", season):
+        raise SleeperAPIError("Invalid season year", 400)
+
+    raw_week = (request.args.get("week") or "").strip()
+    requested_week = None
+    if raw_week:
+        try:
+            requested_week = max(1, min(18, int(raw_week)))
+        except ValueError as exc:
+            raise SleeperAPIError("Invalid week parameter", 400) from exc
+
+    user = sleeper_get(f"/user/{username}")
+    if not isinstance(user, dict) or not user.get("user_id"):
+        raise SleeperAPIError("Sleeper user not found", 404)
+
+    user_id = str(user["user_id"])
+    leagues_raw = sleeper_get(f"/user/{user_id}/leagues/nfl/{season}")
+    if not isinstance(leagues_raw, list):
+        leagues_raw = []
+
+    resolved_season = season
+    if not leagues_raw and auto_fallback:
+        for fallback_year in range(int(season) - 1, max(2020, int(season) - 3), -1):
+            candidate = sleeper_get(f"/user/{user_id}/leagues/nfl/{fallback_year}")
+            if isinstance(candidate, list) and candidate:
+                leagues_raw = candidate
+                resolved_season = str(fallback_year)
+                break
+
+    # Cap at 12 leagues so mega-portfolio users stay snappy & gentle on Sleeper's API
+    target_leagues = [lg for lg in leagues_raw if isinstance(lg, dict) and lg.get("league_id")][:12]
+    players_map = get_nfl_players_map()
+
+    def _fetch_bundle(lg: dict) -> tuple[str, dict | None]:
+        lid = str(lg["league_id"])
+        lg_settings = lg.get("settings") or {}
+        week_to_load = requested_week or max(1, min(18, int(lg_settings.get("leg") or 1)))
+        try:
+            rosters = sleeper_get(f"/league/{lid}/rosters")
+            users_list = sleeper_get(f"/league/{lid}/users")
+            matchups = sleeper_get(f"/league/{lid}/matchups/{week_to_load}")
+            return lid, {
+                "week": week_to_load,
+                "avatar_url": build_avatar_url(lg.get("avatar")),
+                "rosters": rosters if isinstance(rosters, list) else [],
+                "users": users_list if isinstance(users_list, list) else [],
+                "matchups": matchups if isinstance(matchups, list) else [],
+            }
+        except SleeperAPIError:
+            return lid, None
+
+    league_bundles: dict[str, dict] = {}
+    if target_leagues:
+        with ThreadPoolExecutor(max_workers=min(6, len(target_leagues))) as pool:
+            for lid, bundle in pool.map(_fetch_bundle, target_leagues):
+                if bundle is not None:
+                    league_bundles[lid] = bundle
+
+    user_obj = {
+        "user_id": user_id,
+        "username": user.get("username"),
+        "display_name": user.get("display_name") or user.get("username"),
+        "avatar_url": build_avatar_url(user.get("avatar")),
+    }
+    hub = analytics.build_root_and_boo_hub(
+        user=user_obj,
+        season=resolved_season,
+        leagues_raw=target_leagues,
+        league_bundles=league_bundles,
+        players_map=players_map,
+        requested_week=requested_week,
+    )
+    hub["total_leagues_found"] = len(leagues_raw)
+    return jsonify(hub)
