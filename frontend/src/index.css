@@ -2184,6 +2184,86 @@ tr:last-child td {
   width: 80%;
 }
 
+.trend-svg-stage {
+  position: relative;
+  width: 100%;
+}
+
+.trend-hit-target {
+  cursor: pointer;
+}
+
+.trend-tooltip {
+  position: absolute;
+  pointer-events: none;
+  z-index: 20;
+  min-width: 170px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transform: translate(12px, calc(-100% - 10px));
+  font-size: 0.78rem;
+  color: var(--text);
+}
+
+.trend-tooltip.flip-x {
+  transform: translate(calc(-100% - 12px), calc(-100% - 10px));
+}
+
+.trend-tooltip.flip-y {
+  transform: translate(12px, 12px);
+}
+
+.trend-tooltip.flip-x.flip-y {
+  transform: translate(calc(-100% - 12px), 12px);
+}
+
+.trend-tooltip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+
+.trend-tooltip-body {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+
+.trend-tooltip-body strong {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-tooltip-meta {
+  margin-top: 3px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.trend-legend-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.trend-legend-btn:hover,
+.trend-legend-btn.active {
+  border-color: var(--border);
+  background: var(--panel-2);
+}
+
 .wrapped-split-title {
   font-size: 0.72rem;
   font-weight: 800;
