@@ -1592,3 +1592,429 @@ tr:last-child td {
   text-align: right;
   min-width: 0;
 }
+
+/* Season Wrapped (Shame & Accolades) */
+.wrapped-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.wrapped-kpi-grid {
+  margin-top: 14px;
+}
+
+.wrapped-btn-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.btn-xs {
+  padding: 5px 10px;
+  font-size: 0.76rem;
+  border-radius: 6px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.wrapped-slides-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  gap: 18px;
+}
+
+.wrapped-slide-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.wrapped-slide-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.wrapped-cat-badge {
+  background: var(--gold-soft);
+  color: var(--gold);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  white-space: nowrap;
+}
+
+.wrapped-mirror-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 680px) {
+  .wrapped-mirror-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wrapped-side {
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wrapped-slide-card .team-cell,
+.wrapped-manager-card .team-cell,
+.wrapped-award-card .team-cell {
+  min-width: 0;
+}
+
+.wrapped-slide-card .team-cell > div,
+.wrapped-manager-card .team-cell > div,
+.wrapped-award-card .team-cell > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.wrapped-slide-card .team-name,
+.wrapped-slide-card .manager-name,
+.wrapped-manager-card .team-name,
+.wrapped-manager-card .manager-name,
+.wrapped-award-card .team-name,
+.wrapped-award-card .manager-name {
+  overflow-wrap: anywhere;
+}
+
+.wrapped-side-accolade {
+  border-top: 2px solid var(--accent);
+}
+
+.wrapped-side-shame {
+  border-top: 2px solid var(--danger);
+}
+
+.wrapped-side-cursed {
+  border-top: 2px solid var(--secondary);
+}
+
+.wrapped-side-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.wrapped-side-stat {
+  font-size: 1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.cursed-text {
+  color: var(--secondary);
+}
+
+.wrapped-side-receipt {
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.wrapped-managers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+}
+
+.wrapped-manager-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wrapped-tone-accolade {
+  border-top: 3px solid var(--accent);
+}
+
+.wrapped-tone-shame {
+  border-top: 3px solid var(--danger);
+}
+
+.wrapped-tone-cursed {
+  border-top: 3px solid var(--secondary);
+}
+
+.wrapped-manager-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.wrapped-archetype-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.wrapped-archetype-pill.tone-accolade {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wrapped-archetype-pill.tone-shame {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.wrapped-archetype-pill.tone-cursed {
+  background: var(--secondary-soft);
+  color: var(--secondary);
+}
+
+.wrapped-archetype-tagline {
+  font-size: 0.84rem;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.wrapped-ai-pill {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--secondary-soft);
+  color: var(--secondary);
+}
+
+.wrapped-template-pill {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.wrapped-ai-hint {
+  margin-top: 4px;
+  font-size: 0.76rem;
+}
+
+.wrapped-manager-narrative {
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--secondary);
+  border-radius: 7px;
+  padding: 9px 11px;
+}
+
+.wrapped-narrative-label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--secondary);
+  margin-bottom: 4px;
+}
+
+.wrapped-split-box {
+  border-radius: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+}
+
+.wrapped-split-accolade {
+  background: var(--accent-soft);
+}
+
+.wrapped-split-shame {
+  background: var(--danger-soft);
+}
+
+.wrapped-split-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+
+.wrapped-split-box ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+
+.wrapped-manager-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.week-pill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.wrapped-weekly-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 14px;
+}
+
+.wrapped-award-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wrapped-polarity-accolade {
+  border-top: 3px solid var(--accent);
+}
+
+.wrapped-polarity-shame {
+  border-top: 3px solid var(--danger);
+}
+
+.wrapped-polarity-cursed {
+  border-top: 3px solid var(--secondary);
+}
+
+.wrapped-award-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wrapped-award-eyebrow {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.wrapped-award-eyebrow.polarity-accolade {
+  color: var(--accent);
+}
+
+.wrapped-award-eyebrow.polarity-shame {
+  color: var(--danger);
+}
+
+.wrapped-award-eyebrow.polarity-cursed {
+  color: var(--secondary);
+}
+
+.wrapped-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wrapped-repeat-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.wrapped-stat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wrapped-stat-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+}
+
+.wrapped-receipt-box {
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.wrapped-receipt-label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 0.05em;
+  margin-bottom: 2px;
+}
+
+.wrapped-receipt-text {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.wrapped-blurb {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.wrapped-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}

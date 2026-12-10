@@ -1,0 +1,1513 @@
+"""Season-End Wrapped compiler: Shame & Accolades ledger, archetypes, and group-chat digests."""
+
+from collections import defaultdict
+from statistics import median
+from typing import Any
+
+from .lineups import NON_STARTER_SLOTS, SLOT_ELIGIBILITY, compute_optimal_lineup_points
+from .transactions import compute_best_pickups
+
+AWARD_CATALOG: dict[str, dict[str, str]] = {
+    "top_scorer": {
+        "badge_title": "WEEKLY JUGGERNAUT",
+        "polarity": "accolade",
+        "emoji": "🔥",
+        "short_label": "Top Scorer",
+    },
+    "optimal_coach": {
+        "badge_title": "MASTER TACTICIAN",
+        "polarity": "accolade",
+        "emoji": "🧠",
+        "short_label": "Optimal Coach",
+    },
+    "clutch_win": {
+        "badge_title": "ICE IN THEIR VEINS",
+        "polarity": "accolade",
+        "emoji": "🧊",
+        "short_label": "Clutch Win",
+    },
+    "waiver_gem": {
+        "badge_title": "WAIVER WIRE SNIPER",
+        "polarity": "accolade",
+        "emoji": "💎",
+        "short_label": "Waiver Gem",
+    },
+    "one_swap_loss": {
+        "badge_title": "ONE-SWAP TRAGEDY",
+        "polarity": "shame",
+        "emoji": "🤦",
+        "short_label": "One-Swap Loss",
+    },
+    "optimal_gap_leader": {
+        "badge_title": "BENCHWARMER CROWN",
+        "polarity": "shame",
+        "emoji": "🪑",
+        "short_label": "Bench Blunder",
+    },
+    "lowest_scorer": {
+        "badge_title": "WEEKLY TOILET TROPHY",
+        "polarity": "shame",
+        "emoji": "🚽",
+        "short_label": "Lowest Score",
+    },
+    "ugly_win": {
+        "badge_title": "FRAUD ALERT",
+        "polarity": "shame",
+        "emoji": "🎭",
+        "short_label": "Ugly Win",
+    },
+    "asleep_at_the_wheel": {
+        "badge_title": "ASLEEP AT THE WHEEL",
+        "polarity": "shame",
+        "emoji": "💤",
+        "short_label": "0-Pt / Empty Start",
+    },
+    "faab_burn": {
+        "badge_title": "FAAB GRAVEYARD",
+        "polarity": "shame",
+        "emoji": "💸",
+        "short_label": "FAAB Burn",
+    },
+    "schedule_victim": {
+        "badge_title": "THE SCHEDULE VICTIM",
+        "polarity": "cursed",
+        "emoji": "🕯️",
+        "short_label": "Schedule Victim",
+    },
+    "heartbreaker": {
+        "badge_title": "HEARTBREAKER LOSS",
+        "polarity": "cursed",
+        "emoji": "💔",
+        "short_label": "Heartbreaker",
+    },
+}
+
+SKILL_POSITIONS = {"QB", "RB", "WR", "TE"}
+VALID_TONES = {"chill", "roast", "savage"}
+
+
+def _player_meta(players_map: dict[str, dict], pid: str) -> tuple[str, str]:
+    info = players_map.get(pid) or {}
+    name = info.get("name") or pid
+    pos = info.get("position") or ("DEF" if pid.isalpha() else "OTHER")
+    return name, pos
+
+
+def _starter_slot_pairs(
+    roster_positions: list[str],
+    starters_raw: list[Any],
+    players_map: dict[str, dict],
+) -> list[tuple[str, str]]:
+    active_slots = [
+        slot for slot in (roster_positions or [])
+        if slot not in NON_STARTER_SLOTS and slot in SLOT_ELIGIBILITY
+    ]
+    raw_list = [str(pid) if pid else "0" for pid in (starters_raw or [])]
+    if active_slots and len(active_slots) == len(raw_list):
+        return list(zip(active_slots, raw_list))
+
+    pairs: list[tuple[str, str]] = []
+    for pid in raw_list:
+        if pid == "0":
+            pairs.append(("FLEX", "0"))
+        else:
+            _, pos = _player_meta(players_map, pid)
+            pairs.append((pos if pos in SLOT_ELIGIBILITY else "FLEX", pid))
+    return pairs
+
+
+def compute_one_swap_loss(
+    roster_positions: list[str],
+    entry: dict[str, Any],
+    players_map: dict[str, dict],
+    margin: float,
+) -> dict[str, Any] | None:
+    """Return the biggest legal single starter<->bench swap that would have flipped a loss into a win."""
+    if margin >= 0:
+        return None
+
+    players_points = entry.get("players_points") or {}
+    starters_raw = entry.get("starters") or []
+    if not players_points or not starters_raw:
+        return None
+
+    starter_pairs = _starter_slot_pairs(roster_positions, starters_raw, players_map)
+    starter_ids = {pid for _, pid in starter_pairs if pid != "0"}
+
+    bench_candidates: list[tuple[str, str, str, float]] = []
+    for raw_pid, raw_pts in players_points.items():
+        pid = str(raw_pid)
+        if pid in starter_ids or pid == "0":
+            continue
+        b_name, b_pos = _player_meta(players_map, pid)
+        bench_candidates.append((pid, b_name, b_pos, round(float(raw_pts or 0.0), 2)))
+
+    if not bench_candidates:
+        return None
+
+    needed = abs(margin)
+    best_swap: dict[str, Any] | None = None
+
+    for slot, s_pid in starter_pairs:
+        eligible = SLOT_ELIGIBILITY.get(slot, set())
+        if s_pid == "0":
+            s_name, s_pts = "Empty Slot", 0.0
+        else:
+            s_name, _ = _player_meta(players_map, s_pid)
+            s_pts = round(float(players_points.get(s_pid) or 0.0), 2)
+
+        for b_pid, b_name, b_pos, b_pts in bench_candidates:
+            if b_pos not in eligible:
+                continue
+            swing = round(b_pts - s_pts, 2)
+            if swing <= needed:
+                continue
+            if best_swap is None or swing > best_swap["swing"]:
+                best_swap = {
+                    "slot": slot,
+                    "starter_id": s_pid,
+                    "starter_name": s_name,
+                    "starter_points": s_pts,
+                    "bench_id": b_pid,
+                    "bench_name": b_name,
+                    "bench_points": b_pts,
+                    "swing": swing,
+                    "flipped_margin": round(margin + swing, 2),
+                    "receipt": f"Started {s_name} ({s_pts:.2f}) over {b_name} ({b_pts:.2f})",
+                }
+    return best_swap
+
+
+def _find_best_dud_swap(
+    roster_positions: list[str],
+    entry: dict[str, Any],
+    players_map: dict[str, dict],
+) -> dict[str, Any] | None:
+    """Return the widest single starter<->bench point gap on a roster for receipt context."""
+    players_points = entry.get("players_points") or {}
+    starters_raw = entry.get("starters") or []
+    if not players_points or not starters_raw:
+        return None
+
+    starter_pairs = _starter_slot_pairs(roster_positions, starters_raw, players_map)
+    starter_ids = {pid for _, pid in starter_pairs if pid != "0"}
+
+    bench_candidates = []
+    for raw_pid, raw_pts in players_points.items():
+        pid = str(raw_pid)
+        if pid in starter_ids or pid == "0":
+            continue
+        b_name, b_pos = _player_meta(players_map, pid)
+        bench_candidates.append((pid, b_name, b_pos, round(float(raw_pts or 0.0), 2)))
+
+    best: dict[str, Any] | None = None
+    for slot, s_pid in starter_pairs:
+        eligible = SLOT_ELIGIBILITY.get(slot, set())
+        if s_pid == "0":
+            s_name, s_pts = "Empty Slot", 0.0
+        else:
+            s_name, _ = _player_meta(players_map, s_pid)
+            s_pts = round(float(players_points.get(s_pid) or 0.0), 2)
+        for b_pid, b_name, b_pos, b_pts in bench_candidates:
+            if b_pos not in eligible:
+                continue
+            swing = round(b_pts - s_pts, 2)
+            if swing <= 0:
+                continue
+            if best is None or swing > best["swing"]:
+                best = {
+                    "slot": slot,
+                    "starter_name": s_name,
+                    "starter_points": s_pts,
+                    "bench_name": b_name,
+                    "bench_points": b_pts,
+                    "swing": swing,
+                    "receipt": f"Started {s_name} ({s_pts:.2f}) over {b_name} ({b_pts:.2f})",
+                }
+    return best
+
+
+def _find_zero_point_starters(
+    entry: dict[str, Any],
+    players_map: dict[str, dict],
+) -> list[dict[str, str]]:
+    """Identify empty starter slots or skill-position starters (QB/RB/WR/TE) who posted <= 0.0."""
+    players_points = entry.get("players_points") or {}
+    starters_raw = entry.get("starters") or []
+    if not starters_raw:
+        return []
+
+    zeros: list[dict[str, str]] = []
+    for raw_pid in starters_raw:
+        pid = str(raw_pid) if raw_pid else "0"
+        if pid == "0":
+            zeros.append({"player_id": "0", "name": "Empty Slot", "position": "SLOT", "points": "0.00"})
+            continue
+        name, pos = _player_meta(players_map, pid)
+        pts = float(players_points.get(pid) or 0.0)
+        if pos in SKILL_POSITIONS and pts <= 0.0:
+            zeros.append({"player_id": pid, "name": name, "position": pos, "points": f"{pts:.2f}"})
+    return zeros
+
+
+ARCHETYPE_CATALOG: list[dict[str, str]] = [
+    {
+        "id": "juggernaut",
+        "title": "The Juggernaut",
+        "tagline": "Drafted right, coached tight, terrified the league.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "lucky_fraud",
+        "title": "The Lucky Fraud",
+        "tagline": "Your schedule carried you harder than your RB1.",
+        "badge_tone": "shame",
+    },
+    {
+        "id": "cursed_contender",
+        "title": "The Cursed Contender",
+        "tagline": "Playoff-caliber roster trapped in a haunted schedule.",
+        "badge_tone": "cursed",
+    },
+    {
+        "id": "self_saboteur",
+        "title": "The Self-Saboteur",
+        "tagline": "Your toughest opponent all year was your own bench.",
+        "badge_tone": "shame",
+    },
+    {
+        "id": "waiver_shark",
+        "title": "The Waiver Shark",
+        "tagline": "Built half a starting lineup from Tuesday night scraps.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "lineup_surgeon",
+        "title": "The Lineup Surgeon",
+        "tagline": "Barely left a single point on the bench all season.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "bench_baron",
+        "title": "The Bench Baron",
+        "tagline": "Your bench could have made the playoffs on its own.",
+        "badge_tone": "shame",
+    },
+    {
+        "id": "rollercoaster",
+        "title": "The Rollercoaster",
+        "tagline": "150 one week, 70 the next — pure chaos every Sunday.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "cardiac_kid",
+        "title": "The Cardiac Kid",
+        "tagline": "Lives for nail-biters and steals games at the buzzer.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "heartbreak_kid",
+        "title": "The Heartbreak Kid",
+        "tagline": "Always one garbage-time catch away from happiness.",
+        "badge_tone": "cursed",
+    },
+    {
+        "id": "glass_cannon",
+        "title": "The Glass Cannon",
+        "tagline": "Scores in bunches, gives up points even faster.",
+        "badge_tone": "cursed",
+    },
+    {
+        "id": "metronome",
+        "title": "The Metronome",
+        "tagline": "Same reliable output every Sunday, rain or shine.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "tank_commander",
+        "title": "The Tank Commander",
+        "tagline": "Eyes locked firmly on next year's draft lottery.",
+        "badge_tone": "shame",
+    },
+    {
+        "id": "dark_horse",
+        "title": "The Dark Horse",
+        "tagline": "Flew under the radar while quietly stacking wins.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "paper_tiger",
+        "title": "The Paper Tiger",
+        "tagline": "Flashed huge weekly ceilings without the record to match.",
+        "badge_tone": "shame",
+    },
+    {
+        "id": "chaotic_neutral",
+        "title": "The Chaotic Neutral",
+        "tagline": "Zero predictability, maximum group-chat entertainment.",
+        "badge_tone": "accolade",
+    },
+]
+_ARCHETYPE_BY_ID: dict[str, dict[str, str]] = {a["id"]: a for a in ARCHETYPE_CATALOG}
+
+
+def classify_manager_archetype(stats: dict[str, Any]) -> dict[str, str]:
+    """Deterministically assign a Season Wrapped archetype from win luck, efficiency, and shame."""
+    actual_pct = float(stats.get("actual_win_pct") or 0.0)
+    all_play_pct = float(stats.get("all_play_win_pct") or 0.0)
+    efficiency_pct = float(stats.get("efficiency_pct") or 0.0)
+    shame_count = int(stats.get("shame_count") or 0)
+    waiver_pts = float(stats.get("waiver_starter_points") or 0.0)
+    luck_delta = actual_pct - all_play_pct
+
+    if all_play_pct >= 62.0 and efficiency_pct >= 90.0:
+        return dict(_ARCHETYPE_BY_ID["juggernaut"])
+    if luck_delta >= 12.0:
+        return dict(_ARCHETYPE_BY_ID["lucky_fraud"])
+    if luck_delta <= -12.0:
+        return dict(_ARCHETYPE_BY_ID["cursed_contender"])
+    if shame_count >= 4 or (efficiency_pct > 0 and efficiency_pct < 83.0):
+        return dict(_ARCHETYPE_BY_ID["self_saboteur"])
+    if waiver_pts >= 100.0:
+        return dict(_ARCHETYPE_BY_ID["waiver_shark"])
+    return dict(_ARCHETYPE_BY_ID["chaotic_neutral"])
+
+
+def assign_unique_manager_archetypes(
+    team_stats_by_rid: dict[int, dict[str, Any]],
+) -> dict[int, dict[str, str]]:
+    """Assign each manager in the league a unique archetype based on best statistical fit."""
+    if not team_stats_by_rid:
+        return {}
+
+    rids = sorted(team_stats_by_rid.keys())
+
+    def _norm(key: str, val: float, invert: bool = False) -> float:
+        vals = [float(team_stats_by_rid[r].get(key) or 0.0) for r in rids]
+        lo, hi = min(vals), max(vals)
+        if hi - lo < 1e-9:
+            return 0.5
+        score = (val - lo) / (hi - lo)
+        return (1.0 - score) if invert else score
+
+    scored_pairs: list[tuple[float, int, str]] = []
+    for rid in rids:
+        s = team_stats_by_rid[rid]
+        actual_pct = float(s.get("actual_win_pct") or 0.0)
+        ap_pct = float(s.get("all_play_win_pct") or 0.0)
+        eff_pct = float(s.get("efficiency_pct") or 0.0)
+        shame_cnt = float(s.get("shame_count") or 0.0)
+        waiver_pts = float(s.get("waiver_starter_points") or 0.0)
+        bench_lost = float(s.get("bench_points_lost") or 0.0)
+        one_swap = float(s.get("one_swap_losses") or 0.0)
+        sched_victims = float(s.get("schedule_victims") or 0.0)
+        swing = float(s.get("score_swing") or 0.0)
+        best_wk = float(s.get("best_week_points") or 0.0)
+        has_clutch = 1.0 if s.get("has_clutch_win") else 0.0
+        has_heartbreaker = 1.0 if s.get("has_heartbreaker") else 0.0
+        pf = float(s.get("fpts") or 0.0)
+        pa = float(s.get("fpts_against") or 0.0)
+        luck_delta = actual_pct - ap_pct
+
+        affinities: dict[str, float] = {
+            "juggernaut": (
+                0.55 * _norm("all_play_win_pct", ap_pct)
+                + 0.30 * _norm("actual_win_pct", actual_pct)
+                + 0.15 * _norm("efficiency_pct", eff_pct)
+                + (0.35 if ap_pct >= 60.0 and eff_pct >= 88.0 else 0.0)
+            ),
+            "lucky_fraud": (
+                0.85 * _norm("luck_delta", luck_delta)
+                + 0.15 * _norm("actual_win_pct", actual_pct)
+                + (0.35 if luck_delta >= 10.0 else -0.4 if luck_delta <= 0 else 0.0)
+            ),
+            "cursed_contender": (
+                0.65 * _norm("luck_delta", luck_delta, invert=True)
+                + 0.20 * _norm("all_play_win_pct", ap_pct)
+                + 0.15 * _norm("schedule_victims", sched_victims)
+                + (0.35 if luck_delta <= -10.0 else -0.4 if luck_delta >= 0 else 0.0)
+            ),
+            "self_saboteur": (
+                0.50 * _norm("efficiency_pct", eff_pct, invert=True)
+                + 0.30 * _norm("shame_count", shame_cnt)
+                + 0.20 * _norm("one_swap_losses", one_swap)
+                + (0.25 if shame_cnt >= 3 or (eff_pct > 0 and eff_pct < 85.0) else 0.0)
+            ),
+            "waiver_shark": (
+                0.85 * _norm("waiver_starter_points", waiver_pts)
+                + 0.15 * _norm("actual_win_pct", actual_pct)
+                + (0.25 if waiver_pts >= 80.0 else -0.3 if waiver_pts <= 0 else 0.0)
+            ),
+            "lineup_surgeon": (
+                0.70 * _norm("efficiency_pct", eff_pct)
+                + 0.30 * _norm("bench_points_lost", bench_lost, invert=True)
+                + (0.20 if eff_pct >= 90.0 else 0.0)
+            ),
+            "bench_baron": (
+                0.70 * _norm("bench_points_lost", bench_lost)
+                + 0.30 * _norm("efficiency_pct", eff_pct, invert=True)
+            ),
+            "rollercoaster": (
+                0.80 * _norm("score_swing", swing)
+                + 0.20 * _norm("best_week_points", best_wk)
+            ),
+            "cardiac_kid": (
+                0.45 * has_clutch
+                + 0.35 * _norm("actual_win_pct", actual_pct)
+                + 0.20 * _norm("luck_delta", luck_delta)
+            ),
+            "heartbreak_kid": (
+                0.45 * has_heartbreaker
+                + 0.35 * _norm("one_swap_losses", one_swap)
+                + 0.20 * _norm("schedule_victims", sched_victims)
+            ),
+            "glass_cannon": (
+                0.50 * _norm("fpts", pf)
+                + 0.50 * _norm("fpts_against", pa)
+            ),
+            "metronome": (
+                0.75 * _norm("score_swing", swing, invert=True)
+                + 0.25 * _norm("efficiency_pct", eff_pct)
+            ),
+            "tank_commander": (
+                0.60 * _norm("actual_win_pct", actual_pct, invert=True)
+                + 0.40 * _norm("all_play_win_pct", ap_pct, invert=True)
+                + (0.25 if actual_pct <= 35.0 else -0.35 if actual_pct >= 55.0 else 0.0)
+            ),
+            "dark_horse": (
+                0.55 * _norm("actual_win_pct", actual_pct)
+                + 0.25 * _norm("shame_count", shame_cnt, invert=True)
+                + 0.20 * _norm("fpts", pf)
+            ),
+            "paper_tiger": (
+                0.55 * _norm("best_week_points", best_wk)
+                + 0.45 * _norm("actual_win_pct", actual_pct, invert=True)
+            ),
+            "chaotic_neutral": (
+                0.50 * _norm("score_swing", swing)
+                + 0.25 * (1.0 - abs(actual_pct - 50.0) / 50.0)
+                + 0.25 * _norm("shame_count", shame_cnt)
+            ),
+        }
+
+        for arch_id, score in affinities.items():
+            scored_pairs.append((score, rid, arch_id))
+
+    scored_pairs.sort(key=lambda item: (-item[0], item[1], item[2]))
+
+    assigned: dict[int, dict[str, str]] = {}
+    used_arch_ids: set[str] = set()
+    for _, rid, arch_id in scored_pairs:
+        if rid in assigned or arch_id in used_arch_ids:
+            continue
+        assigned[rid] = dict(_ARCHETYPE_BY_ID[arch_id])
+        used_arch_ids.add(arch_id)
+        if len(assigned) == len(rids):
+            break
+
+    # Safety fallback if a league has more teams than catalog entries
+    for idx, rid in enumerate(rids):
+        if rid not in assigned:
+            base = dict(ARCHETYPE_CATALOG[idx % len(ARCHETYPE_CATALOG)])
+            assigned[rid] = base
+
+    return assigned
+
+
+def _build_manager_fallback_blurb(
+    display_name: str,
+    record_str: str,
+    ap_str: str,
+    eff_pct: float,
+    bench_lost: float,
+    one_swap_losses: int,
+    luck_wins: float,
+    archetype: dict[str, str],
+    tone: str,
+) -> str:
+    """Deterministic personalized summary for Manager Wrapped Cards when no chat model key is set."""
+    if tone == "chill":
+        return (
+            f"{display_name} finished {record_str} ({ap_str} All-Play) with {eff_pct:.1f}% lineup efficiency. "
+            f"Left {bench_lost:.1f} points on the bench across the season ({luck_wins:+.2f} schedule luck)."
+        )
+    if tone == "savage":
+        swap_line = (
+            f" Somehow coughed up {one_swap_losses} One-Swap Loss(es) too."
+            if one_swap_losses > 0
+            else ""
+        )
+        return (
+            f"{display_name} earned \"{archetype['title']}\" after going {record_str} ({ap_str} All-Play, {luck_wins:+.2f} luck). "
+            f"Stranded {bench_lost:.1f} points on the bench at {eff_pct:.1f}% efficiency.{swap_line}"
+        )
+    swap_line = (
+        f" Including {one_swap_losses} One-Swap Loss(es) left on the table."
+        if one_swap_losses > 0
+        else ""
+    )
+    return (
+        f"{display_name} posted a {record_str} record ({ap_str} All-Play) at {eff_pct:.1f}% efficiency, "
+        f"leaving {bench_lost:.1f} points on the bench ({luck_wins:+.2f} luck).{swap_line}"
+    )
+
+
+def _format_blurb(
+    award_key: str,
+    tone: str,
+    manager: str,
+    receipt: str,
+    metric_value: float,
+    season_count: int,
+    streak: int,
+) -> str:
+    """Generate a concise, strictly grounded 1–2 sentence blurb in the requested tone."""
+    repeat_note = (
+        f" That's {season_count}x on the season" if season_count >= 2 else ""
+    )
+    streak_note = f" ({streak} weeks straight!)" if streak >= 2 else ""
+
+    if award_key == "one_swap_loss":
+        if tone == "chill":
+            return f"{manager} came up just short — a single bench swap would have flipped the week ({receipt}).{repeat_note}{streak_note}"
+        if tone == "savage":
+            return f"{manager} coached themselves straight into an L ({receipt}).{repeat_note}{streak_note} Auto-set would have cleared this."
+        return f"{manager} threw away a win with one bad start/sit call: {receipt}.{repeat_note}{streak_note}"
+
+    if award_key == "optimal_gap_leader":
+        if tone == "chill":
+            return f"{manager} left {metric_value:.2f} points on the bench this week — plenty of firepower waiting in reserve.{repeat_note}{streak_note}"
+        if tone == "savage":
+            return f"{manager} stranded {metric_value:.2f} points on the pine ({receipt}).{repeat_note}{streak_note} Their bench out-coached them."
+        return f"{manager} wasted {metric_value:.2f} bench points ({receipt}).{repeat_note}{streak_note}"
+
+    if award_key == "lowest_scorer":
+        if tone == "chill":
+            return f"Tough week for {manager} with {metric_value:.2f} points — nowhere to go but up.{repeat_note}{streak_note}"
+        if tone == "savage":
+            return f"{manager} dropped a league-worst {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note} Bye weeks put up a better fight."
+        return f"{manager} claimed the weekly basement at {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note}"
+
+    if award_key == "ugly_win":
+        if tone == "chill":
+            return f"{manager} grinded out a win with {metric_value:.2f} points — sometimes surviving is enough.{repeat_note}"
+        if tone == "savage":
+            return f"{manager} committed daylight robbery, winning with just {metric_value:.2f} points ({receipt}).{repeat_note} Pure schedule fraud."
+        return f"{manager} escaped with an ugly W on {metric_value:.2f} points ({receipt}).{repeat_note}"
+
+    if award_key == "asleep_at_the_wheel":
+        if tone == "chill":
+            return f"{manager} ran into a zero-point lineup spot ({receipt}).{repeat_note}"
+        if tone == "savage":
+            return f"{manager} literally left a goose egg in the starting lineup ({receipt}).{repeat_note} Check your phone on Sunday morning."
+        return f"{manager} started a zero-point spot ({receipt}).{repeat_note}"
+
+    if award_key == "faab_burn":
+        if tone == "chill":
+            return f"{manager} spent ${int(metric_value)} FAAB for a quiet debut ({receipt}).{repeat_note}"
+        if tone == "savage":
+            return f"{manager} lit ${int(metric_value)} of FAAB on fire ({receipt}).{repeat_note} That receipt belongs in a museum."
+        return f"{manager} burned ${int(metric_value)} FAAB on {receipt}.{repeat_note}"
+
+    if award_key == "schedule_victim":
+        if tone == "chill":
+            return f"Brutal schedule draw for {manager}: {receipt} and still took the L.{repeat_note}{streak_note}"
+        if tone == "savage":
+            return f"Fantasy gods hate {manager} — {receipt} and somehow still walked away 0-1 on the week.{repeat_note}{streak_note}"
+        return f"Peak bad beat for {manager}: {receipt}, yet still stuck with a loss.{repeat_note}{streak_note}"
+
+    if award_key == "heartbreaker":
+        if tone == "chill":
+            return f"{manager} lost by a razor-thin {metric_value:.2f} points ({receipt}).{repeat_note}"
+        if tone == "savage":
+            return f"{manager} got their heart ripped out by {metric_value:.2f} points ({receipt}).{repeat_note} One stat correction away from sanity."
+        return f"{manager} suffered a {metric_value:.2f}-point heartbreaker ({receipt}).{repeat_note}"
+
+    if award_key == "top_scorer":
+        return f"{manager} paced the entire league with {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note}"
+    if award_key == "optimal_coach":
+        return f"{manager} hit {metric_value:.1f}% lineup efficiency ({receipt}).{repeat_note}{streak_note}"
+    if award_key == "clutch_win":
+        return f"{manager} survived by {metric_value:.2f} points in the tightest finish of the week ({receipt}).{repeat_note}"
+    if award_key == "waiver_gem":
+        return f"{manager} struck waiver gold with {receipt}.{repeat_note}"
+
+    return f"{manager}: {receipt}."
+
+
+def _build_group_chat_digest(
+    league_name: str,
+    week: int,
+    cards: list[dict[str, Any]],
+    markdown: bool = True,
+) -> str:
+    b = "**" if markdown else ""
+    it = "*" if markdown else ""
+    lines = [f"📰 {b}{league_name} — WEEK {week} SHAME & ACCOLADES{b}", ""]
+    for card in cards:
+        tags = f" [{' • '.join(card['badges'])}]" if card.get("badges") else ""
+        lines.append(
+            f"{card['emoji']} {b}{card['badge_title']}{b} — {b}{card['display_name']}{b} ({it}{card['team_name']}{it}){tags}"
+        )
+        if card.get("stat_pills"):
+            lines.append(f"📊 {' | '.join(card['stat_pills'])}")
+        lines.append(f"🧾 {card['receipt']}")
+        lines.append(card["blurb"])
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def _active_streaks(
+    entries: list[dict[str, Any]],
+    latest_week: int,
+) -> dict[tuple[int, str], int]:
+    """Compute active consecutive-week streaks ending at latest_week (length >= 2)."""
+    weeks_by_pair: dict[tuple[int, str], set[int]] = defaultdict(set)
+    for item in entries:
+        weeks_by_pair[(int(item["roster_id"]), str(item["award_key"]))].add(int(item["week"]))
+
+    streaks: dict[tuple[int, str], int] = {}
+    for pair, wks in weeks_by_pair.items():
+        run = 0
+        cursor = latest_week
+        while cursor in wks:
+            run += 1
+            cursor -= 1
+        if run >= 2:
+            streaks[pair] = run
+    return streaks
+
+
+def compute_season_wrapped(
+    league_summary: dict[str, Any],
+    standings: list[dict[str, Any]],
+    weekly_data: dict[int, list[dict[str, Any]]],
+    roster_positions: list[str],
+    players_map: dict[str, dict[str, Any]],
+    teams_by_roster: dict[int, dict[str, Any]],
+    completed_weeks: int,
+    weekly_transactions: dict[int, list[dict[str, Any]]] | None = None,
+    tone: str = "roast",
+) -> dict[str, Any]:
+    """Compute weekly Shame & Accolades ledger entries, Season Wrapped slides, and Manager Cards."""
+    safe_tone = tone if tone in VALID_TONES else "roast"
+    league_name = league_summary.get("name") or "Fantasy League"
+    season = str(league_summary.get("season") or "")
+    regular_season_weeks = max(1, int(league_summary.get("playoff_week_start") or 15) - 1)
+
+    team_acc: dict[int, dict[str, Any]] = {}
+    for t in standings:
+        rid = t.get("roster_id")
+        if rid is None:
+            continue
+        rid = int(rid)
+        games = int(t.get("wins") or 0) + int(t.get("losses") or 0) + int(t.get("ties") or 0)
+        actual_win_pct = (
+            ((int(t.get("wins") or 0) + 0.5 * int(t.get("ties") or 0)) / games) * 100.0
+            if games > 0
+            else 0.0
+        )
+        team_acc[rid] = {
+            "roster_id": rid,
+            "team_name": t.get("team_name") or f"Team {rid}",
+            "display_name": t.get("display_name") or t.get("team_name") or f"Team {rid}",
+            "avatar_url": t.get("avatar_url"),
+            "rank": t.get("rank") or 99,
+            "wins": int(t.get("wins") or 0),
+            "losses": int(t.get("losses") or 0),
+            "ties": int(t.get("ties") or 0),
+            "actual_win_pct": round(actual_win_pct, 1),
+            "actual_points": 0.0,
+            "optimal_points": 0.0,
+            "bench_points_lost": 0.0,
+            "all_play_wins": 0.0,
+            "all_play_losses": 0.0,
+            "all_play_ties": 0.0,
+            "best_week": None,
+            "worst_week": None,
+            "best_clutch_win": None,
+            "worst_heartbreaker": None,
+            "worst_start_mistake": None,
+            "one_swap_losses": 0,
+            "clutch_wins": 0,
+            "clutch_losses": 0,
+            "ugly_wins": 0,
+            "schedule_victims": 0,
+            "zero_starts": 0,
+            "faab_burned_total": 0,
+            "worst_faab_burn": None,
+            "best_waiver_pickup": None,
+            "waiver_starter_points": 0.0,
+        }
+
+    # Index completed waiver/FA transactions by week if available
+    waivers_by_week: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    if weekly_transactions:
+        for wk, txs in weekly_transactions.items():
+            for tx in txs or []:
+                if isinstance(tx, dict) and tx.get("status") == "complete" and tx.get("type") in ("waiver", "free_agent"):
+                    waivers_by_week[int(wk)].append(tx)
+
+        best_pickups = compute_best_pickups(weekly_transactions, weekly_data, players_map, teams_by_roster)
+        for p in best_pickups:
+            rid = p.get("roster_id")
+            if rid not in team_acc:
+                continue
+            team_acc[rid]["waiver_starter_points"] = round(
+                team_acc[rid]["waiver_starter_points"] + float(p.get("starter_points") or 0.0), 2
+            )
+            cur_best = team_acc[rid]["best_waiver_pickup"]
+            if cur_best is None or (p.get("starter_points") or 0.0) > (cur_best.get("starter_points") or 0.0):
+                team_acc[rid]["best_waiver_pickup"] = p
+
+    ledger_entries: list[dict[str, Any]] = []
+    weekly_raw_items: dict[int, list[dict[str, Any]]] = {}
+
+    for week in range(1, completed_weeks + 1):
+        entries = weekly_data.get(week, [])
+        week_rows: dict[int, dict[str, Any]] = {}
+        by_matchup: dict[int, list[int]] = defaultdict(list)
+
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            rid = entry.get("roster_id")
+            if rid is None or int(rid) not in team_acc:
+                continue
+            rid = int(rid)
+            players_points = entry.get("players_points") or {}
+            starters = [str(pid) for pid in (entry.get("starters") or []) if pid and pid != "0"]
+            actual_wk = sum(float(players_points.get(pid) or 0.0) for pid in starters)
+            if actual_wk == 0.0 and entry.get("points"):
+                actual_wk = float(entry.get("points") or 0.0)
+            actual_wk = round(actual_wk, 2)
+
+            optimal_wk = compute_optimal_lineup_points(roster_positions, players_points, players_map)
+            if optimal_wk < actual_wk:
+                optimal_wk = actual_wk
+            bench_lost = round(max(0.0, optimal_wk - actual_wk), 2)
+            eff_wk = round((actual_wk / optimal_wk) * 100.0, 1) if optimal_wk > 0 else 0.0
+            dud_swap = _find_best_dud_swap(roster_positions, entry, players_map)
+            zeros = _find_zero_point_starters(entry, players_map) if actual_wk > 0 else []
+
+            week_rows[rid] = {
+                "rid": rid,
+                "entry": entry,
+                "actual": actual_wk,
+                "optimal": optimal_wk,
+                "bench_lost": bench_lost,
+                "eff": eff_wk,
+                "dud_swap": dud_swap,
+                "zeros": zeros,
+                "margin": None,
+                "opp_rid": None,
+                "ap_wins": 0,
+                "ap_losses": 0,
+                "ap_pct": 0.0,
+            }
+
+            acc = team_acc[rid]
+            acc["actual_points"] = round(acc["actual_points"] + actual_wk, 2)
+            acc["optimal_points"] = round(acc["optimal_points"] + optimal_wk, 2)
+            acc["bench_points_lost"] = round(acc["bench_points_lost"] + bench_lost, 2)
+            if actual_wk > 0:
+                if acc["best_week"] is None or actual_wk > acc["best_week"]["points"]:
+                    acc["best_week"] = {"week": week, "points": actual_wk}
+                if acc["worst_week"] is None or actual_wk < acc["worst_week"]["points"]:
+                    acc["worst_week"] = {"week": week, "points": actual_wk}
+            if dud_swap is not None:
+                if acc["worst_start_mistake"] is None or dud_swap["swing"] > acc["worst_start_mistake"]["swing"]:
+                    acc["worst_start_mistake"] = {"week": week, **dud_swap}
+
+            mid = entry.get("matchup_id")
+            if mid is not None:
+                by_matchup[int(mid)].append(rid)
+
+        if not week_rows:
+            continue
+
+        # Compute All-Play for this week
+        rids_in_week = list(week_rows.keys())
+        for r_a in rids_in_week:
+            ap_w = ap_l = ap_t = 0
+            pts_a = week_rows[r_a]["actual"]
+            for r_b in rids_in_week:
+                if r_a == r_b:
+                    continue
+                pts_b = week_rows[r_b]["actual"]
+                if pts_a > pts_b:
+                    ap_w += 1
+                elif pts_a < pts_b:
+                    ap_l += 1
+                else:
+                    ap_t += 1
+            total_ap = ap_w + ap_l + ap_t
+            week_rows[r_a]["ap_wins"] = ap_w
+            week_rows[r_a]["ap_losses"] = ap_l
+            week_rows[r_a]["ap_pct"] = round(((ap_w + 0.5 * ap_t) / total_ap) * 100.0, 1) if total_ap > 0 else 0.0
+
+            acc = team_acc[r_a]
+            acc["all_play_wins"] += ap_w
+            acc["all_play_losses"] += ap_l
+            acc["all_play_ties"] += ap_t
+
+        # Compute matchup margins
+        for pair in by_matchup.values():
+            if len(pair) != 2:
+                continue
+            r_a, r_b = pair
+            margin_a = round(week_rows[r_a]["actual"] - week_rows[r_b]["actual"], 2)
+            week_rows[r_a]["margin"] = margin_a
+            week_rows[r_a]["opp_rid"] = r_b
+            week_rows[r_b]["margin"] = -margin_a
+            week_rows[r_b]["opp_rid"] = r_a
+
+        week_items: list[dict[str, Any]] = []
+        week_median = round(median([r["actual"] for r in week_rows.values()]), 2)
+
+        def add_award(rid: int, award_key: str, metric_value: float, receipt: str, stat_pills: list[str], metadata: dict[str, Any] | None = None):
+            meta = AWARD_CATALOG[award_key]
+            t = team_acc[rid]
+            entry_obj = {
+                "week": week,
+                "roster_id": rid,
+                "team_name": t["team_name"],
+                "display_name": t["display_name"],
+                "avatar_url": t["avatar_url"],
+                "award_key": award_key,
+                "polarity": meta["polarity"],
+                "badge_title": meta["badge_title"],
+                "emoji": meta["emoji"],
+                "short_label": meta["short_label"],
+                "metric_value": round(float(metric_value), 2),
+                "receipt": receipt,
+                "stat_pills": stat_pills,
+                "metadata": metadata or {},
+            }
+            ledger_entries.append(entry_obj)
+            week_items.append(entry_obj)
+
+        # 1. Top & Lowest Scorer
+        positive_rows = [r for r in week_rows.values() if r["actual"] > 0]
+        if positive_rows:
+            top_row = max(positive_rows, key=lambda r: r["actual"])
+            add_award(
+                top_row["rid"],
+                "top_scorer",
+                top_row["actual"],
+                f"Scored {top_row['actual']:.2f} pts (league median {week_median:.2f})",
+                [f"{top_row['actual']:.2f} pts", f"+{top_row['actual'] - week_median:.1f} vs median"],
+            )
+            low_row = min(positive_rows, key=lambda r: r["actual"])
+            if low_row["rid"] != top_row["rid"]:
+                add_award(
+                    low_row["rid"],
+                    "lowest_scorer",
+                    low_row["actual"],
+                    f"Scored {low_row['actual']:.2f} pts (median {week_median:.2f})",
+                    [f"{low_row['actual']:.2f} pts", f"-{max(0.0, week_median - low_row['actual']):.1f} vs median"],
+                )
+
+        # 2. Optimal Coach & Benchwarmer Crown
+        opt_eligible = [r for r in week_rows.values() if r["optimal"] > 0 and r["eff"] >= 96.0]
+        if opt_eligible:
+            best_coach = max(opt_eligible, key=lambda r: (r["eff"], r["actual"]))
+            add_award(
+                best_coach["rid"],
+                "optimal_coach",
+                best_coach["eff"],
+                f"{best_coach['actual']:.2f} / {best_coach['optimal']:.2f} optimal pts",
+                [f"{best_coach['eff']:.1f}% efficiency", f"{best_coach['bench_lost']:.2f} left on bench"],
+            )
+
+        gap_eligible = [r for r in week_rows.values() if r["bench_lost"] >= 10.0]
+        if gap_eligible:
+            worst_gap = max(gap_eligible, key=lambda r: r["bench_lost"])
+            dud_txt = worst_gap["dud_swap"]["receipt"] if worst_gap["dud_swap"] else f"{worst_gap['actual']:.2f} vs {worst_gap['optimal']:.2f} optimal"
+            add_award(
+                worst_gap["rid"],
+                "optimal_gap_leader",
+                worst_gap["bench_lost"],
+                dud_txt,
+                [f"-{worst_gap['bench_lost']:.2f} bench pts", f"{worst_gap['eff']:.1f}% efficiency"],
+            )
+
+        # 3. One-Swap Losses
+        for row in week_rows.values():
+            if row["margin"] is None or row["margin"] >= 0:
+                continue
+            swap = compute_one_swap_loss(roster_positions, row["entry"], players_map, row["margin"])
+            if swap is not None:
+                rid = row["rid"]
+                opp_name = team_acc[row["opp_rid"]]["display_name"] if row["opp_rid"] in team_acc else "Opponent"
+                team_acc[rid]["one_swap_losses"] += 1
+                add_award(
+                    rid,
+                    "one_swap_loss",
+                    swap["swing"],
+                    f"{swap['receipt']} vs {opp_name}",
+                    [f"Lost by {abs(row['margin']):.2f}", f"+{swap['swing']:.2f} swap swing"],
+                    metadata={"loss_margin": abs(row["margin"]), **swap},
+                )
+
+        # 4. Schedule Victim, Heartbreaker, Clutch Win, Ugly Win
+        losers = [r for r in week_rows.values() if r["margin"] is not None and r["margin"] < 0]
+        winners = [r for r in week_rows.values() if r["margin"] is not None and r["margin"] > 0]
+
+        victim_pool = [r for r in losers if r["ap_pct"] >= 50.0]
+        if victim_pool:
+            victim = max(victim_pool, key=lambda r: (r["ap_wins"], r["actual"]))
+            opp_name = team_acc[victim["opp_rid"]]["display_name"] if victim["opp_rid"] in team_acc else "Opponent"
+            team_acc[victim["rid"]]["schedule_victims"] += 1
+            add_award(
+                victim["rid"],
+                "schedule_victim",
+                victim["actual"],
+                f"Scored {victim['actual']:.2f} ({victim['ap_wins']}-{victim['ap_losses']} All-Play), lost to {opp_name}",
+                [f"{victim['actual']:.2f} pts", f"{victim['ap_wins']}-{victim['ap_losses']} All-Play"],
+            )
+
+        close_losers = [r for r in losers if abs(r["margin"]) <= 5.0]
+        for r in losers:
+            if abs(r["margin"]) <= 5.0:
+                team_acc[r["rid"]]["clutch_losses"] += 1
+                hb_cur = team_acc[r["rid"]]["worst_heartbreaker"]
+                if hb_cur is None or abs(r["margin"]) < hb_cur["margin"]:
+                    opp_name = team_acc[r["opp_rid"]]["display_name"] if r["opp_rid"] in team_acc else "Opponent"
+                    team_acc[r["rid"]]["worst_heartbreaker"] = {"week": week, "margin": abs(r["margin"]), "opponent": opp_name}
+        if close_losers:
+            hb = min(close_losers, key=lambda r: abs(r["margin"]))
+            opp_name = team_acc[hb["opp_rid"]]["display_name"] if hb["opp_rid"] in team_acc else "Opponent"
+            add_award(
+                hb["rid"],
+                "heartbreaker",
+                abs(hb["margin"]),
+                f"Lost {hb['actual']:.2f} to {week_rows[hb['opp_rid']]['actual']:.2f} vs {opp_name}",
+                [f"Lost by {abs(hb['margin']):.2f} pts"],
+            )
+
+        close_winners = [r for r in winners if r["margin"] <= 5.0]
+        for r in winners:
+            if r["margin"] <= 5.0:
+                team_acc[r["rid"]]["clutch_wins"] += 1
+                cw_cur = team_acc[r["rid"]]["best_clutch_win"]
+                if cw_cur is None or r["margin"] < cw_cur["margin"]:
+                    opp_name = team_acc[r["opp_rid"]]["display_name"] if r["opp_rid"] in team_acc else "Opponent"
+                    team_acc[r["rid"]]["best_clutch_win"] = {"week": week, "margin": r["margin"], "opponent": opp_name}
+        if close_winners:
+            cw = min(close_winners, key=lambda r: r["margin"])
+            opp_name = team_acc[cw["opp_rid"]]["display_name"] if cw["opp_rid"] in team_acc else "Opponent"
+            add_award(
+                cw["rid"],
+                "clutch_win",
+                cw["margin"],
+                f"Edged {opp_name} {cw['actual']:.2f} to {week_rows[cw['opp_rid']]['actual']:.2f}",
+                [f"Won by {cw['margin']:.2f} pts"],
+            )
+
+        fraud_pool = [r for r in winners if r["ap_pct"] <= 35.0 and r["actual"] > 0]
+        if fraud_pool:
+            fraud = min(fraud_pool, key=lambda r: (r["actual"], r["ap_wins"]))
+            opp_name = team_acc[fraud["opp_rid"]]["display_name"] if fraud["opp_rid"] in team_acc else "Opponent"
+            team_acc[fraud["rid"]]["ugly_wins"] += 1
+            add_award(
+                fraud["rid"],
+                "ugly_win",
+                fraud["actual"],
+                f"Beat {opp_name} despite going {fraud['ap_wins']}-{fraud['ap_losses']} All-Play",
+                [f"{fraud['actual']:.2f} pts", f"{fraud['ap_wins']}-{fraud['ap_losses']} All-Play"],
+            )
+
+        # 5. Asleep at the Wheel (0-pt skill starters / empty slots)
+        for row in week_rows.values():
+            if row["zeros"]:
+                rid = row["rid"]
+                team_acc[rid]["zero_starts"] += len(row["zeros"])
+                names = ", ".join(f"{z['name']} ({z['position']})" for z in row["zeros"][:2])
+                add_award(
+                    rid,
+                    "asleep_at_the_wheel",
+                    float(len(row["zeros"])),
+                    f"Started {names}",
+                    [f"{len(row['zeros'])} zero-pt starter(s)"],
+                )
+
+        # 6. Waiver Gem & FAAB Burn for this week
+        best_gem: dict[str, Any] | None = None
+        worst_burn: dict[str, Any] | None = None
+        for tx in waivers_by_week.get(week, []):
+            bid = int((tx.get("settings") or {}).get("waiver_bid") or 0)
+            for raw_pid, raw_rid in (tx.get("adds") or {}).items():
+                if raw_rid is None or int(raw_rid) not in week_rows:
+                    continue
+                rid = int(raw_rid)
+                pid = str(raw_pid)
+                row = week_rows[rid]
+                starters = {str(s) for s in (row["entry"].get("starters") or []) if s and s != "0"}
+                pts = round(float((row["entry"].get("players_points") or {}).get(pid) or 0.0), 2)
+                p_name, p_pos = _player_meta(players_map, pid)
+
+                if pid in starters and pts >= 14.0:
+                    if best_gem is None or pts > best_gem["pts"]:
+                        best_gem = {"rid": rid, "name": p_name, "pos": p_pos, "pts": pts, "bid": bid}
+
+                if bid >= 5 and ((pid not in starters and (row["margin"] or 0) < 0) or (pid in starters and pts < 4.0)):
+                    team_acc[rid]["faab_burned_total"] += bid
+                    burn_cur = team_acc[rid]["worst_faab_burn"]
+                    if burn_cur is None or bid > burn_cur["bid"]:
+                        team_acc[rid]["worst_faab_burn"] = {"week": week, "name": p_name, "bid": bid, "pts": pts, "started": pid in starters}
+                    if worst_burn is None or bid > worst_burn["bid"]:
+                        worst_burn = {"rid": rid, "name": p_name, "bid": bid, "pts": pts, "started": pid in starters}
+
+        if best_gem is not None:
+            bid_txt = f"${best_gem['bid']} FAAB" if best_gem["bid"] > 0 else "$0 FA"
+            add_award(
+                best_gem["rid"],
+                "waiver_gem",
+                best_gem["pts"],
+                f"Added {best_gem['name']} ({bid_txt}) -> {best_gem['pts']:.2f} pts",
+                [f"{best_gem['pts']:.2f} pts", bid_txt],
+            )
+        if worst_burn is not None:
+            status_txt = f"scored {worst_burn['pts']:.2f}" if worst_burn["started"] else "sat on bench"
+            add_award(
+                worst_burn["rid"],
+                "faab_burn",
+                float(worst_burn["bid"]),
+                f"${worst_burn['bid']} FAAB on {worst_burn['name']} ({status_txt})",
+                [f"${worst_burn['bid']} burned", status_txt],
+            )
+
+        weekly_raw_items[week] = week_items
+
+    # Finalize per-team season aggregates + archetypes
+    counts_by_team_award: dict[tuple[int, str], int] = defaultdict(int)
+    totals_by_team: dict[int, dict[str, int]] = defaultdict(lambda: {"accolade": 0, "shame": 0, "cursed": 0})
+    for item in ledger_entries:
+        rid = int(item["roster_id"])
+        counts_by_team_award[(rid, item["award_key"])] += 1
+        totals_by_team[rid][item["polarity"]] += 1
+
+    streaks_map = _active_streaks(ledger_entries, completed_weeks) if completed_weeks > 0 else {}
+
+    # Precompute per-team metrics so archetypes are assigned uniquely across the league
+    team_metrics_by_rid: dict[int, dict[str, Any]] = {}
+    for rid, acc in team_acc.items():
+        total_ap = acc["all_play_wins"] + acc["all_play_losses"] + acc["all_play_ties"]
+        ap_pct = round(((acc["all_play_wins"] + 0.5 * acc["all_play_ties"]) / total_ap) * 100.0, 1) if total_ap > 0 else 0.0
+        eff_pct = round((acc["actual_points"] / acc["optimal_points"]) * 100.0, 1) if acc["optimal_points"] > 0 else 0.0
+        best_wk_pts = float(acc["best_week"]["points"]) if acc.get("best_week") else 0.0
+        worst_wk_pts = float(acc["worst_week"]["points"]) if acc.get("worst_week") else 0.0
+        counts = totals_by_team[rid]
+        team_metrics_by_rid[rid] = {
+            "actual_win_pct": acc["actual_win_pct"],
+            "all_play_win_pct": ap_pct,
+            "efficiency_pct": eff_pct,
+            "luck_delta": acc["actual_win_pct"] - ap_pct,
+            "shame_count": counts["shame"],
+            "waiver_starter_points": acc["waiver_starter_points"],
+            "bench_points_lost": acc["bench_points_lost"],
+            "one_swap_losses": acc["one_swap_losses"],
+            "schedule_victims": acc["schedule_victims"],
+            "best_week_points": best_wk_pts,
+            "score_swing": max(0.0, best_wk_pts - worst_wk_pts),
+            "has_clutch_win": bool(acc.get("best_clutch_win")),
+            "has_heartbreaker": bool(acc.get("worst_heartbreaker")),
+            "fpts": acc.get("fpts") or acc["actual_points"],
+            "fpts_against": acc.get("fpts_against") or 0.0,
+        }
+    unique_archetypes = assign_unique_manager_archetypes(team_metrics_by_rid)
+
+    manager_cards: list[dict[str, Any]] = []
+    ledger_leaderboard: list[dict[str, Any]] = []
+
+    for rid, acc in sorted(team_acc.items(), key=lambda kv: kv[1]["rank"]):
+        ap_pct = team_metrics_by_rid[rid]["all_play_win_pct"]
+        eff_pct = team_metrics_by_rid[rid]["efficiency_pct"]
+        expected_wins = round((ap_pct / 100.0) * completed_weeks, 2) if completed_weeks > 0 else 0.0
+        luck_wins = round((acc["wins"] + 0.5 * acc["ties"]) - expected_wins, 2)
+
+        counts = totals_by_team[rid]
+        archetype = unique_archetypes[rid]
+
+        flex_items: list[str] = []
+        if acc["best_week"]:
+            flex_items.append(f"Best Week: {acc['best_week']['points']:.2f} pts (Week {acc['best_week']['week']})")
+        flex_items.append(f"Lineup Efficiency: {eff_pct:.1f}% ({acc['actual_points']:.1f} / {acc['optimal_points']:.1f} opt)")
+        if acc["best_waiver_pickup"] and (acc["best_waiver_pickup"].get("starter_points") or 0) > 0:
+            bp = acc["best_waiver_pickup"]
+            flex_items.append(f"Top Waiver Add: {bp['name']} ({bp['starter_points']:.1f} starter pts)")
+        elif acc["best_clutch_win"]:
+            cw = acc["best_clutch_win"]
+            flex_items.append(f"Clutch Win: Beat {cw['opponent']} by {cw['margin']:.2f} pts (Wk {cw['week']})")
+
+        shame_items: list[str] = [
+            f"{acc['bench_points_lost']:.2f} pts left on bench ({eff_pct:.1f}% efficiency)"
+        ]
+        if acc["one_swap_losses"] > 0:
+            shame_items.append(f"{acc['one_swap_losses']} One-Swap Loss(es) — lost solely to a bench choice")
+        if acc["worst_start_mistake"]:
+            wm = acc["worst_start_mistake"]
+            shame_items.append(f"Worst Mistake (Wk {wm['week']}): {wm['receipt']}")
+        elif acc["worst_week"]:
+            shame_items.append(f"Lowest Week: {acc['worst_week']['points']:.2f} pts (Week {acc['worst_week']['week']})")
+
+        if acc["schedule_victims"] > 0:
+            shame_items.append(f"Schedule Victim {acc['schedule_victims']}x (Luck: {luck_wins:+.2f} wins)")
+        elif acc["worst_heartbreaker"]:
+            hb = acc["worst_heartbreaker"]
+            shame_items.append(f"Heartbreaker (Wk {hb['week']}): Lost by {hb['margin']:.2f} to {hb['opponent']}")
+
+        record_str = f"{acc['wins']}-{acc['losses']}" + (f"-{acc['ties']}" if acc["ties"] else "")
+        ap_str = f"{int(acc['all_play_wins'])}-{int(acc['all_play_losses'])}" + (
+            f"-{int(acc['all_play_ties'])}" if acc["all_play_ties"] else ""
+        )
+
+        summary_blurb = _build_manager_fallback_blurb(
+            display_name=acc["display_name"],
+            record_str=record_str,
+            ap_str=ap_str,
+            eff_pct=eff_pct,
+            bench_lost=acc["bench_points_lost"],
+            one_swap_losses=acc["one_swap_losses"],
+            luck_wins=luck_wins,
+            archetype=archetype,
+            tone=safe_tone,
+        )
+
+        manager_cards.append({
+            "roster_id": rid,
+            "team_name": acc["team_name"],
+            "display_name": acc["display_name"],
+            "avatar_url": acc["avatar_url"],
+            "rank": acc["rank"],
+            "record": record_str,
+            "all_play_record": ap_str,
+            "all_play_win_pct": ap_pct,
+            "efficiency_pct": eff_pct,
+            "luck_wins": luck_wins,
+            "actual_points": acc["actual_points"],
+            "bench_points_lost": acc["bench_points_lost"],
+            "one_swap_losses": acc["one_swap_losses"],
+            "archetype": archetype,
+            "accolades": flex_items[:3],
+            "shames": shame_items[:3],
+            "ledger_counts": dict(counts),
+            "summary_blurb": summary_blurb,
+            "ai_blurb": None,
+            "blurb_source": "template",
+        })
+
+        team_streaks = [
+            {"award_key": ak, "label": AWARD_CATALOG[ak]["short_label"], "weeks": wks}
+            for (s_rid, ak), wks in streaks_map.items()
+            if s_rid == rid
+        ]
+        team_award_breakdown = {
+            ak: cnt for (c_rid, ak), cnt in counts_by_team_award.items() if c_rid == rid
+        }
+        ledger_leaderboard.append({
+            "roster_id": rid,
+            "team_name": acc["team_name"],
+            "display_name": acc["display_name"],
+            "avatar_url": acc["avatar_url"],
+            "rank": acc["rank"],
+            "accolade_count": counts["accolade"],
+            "shame_count": counts["shame"],
+            "cursed_count": counts["cursed"],
+            "bench_points_lost": acc["bench_points_lost"],
+            "one_swap_losses": acc["one_swap_losses"],
+            "efficiency_pct": eff_pct,
+            "luck_wins": luck_wins,
+            "active_streaks": team_streaks,
+            "counts_by_award": team_award_breakdown,
+        })
+
+    # Build 6 mirrored League-Wide Wrapped Slides (Accolade vs Shame)
+    league_slides = _build_league_slides(manager_cards, team_acc, ledger_entries)
+
+    # Hydrate weekly feed cards with running season counts, streaks, and tone-matched blurbs
+    running_counts: dict[tuple[int, str], int] = defaultdict(int)
+    running_streaks: dict[tuple[int, str], int] = defaultdict(int)
+    weekly_feed: list[dict[str, Any]] = []
+
+    for week in range(1, completed_weeks + 1):
+        items = weekly_raw_items.get(week, [])
+        cards: list[dict[str, Any]] = []
+        seen_this_week: set[tuple[int, str]] = set()
+        for item in items:
+            pair = (item["roster_id"], item["award_key"])
+            running_counts[pair] += 1
+            seen_this_week.add(pair)
+            prev_pair = running_streaks.get(pair, 0)
+            # Only carry streak if awarded in week - 1
+            cur_streak = prev_pair + 1 if (week > 1 and any(x["roster_id"] == item["roster_id"] and x["award_key"] == item["award_key"] for x in weekly_raw_items.get(week - 1, []))) else 1
+            running_streaks[pair] = cur_streak
+
+            badges: list[str] = []
+            cnt = running_counts[pair]
+            if cnt >= 2:
+                badges.append(f"{cnt}x This Season")
+            if cur_streak >= 2:
+                badges.append(f"{cur_streak}-Wk Streak")
+
+            blurb = _format_blurb(
+                award_key=item["award_key"],
+                tone=safe_tone,
+                manager=item["display_name"],
+                receipt=item["receipt"],
+                metric_value=item["metric_value"],
+                season_count=cnt,
+                streak=cur_streak,
+            )
+            cards.append({
+                "award_key": item["award_key"],
+                "polarity": item["polarity"],
+                "badge_title": item["badge_title"],
+                "emoji": item["emoji"],
+                "roster_id": item["roster_id"],
+                "team_name": item["team_name"],
+                "display_name": item["display_name"],
+                "avatar_url": item["avatar_url"],
+                "badges": badges,
+                "stat_pills": item["stat_pills"],
+                "receipt": item["receipt"],
+                "blurb": blurb,
+            })
+
+        # Reset streak for pairs not seen this week
+        for pair in list(running_streaks.keys()):
+            if pair not in seen_this_week:
+                running_streaks[pair] = 0
+
+        if cards:
+            weekly_feed.append({
+                "week": week,
+                "cards": cards,
+                "group_chat_markdown": _build_group_chat_digest(league_name, week, cards, markdown=True),
+                "group_chat_plain": _build_group_chat_digest(league_name, week, cards, markdown=False),
+            })
+
+    weekly_feed.reverse()
+
+    total_pts = round(sum(c["actual_points"] for c in manager_cards), 2)
+    total_bench = round(sum(c["bench_points_lost"] for c in manager_cards), 2)
+    total_one_swaps = sum(c["one_swap_losses"] for c in manager_cards)
+    avg_eff = round(sum(c["efficiency_pct"] for c in manager_cards) / len(manager_cards), 1) if manager_cards else 0.0
+
+    return {
+        "league_id": league_summary.get("league_id"),
+        "league_name": league_name,
+        "season": season,
+        "completed_weeks": completed_weeks,
+        "regular_season_weeks": regular_season_weeks,
+        "tone": safe_tone,
+        "headline_stats": {
+            "total_points_scored": total_pts,
+            "total_bench_points_wasted": total_bench,
+            "total_one_swap_losses": total_one_swaps,
+            "total_bad_beats": sum(c["ledger_counts"]["cursed"] for c in manager_cards),
+            "total_accolades_awarded": sum(c["ledger_counts"]["accolade"] for c in manager_cards),
+            "league_avg_efficiency_pct": avg_eff,
+        },
+        "league_slides": league_slides,
+        "manager_cards": manager_cards,
+        "ledger_leaderboard": sorted(
+            ledger_leaderboard,
+            key=lambda x: (x["shame_count"], x["bench_points_lost"]),
+            reverse=True,
+        ),
+        "weekly_feed": weekly_feed,
+        "ledger_entries": ledger_entries,
+    }
+
+
+def _build_league_slides(
+    manager_cards: list[dict[str, Any]],
+    team_acc: dict[int, dict[str, Any]],
+    ledger_entries: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if not manager_cards:
+        return []
+
+    def card_side(card: dict[str, Any], title: str, stat: str, receipt: str, polarity: str) -> dict[str, Any]:
+        return {
+            "title": title,
+            "polarity": polarity,
+            "roster_id": card["roster_id"],
+            "display_name": card["display_name"],
+            "team_name": card["team_name"],
+            "avatar_url": card["avatar_url"],
+            "stat": stat,
+            "receipt": receipt,
+        }
+
+    by_id = {c["roster_id"]: c for c in manager_cards}
+
+    # 1. Coaching: Master Tactician vs Benchwarmer Crown
+    best_coach = max(manager_cards, key=lambda c: (c["efficiency_pct"], c["actual_points"]))
+    worst_coach = max(manager_cards, key=lambda c: (c["bench_points_lost"], c["one_swap_losses"]))
+    worst_mistake = team_acc[worst_coach["roster_id"]].get("worst_start_mistake")
+    worst_coach_receipt = (
+        f"Wk {worst_mistake['week']}: {worst_mistake['receipt']}"
+        if worst_mistake
+        else f"{worst_coach['one_swap_losses']} One-Swap Loss(es)"
+    )
+
+    # 2. True Strength: The Juggernaut vs The Biggest Fraud
+    juggernaut = max(manager_cards, key=lambda c: (c["all_play_win_pct"], c["actual_points"]))
+    fraud = max(
+        manager_cards,
+        key=lambda c: (team_acc[c["roster_id"]]["actual_win_pct"] - c["all_play_win_pct"], team_acc[c["roster_id"]]["ugly_wins"]),
+    )
+
+    # 3. Clutch vs Cursed
+    clutch_king = max(
+        manager_cards,
+        key=lambda c: (team_acc[c["roster_id"]]["clutch_wins"], -c["luck_wins"] if c["luck_wins"] < 0 else c["luck_wins"]),
+    )
+    cursed_king = min(manager_cards, key=lambda c: (c["luck_wins"], -team_acc[c["roster_id"]]["schedule_victims"]))
+
+    # 4. Boom vs Bust (Single-week extremes)
+    top_entries = [e for e in ledger_entries if e["award_key"] == "top_scorer"]
+    low_entries = [e for e in ledger_entries if e["award_key"] == "lowest_scorer"]
+    boom = max(top_entries, key=lambda e: e["metric_value"]) if top_entries else None
+    bust = min(low_entries, key=lambda e: e["metric_value"]) if low_entries else None
+
+    slides: list[dict[str, Any]] = [
+        {
+            "slide_id": "coaching",
+            "category": "Lineup Coaching",
+            "accolade": card_side(
+                best_coach,
+                "The Master Tactician",
+                f"{best_coach['efficiency_pct']:.1f}% Efficiency",
+                f"{best_coach['actual_points']:.1f} pts started · {best_coach['bench_points_lost']:.1f} left on bench",
+                "accolade",
+            ),
+            "shame": card_side(
+                worst_coach,
+                "The Benchwarmer Crown",
+                f"{worst_coach['bench_points_lost']:.1f} Bench Pts Wasted",
+                worst_coach_receipt,
+                "shame",
+            ),
+        },
+        {
+            "slide_id": "strength",
+            "category": "Dominance vs. Schedule Luck",
+            "accolade": card_side(
+                juggernaut,
+                "The Juggernaut",
+                f"{juggernaut['all_play_record']} All-Play ({juggernaut['all_play_win_pct']:.1f}%)",
+                f"Record {juggernaut['record']} · {juggernaut['actual_points']:.1f} total pts",
+                "accolade",
+            ),
+            "shame": card_side(
+                fraud,
+                "The Biggest Fraud",
+                f"Luck {fraud['luck_wins']:+.2f} Wins",
+                f"Record {fraud['record']} despite {fraud['all_play_win_pct']:.1f}% All-Play",
+                "shame",
+            ),
+        },
+        {
+            "slide_id": "clutch_cursed",
+            "category": "Clutch vs. Cursed",
+            "accolade": card_side(
+                clutch_king,
+                "Ice In Their Veins",
+                f"{team_acc[clutch_king['roster_id']]['clutch_wins']} Clutch Win(s)",
+                (
+                    f"Wk {team_acc[clutch_king['roster_id']]['best_clutch_win']['week']}: edged {team_acc[clutch_king['roster_id']]['best_clutch_win']['opponent']} by {team_acc[clutch_king['roster_id']]['best_clutch_win']['margin']:.2f}"
+                    if team_acc[clutch_king["roster_id"]]["best_clutch_win"]
+                    else f"Record {clutch_king['record']} · Luck {clutch_king['luck_wins']:+.2f}"
+                ),
+                "accolade",
+            ),
+            "shame": card_side(
+                cursed_king,
+                "The Schedule Victim",
+                f"Luck {cursed_king['luck_wins']:+.2f} Wins",
+                f"All-Play {cursed_king['all_play_record']} trapped in a {cursed_king['record']} record",
+                "cursed",
+            ),
+        },
+    ]
+
+    if boom and bust:
+        slides.append({
+            "slide_id": "boom_bust",
+            "category": "Single-Week Extremes",
+            "accolade": card_side(
+                by_id[boom["roster_id"]],
+                "Nuclear Week",
+                f"{boom['metric_value']:.2f} pts (Week {boom['week']})",
+                boom["receipt"],
+                "accolade",
+            ),
+            "shame": card_side(
+                by_id[bust["roster_id"]],
+                "The Toilet Trophy",
+                f"{bust['metric_value']:.2f} pts (Week {bust['week']})",
+                bust["receipt"],
+                "shame",
+            ),
+        })
+
+    # 5. Waivers & FAAB (only if any team has waiver/FAAB activity)
+    waiver_leaders = [c for c in manager_cards if team_acc[c["roster_id"]]["waiver_starter_points"] > 0]
+    burn_leaders = [c for c in manager_cards if team_acc[c["roster_id"]]["faab_burned_total"] > 0]
+    if waiver_leaders or burn_leaders:
+        sniper = max(manager_cards, key=lambda c: team_acc[c["roster_id"]]["waiver_starter_points"])
+        burner = max(manager_cards, key=lambda c: team_acc[c["roster_id"]]["faab_burned_total"])
+        bp = team_acc[sniper["roster_id"]]["best_waiver_pickup"]
+        wb = team_acc[burner["roster_id"]]["worst_faab_burn"]
+        slides.append({
+            "slide_id": "waivers",
+            "category": "Waivers & FAAB",
+            "accolade": card_side(
+                sniper,
+                "Waiver Wire Sniper",
+                f"{team_acc[sniper['roster_id']]['waiver_starter_points']:.1f} Waiver Starter Pts",
+                f"Best add: {bp['name']} ({bp['starter_points']:.1f} pts)" if bp else "Consistent wire value",
+                "accolade",
+            ),
+            "shame": card_side(
+                burner,
+                "The FAAB Graveyard",
+                f"${team_acc[burner['roster_id']]['faab_burned_total']} FAAB Burned",
+                (
+                    f"Wk {wb['week']}: ${wb['bid']} on {wb['name']} ({wb['pts']:.1f} pts)"
+                    if wb
+                    else "Zero return on late-night bids"
+                ),
+                "shame",
+            ),
+        })
+
+    # 6. Lineup Discipline: Ironman vs Asleep at the Wheel
+    zero_offenders = [c for c in manager_cards if team_acc[c["roster_id"]]["zero_starts"] > 0]
+    if zero_offenders:
+        ironman = min(manager_cards, key=lambda c: (team_acc[c["roster_id"]]["zero_starts"], -c["efficiency_pct"]))
+        asleep = max(manager_cards, key=lambda c: (team_acc[c["roster_id"]]["zero_starts"], c["bench_points_lost"]))
+        slides.append({
+            "slide_id": "discipline",
+            "category": "Sunday Morning Discipline",
+            "accolade": card_side(
+                ironman,
+                "Ironman Manager",
+                f"{team_acc[ironman['roster_id']]['zero_starts']} Zero-Pt Starts",
+                f"{ironman['efficiency_pct']:.1f}% efficiency across the season",
+                "accolade",
+            ),
+            "shame": card_side(
+                asleep,
+                "Asleep at the Wheel",
+                f"{team_acc[asleep['roster_id']]['zero_starts']} Zero-Pt / Empty Starts",
+                "Left active zeroes in the lineup on game day",
+                "shame",
+            ),
+        })
+
+    return slides

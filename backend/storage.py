@@ -107,6 +107,38 @@ def init_db(db_path: str | None = None) -> None:
 
             CREATE INDEX IF NOT EXISTS idx_player_weekly_stats_player
                 ON player_weekly_stats (player_id, season, week);
+
+            CREATE TABLE IF NOT EXISTS season_ledger_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                league_id TEXT NOT NULL,
+                season TEXT NOT NULL,
+                week INTEGER NOT NULL,
+                roster_id INTEGER NOT NULL,
+                team_name TEXT NOT NULL,
+                display_name TEXT,
+                award_key TEXT NOT NULL,
+                polarity TEXT NOT NULL CHECK (polarity IN ('accolade', 'shame', 'cursed')),
+                metric_value REAL NOT NULL,
+                receipt TEXT NOT NULL,
+                metadata_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(league_id, season, week, roster_id, award_key)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_season_ledger_league_season
+                ON season_ledger_entries (league_id, season, week);
+
+            CREATE TABLE IF NOT EXISTS wrapped_narratives (
+                league_id TEXT NOT NULL,
+                season TEXT NOT NULL,
+                completed_weeks INTEGER NOT NULL,
+                tone TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                narratives_json TEXT NOT NULL,
+                generated_at TEXT NOT NULL,
+                PRIMARY KEY (league_id, season, completed_weeks, tone)
+            );
             """
         )
 
@@ -466,3 +498,168 @@ def get_multi_season_player_stats(
             "started": bool(row["started"]),
         })
     return grouped
+
+
+def upsert_season_ledger_entries(
+    league_id: str,
+    season: str,
+    entries: list[dict[str, Any]],
+    max_week: int | None = None,
+    db_path: str | None = None,
+) -> int:
+    """Persist weekly Wrapped ledger entries idempotently for a league season."""
+    init_db(db_path)
+    lid = str(league_id)
+    season_str = str(season)
+    updated_at = datetime.now(timezone.utc).isoformat()
+
+    with _connect(db_path) as conn:
+        if max_week is not None:
+            conn.execute(
+                "DELETE FROM season_ledger_entries WHERE league_id = ? AND season = ? AND week <= ?",
+                (lid, season_str, int(max_week)),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM season_ledger_entries WHERE league_id = ? AND season = ?",
+                (lid, season_str),
+            )
+        if entries:
+            conn.executemany(
+                """
+                INSERT INTO season_ledger_entries (
+                    league_id, season, week, roster_id, team_name, display_name,
+                    award_key, polarity, metric_value, receipt, metadata_json, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(league_id, season, week, roster_id, award_key) DO UPDATE SET
+                    team_name = excluded.team_name,
+                    display_name = excluded.display_name,
+                    polarity = excluded.polarity,
+                    metric_value = excluded.metric_value,
+                    receipt = excluded.receipt,
+                    metadata_json = excluded.metadata_json,
+                    updated_at = excluded.updated_at
+                """,
+                [
+                    (
+                        lid,
+                        season_str,
+                        int(item["week"]),
+                        int(item["roster_id"]),
+                        str(item.get("team_name") or ""),
+                        item.get("display_name"),
+                        str(item["award_key"]),
+                        str(item["polarity"]),
+                        float(item.get("metric_value") or 0.0),
+                        str(item.get("receipt") or ""),
+                        json.dumps(item.get("metadata") or {}),
+                        updated_at,
+                    )
+                    for item in entries
+                ],
+            )
+    return len(entries)
+
+
+def get_season_ledger_entries(
+    league_id: str,
+    season: str,
+    max_week: int | None = None,
+    db_path: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Wrapped ledger entries ordered by week and polarity."""
+    init_db(db_path)
+    params: list[Any] = [str(league_id), str(season)]
+    week_clause = ""
+    if max_week is not None:
+        week_clause = " AND week <= ?"
+        params.append(int(max_week))
+
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT week, roster_id, team_name, display_name, award_key,
+                   polarity, metric_value, receipt, metadata_json, updated_at
+            FROM season_ledger_entries
+            WHERE league_id = ? AND season = ?{week_clause}
+            ORDER BY week ASC, roster_id ASC, award_key ASC
+            """,
+            params,
+        ).fetchall()
+
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
+        results.append(item)
+    return results
+
+
+def get_wrapped_narratives(
+    league_id: str,
+    season: str,
+    completed_weeks: int,
+    tone: str,
+    db_path: str | None = None,
+) -> dict[str, Any] | None:
+    """Return cached LLM narratives {roster_id -> blurb} for a Wrapped snapshot if present."""
+    init_db(db_path)
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT provider, model, narratives_json, generated_at
+            FROM wrapped_narratives
+            WHERE league_id = ? AND season = ? AND completed_weeks = ? AND tone = ?
+            """,
+            (str(league_id), str(season), int(completed_weeks), str(tone)),
+        ).fetchone()
+    if row is None:
+        return None
+    raw_map = json.loads(row["narratives_json"] or "{}")
+    return {
+        "provider": row["provider"],
+        "model": row["model"],
+        "generated_at": row["generated_at"],
+        "narratives": {int(k): str(v) for k, v in raw_map.items()},
+    }
+
+
+def upsert_wrapped_narratives(
+    league_id: str,
+    season: str,
+    completed_weeks: int,
+    tone: str,
+    provider: str,
+    model: str,
+    narratives: dict[int, str],
+    db_path: str | None = None,
+) -> None:
+    """Persist generated LLM narratives for Personal Manager Wrapped Cards."""
+    init_db(db_path)
+    generated_at = datetime.now(timezone.utc).isoformat()
+    serializable = {str(k): str(v) for k, v in narratives.items()}
+    with _connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO wrapped_narratives (
+                league_id, season, completed_weeks, tone, provider, model, narratives_json, generated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(league_id, season, completed_weeks, tone) DO UPDATE SET
+                provider = excluded.provider,
+                model = excluded.model,
+                narratives_json = excluded.narratives_json,
+                generated_at = excluded.generated_at
+            """,
+            (
+                str(league_id),
+                str(season),
+                int(completed_weeks),
+                str(tone),
+                str(provider),
+                str(model),
+                json.dumps(serializable),
+                generated_at,
+            ),
+        )

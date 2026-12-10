@@ -16,21 +16,32 @@ from .lineups import (
 )
 from .players import compute_player_career_projection
 from .transactions import compute_best_pickups, compute_trade_scorecard
+from .llm_wrapped import generate_manager_wrapped_blurbs, resolve_llm_config
+from .wrapped import (
+    classify_manager_archetype,
+    compute_one_swap_loss,
+    compute_season_wrapped,
+)
 
 __all__ = [
     "NON_STARTER_SLOTS",
     "SLOT_ELIGIBILITY",
+    "classify_manager_archetype",
     "compute_best_pickups",
     "compute_draft_report",
     "compute_dynasty_overview",
     "compute_h2h_matrix",
     "compute_league_awards",
     "compute_manager_analytics",
+    "compute_one_swap_loss",
     "compute_optimal_lineup_points",
     "compute_player_career_projection",
+    "compute_season_wrapped",
     "compute_start_sit_advice",
     "compute_trade_scorecard",
     "compute_weekly_standings_progression",
     "format_bracket_rounds",
+    "generate_manager_wrapped_blurbs",
+    "resolve_llm_config",
     "score_to_letter_grade",
 ]

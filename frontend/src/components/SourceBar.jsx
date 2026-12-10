@@ -19,6 +19,7 @@ export const FANTASY_SOURCES = [
       'trades',
       'advisor',
       'rivalries',
+      'wrapped',
       'champions',
       'dynasty',
       'faq',
@@ -34,7 +35,7 @@ export const FANTASY_SOURCES = [
       { key: 'espn_s2', header: 'X-ESPN-S2', label: 'espn_s2 Cookie', secret: true },
       { key: 'swid', header: 'X-ESPN-SWID', label: 'SWID Cookie (e.g. {XXXX-...})', secret: false },
     ],
-    supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'faq']),
+    supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'wrapped', 'faq']),
   },
   {
     id: 'yahoo',
@@ -45,7 +46,7 @@ export const FANTASY_SOURCES = [
     authFields: [
       { key: 'yahoo_token', header: 'X-YAHOO-TOKEN', label: 'OAuth Bearer Token', secret: true },
     ],
-    supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'faq']),
+    supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'wrapped', 'faq']),
   },
   {
     id: 'fleaflicker',
@@ -54,7 +55,7 @@ export const FANTASY_SOURCES = [
     placeholder: 'FleaFlicker League ID (e.g. 312861)',
     hint: 'Official open public API — works right away with League ID + Season (no login or API key required).',
     authFields: [],
-    supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'faq']),
+    supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'wrapped', 'faq']),
   },
   {
     id: 'mfl',
@@ -65,7 +66,7 @@ export const FANTASY_SOURCES = [
     authFields: [
       { key: 'mfl_api_key', header: 'X-MFL-API-KEY', label: 'MFL API Key (optional)', secret: true },
     ],
-    supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'faq']),
+    supportedTabs: new Set(['standings', 'matchups', 'playoffs', 'history', 'analytics', 'wrapped', 'faq']),
   },
   {
     id: 'archive',
@@ -82,6 +83,7 @@ export const FANTASY_SOURCES = [
       'players',
       'analytics',
       'rivalries',
+      'wrapped',
       'champions',
       'faq',
     ]),

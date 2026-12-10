@@ -16,6 +16,7 @@ import SourceBar, {
 } from './components/SourceBar.jsx';
 import TradesWaiversView from './components/TradesWaiversView.jsx';
 import WeeklyHistoryView from './components/WeeklyHistoryView.jsx';
+import WrappedView from './components/WrappedView.jsx';
 import { downloadCsv } from './utils/csv.js';
 
 const DEFAULT_LEAGUE_ID = '1389533742569127936';
@@ -36,6 +37,7 @@ const VALID_TABS = new Set([
   'trades',
   'advisor',
   'rivalries',
+  'wrapped',
   'champions',
   'dynasty',
   'faq',
@@ -161,6 +163,13 @@ export default function App() {
   const [rivalriesAwardsData, setRivalriesAwardsData] = useState(null);
   const [rivalriesAwardsLoading, setRivalriesAwardsLoading] = useState(false);
   const [rivalriesAwardsError, setRivalriesAwardsError] = useState('');
+  const [wrappedData, setWrappedData] = useState(null);
+  const [wrappedLoading, setWrappedLoading] = useState(false);
+  const [wrappedError, setWrappedError] = useState('');
+  const [wrappedTone, setWrappedTone] = useState('roast');
+  const [wrappedScope, setWrappedScope] = useState('regular');
+  const [wrappedAiTick, setWrappedAiTick] = useState(0);
+  const refreshWrappedAiRef = useRef(false);
   const [modalLeagueId, setModalLeagueId] = useState(null);
   const [dynastyLeagueId, setDynastyLeagueId] = useState(() => {
     try {
@@ -549,6 +558,37 @@ export default function App() {
     loadRivalriesAwards();
     return () => controller.abort();
   }, [activeTab, source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
+
+  useEffect(() => {
+    if (activeTab !== 'wrapped' || !hasActiveLeague) return;
+    const controller = new AbortController();
+
+    async function loadWrapped() {
+      setWrappedLoading(true);
+      setWrappedError('');
+      try {
+        const baseQs = sourceQueryString();
+        const sep = baseQs.includes('?') ? '&' : '?';
+        const refreshAiParam = refreshWrappedAiRef.current ? '&refresh_ai=1' : '';
+        refreshWrappedAiRef.current = false;
+        const json = await fetchApi(
+          `/api/wrapped${baseQs}${sep}tone=${encodeURIComponent(wrappedTone)}&scope=${encodeURIComponent(wrappedScope)}${refreshAiParam}`,
+          'Failed to load Season Wrapped',
+          controller.signal
+        );
+        setWrappedData(json);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setWrappedError(err.message || 'Unable to load Season Wrapped');
+        }
+      } finally {
+        if (!controller.signal.aborted) setWrappedLoading(false);
+      }
+    }
+
+    loadWrapped();
+    return () => controller.abort();
+  }, [activeTab, source, externalSeason, leagueId, hasActiveLeague, wrappedTone, wrappedScope, wrappedAiTick, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'dynasty' || !dynastyLeagueId) return;
@@ -1066,6 +1106,7 @@ export default function App() {
           { id: 'trades', label: 'Trades & Waivers' },
           { id: 'advisor', label: 'Start / Sit' },
           { id: 'rivalries', label: 'Rivalries & Awards' },
+          { id: 'wrapped', label: 'Season Wrapped' },
           { id: 'champions', label: 'Past Champions' },
           { id: 'dynasty', label: 'Dynasty Hub' },
           { id: 'faq', label: 'FAQ' },
@@ -1429,6 +1470,21 @@ export default function App() {
             setExternalLeagueInput('384444');
             setExternalSeason((prev) => (prev >= 2013 && prev <= 2023 ? prev : 2023));
           }}
+        />
+      ) : activeTab === 'wrapped' ? (
+        <WrappedView
+          data={wrappedData}
+          loading={wrappedLoading}
+          error={wrappedError}
+          tone={wrappedTone}
+          scope={wrappedScope}
+          onChangeTone={setWrappedTone}
+          onChangeScope={setWrappedScope}
+          onRegenerateAi={() => {
+            refreshWrappedAiRef.current = true;
+            setWrappedAiTick((t) => t + 1);
+          }}
+          Avatar={Avatar}
         />
       ) : activeTab === 'champions' ? (
         <ChampionsView

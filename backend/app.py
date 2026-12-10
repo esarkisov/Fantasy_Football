@@ -52,6 +52,7 @@ CACHEABLE_API_PREFIXES = (
     "/api/waivers",
     "/api/advisor/",
     "/api/rivalries-awards",
+    "/api/wrapped",
     "/api/user-leagues",
     "/api/dynasty",
     "/api/weekly-history",
@@ -88,7 +89,7 @@ def _cache_enabled() -> bool:
 
 def _build_cache_key() -> str:
     params = sorted(
-        (k, v) for k, v in request.args.items() if k not in ("refresh", "_")
+        (k, v) for k, v in request.args.items() if k not in ("refresh", "refresh_ai", "_")
     )
     return f"{request.path}?{urlencode(params)}"
 
@@ -109,7 +110,10 @@ def check_response_cache():
 
     cache_key = _build_cache_key()
     g.cache_key = cache_key
-    if request.args.get("refresh") in ("1", "true", "yes"):
+    if (
+        request.args.get("refresh") in ("1", "true", "yes")
+        or request.args.get("refresh_ai") in ("1", "true", "yes")
+    ):
         return None
 
     cached_body = response_cache.get(cache_key)

@@ -1460,5 +1460,246 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(st.get_json()[0]["team_name"], "Eagles")
 
 
+class SeasonWrappedTests(unittest.TestCase):
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._prev_db = os.environ.get("SNAPSHOT_DB_PATH")
+        self._env_patch = patch.dict(
+            os.environ,
+            {
+                "GEMINI_API_KEY": "",
+                "OPENAI_API_KEY": "",
+                "ANTHROPIC_API_KEY": "",
+                "LLM_PROVIDER": "",
+            },
+            clear=False,
+        )
+        self._env_patch.start()
+        os.environ["SNAPSHOT_DB_PATH"] = os.path.join(self._tmpdir.name, "test_wrapped.db")
+        backend_app.app.config["TESTING"] = True
+        backend_app.response_cache.clear()
+        backend_app._players_mem_cache.clear()
+        self.client = backend_app.app.test_client()
+
+    def tearDown(self):
+        self._env_patch.stop()
+        if self._prev_db is None:
+            os.environ.pop("SNAPSHOT_DB_PATH", None)
+        else:
+            os.environ["SNAPSHOT_DB_PATH"] = self._prev_db
+        self._tmpdir.cleanup()
+
+    def test_one_swap_loss_respects_slot_eligibility(self):
+        from analytics import compute_one_swap_loss
+
+        players_map = {
+            "qb1": {"name": "Josh Allen", "position": "QB"},
+            "wr1": {"name": "Zay Flowers", "position": "WR"},
+            "wr2": {"name": "Brian Thomas Jr.", "position": "WR"},
+            "qb2": {"name": "Bench QB", "position": "QB"},
+        }
+        roster_positions = ["QB", "WR"]
+        entry = {
+            "starters": ["qb1", "wr1"],
+            "players_points": {"qb1": 22.0, "wr1": 3.0, "wr2": 27.5, "qb2": 35.0},
+        }
+        # Lost by 4.0: wr2 (27.5) can replace wr1 (3.0) for +24.5 swing, qb2 (35.0) is QB-only (+13.0)
+        swap = compute_one_swap_loss(roster_positions, entry, players_map, margin=-4.0)
+        self.assertIsNotNone(swap)
+        self.assertEqual(swap["bench_name"], "Brian Thomas Jr.")
+        self.assertEqual(swap["starter_name"], "Zay Flowers")
+        self.assertEqual(swap["swing"], 24.5)
+        self.assertAlmostEqual(swap["flipped_margin"], 20.5)
+
+        # Illegal position swap should NOT trigger when margin exceeds valid swaps
+        entry_only_qb_bench = {
+            "starters": ["qb1", "wr1"],
+            "players_points": {"qb1": 22.0, "wr1": 3.0, "qb2": 35.0},
+        }
+        # Margin -20.0 cannot be flipped by qb2->qb1 (+13.0) and qb2 cannot go into WR slot
+        self.assertIsNone(compute_one_swap_loss(roster_positions, entry_only_qb_bench, players_map, margin=-20.0))
+
+    def test_compute_season_wrapped_and_storage_persistence(self):
+        from analytics import compute_season_wrapped
+        import storage
+
+        players_map = {
+            "qb1": {"name": "QB One", "position": "QB"},
+            "qb2": {"name": "QB Two", "position": "QB"},
+            "wr1": {"name": "WR Dud", "position": "WR"},
+            "wr2": {"name": "WR Stud", "position": "WR"},
+            "rb1": {"name": "RB Pickup", "position": "RB"},
+            "rb2": {"name": "RB Burn", "position": "RB"},
+        }
+        summary = {"league_id": "999", "name": "Wrapped League", "season": "2026", "playoff_week_start": 15}
+        standings = [
+            {"roster_id": 1, "team_name": "Team Alpha", "display_name": "Alice", "avatar_url": None, "rank": 1, "wins": 2, "losses": 0, "ties": 0},
+            {"roster_id": 2, "team_name": "Team Beta", "display_name": "Bob", "avatar_url": None, "rank": 2, "wins": 0, "losses": 2, "ties": 0},
+        ]
+        teams_by_roster = {t["roster_id"]: t for t in standings}
+        roster_positions = ["QB", "WR"]
+        weekly_data = {
+            1: [
+                {"roster_id": 1, "matchup_id": 1, "starters": ["qb1", "wr2"], "players_points": {"qb1": 24.0, "wr2": 20.0, "rb1": 18.0}},
+                {"roster_id": 2, "matchup_id": 1, "starters": ["qb2", "wr1"], "players_points": {"qb2": 20.0, "wr1": 2.0, "wr2": 25.0}},
+            ],
+            2: [
+                {"roster_id": 1, "matchup_id": 1, "starters": ["qb1", "rb1"], "players_points": {"qb1": 26.0, "rb1": 22.0}},
+                {"roster_id": 2, "matchup_id": 1, "starters": ["qb2", "wr1"], "players_points": {"qb2": 21.0, "wr1": 1.0, "wr2": 29.0, "rb2": 2.0}},
+            ],
+        }
+        weekly_tx = {
+            2: [
+                {"type": "waiver", "status": "complete", "adds": {"rb1": 1}, "settings": {"waiver_bid": 10}},
+                {"type": "waiver", "status": "complete", "adds": {"rb2": 2}, "settings": {"waiver_bid": 25}},
+            ]
+        }
+
+        wrapped = compute_season_wrapped(
+            league_summary=summary,
+            standings=standings,
+            weekly_data=weekly_data,
+            roster_positions=roster_positions,
+            players_map=players_map,
+            teams_by_roster=teams_by_roster,
+            completed_weeks=2,
+            weekly_transactions=weekly_tx,
+            tone="savage",
+        )
+
+        self.assertEqual(wrapped["tone"], "savage")
+        self.assertGreaterEqual(len(wrapped["league_slides"]), 3)
+        self.assertEqual(len(wrapped["manager_cards"]), 2)
+        self.assertEqual(wrapped["headline_stats"]["total_one_swap_losses"], 2)
+
+        # Bob had a 2-week One-Swap Loss streak -> should show streak badge in Week 2
+        wk2 = next(w for w in wrapped["weekly_feed"] if w["week"] == 2)
+        bob_swap_card = next(c for c in wk2["cards"] if c["award_key"] == "one_swap_loss" and c["roster_id"] == 2)
+        self.assertIn("2-Wk Streak", bob_swap_card["badges"])
+        self.assertIn("2x This Season", bob_swap_card["badges"])
+        self.assertIn("WEEK 2 SHAME & ACCOLADES", wk2["group_chat_plain"])
+
+        # Ledger upsert is idempotent across stat-correction re-runs
+        count1 = storage.upsert_season_ledger_entries("999", "2026", wrapped["ledger_entries"], max_week=2)
+        count2 = storage.upsert_season_ledger_entries("999", "2026", wrapped["ledger_entries"], max_week=2)
+        self.assertEqual(count1, count2)
+        persisted = storage.get_season_ledger_entries("999", "2026")
+        self.assertEqual(len(persisted), count1)
+
+    @patch("app.http_session.get")
+    def test_wrapped_endpoint_sleeper_and_persists_ledger(self, mock_get):
+        players_payload = {
+            "p1": {"full_name": "Star QB", "position": "QB", "team": "BUF", "age": 27, "years_exp": 6},
+            "p2": {"full_name": "Bench Hero", "position": "WR", "team": "MIN", "age": 24, "years_exp": 2},
+            "p3": {"full_name": "Starter Dud", "position": "WR", "team": "NYJ", "age": 26, "years_exp": 4},
+        }
+        league_payload = {
+            **SAMPLE_LEAGUE,
+            "roster_positions": ["QB", "WR"],
+            "settings": {"playoff_week_start": 15, "leg": 2},
+        }
+        rosters_payload = [
+            {**SAMPLE_ROSTERS[0], "settings": {**SAMPLE_ROSTERS[0]["settings"], "wins": 1, "losses": 0}},
+            {**SAMPLE_ROSTERS[1], "settings": {**SAMPLE_ROSTERS[1]["settings"], "wins": 0, "losses": 1}},
+        ]
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response(players_payload)
+            if url.endswith("/rosters"):
+                return make_mock_response(rosters_payload)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response([
+                    {"roster_id": 1, "matchup_id": 1, "starters": ["p1", "p2"], "players_points": {"p1": 25.0, "p2": 20.0}},
+                    {"roster_id": 2, "matchup_id": 1, "starters": ["p1", "p3"], "players_points": {"p1": 21.0, "p3": 2.0, "p2": 19.0}},
+                ])
+            if "/transactions/" in url:
+                return make_mock_response([])
+            return make_mock_response(league_payload)
+
+        mock_get.side_effect = side_effect
+        resp = self.client.get(f"/api/wrapped?league_id={SAMPLE_LEAGUE['league_id']}&tone=chill")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()
+        self.assertEqual(body["tone"], "chill")
+        self.assertEqual(body["completed_weeks"], 1)
+        self.assertGreater(body["ledger_persisted_count"], 0)
+        self.assertEqual(len(body["manager_cards"]), 2)
+
+    def test_wrapped_endpoint_espn_archive(self):
+        resp = self.client.get("/api/wrapped?source=archive&league_id=384444&season=2023&tone=roast")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()
+        self.assertEqual(body["league_name"], "CLOWN FOOTBALL FOR CLOWNS")
+        self.assertEqual(body["completed_weeks"], 14)
+        self.assertEqual(len(body["manager_cards"]), 12)
+        self.assertGreater(body["ledger_persisted_count"], 0)
+        self.assertFalse(body["ai_status"]["enabled"])
+        self.assertTrue(body["manager_cards"][0]["summary_blurb"])
+
+    @patch("analytics.llm_wrapped.requests.post")
+    def test_wrapped_ai_personalization_caches_and_gracefully_falls_back(self, mock_post):
+        import json as _json
+
+        fake_gemini_body = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "text": _json.dumps({
+                                    "managers": [
+                                        {"roster_id": 1, "blurb": "Custom AI roast for manager 1."}
+                                    ]
+                                })
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = fake_gemini_body
+        mock_resp.raise_for_status.return_value = None
+        mock_post.return_value = mock_resp
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=False):
+            # 1st call hits Gemini and persists into SQLite wrapped_narratives
+            r1 = self.client.get("/api/wrapped?source=archive&league_id=384444&season=2023&tone=roast")
+            self.assertEqual(r1.status_code, 200)
+            b1 = r1.get_json()
+            self.assertTrue(b1["ai_status"]["active"])
+            self.assertFalse(b1["ai_status"]["cached"])
+            self.assertEqual(b1["ai_status"]["provider"], "gemini")
+            m1 = next(c for c in b1["manager_cards"] if c["roster_id"] == 1)
+            self.assertEqual(m1["ai_blurb"], "Custom AI roast for manager 1.")
+            self.assertEqual(mock_post.call_count, 1)
+            self.assertIn("generativelanguage.googleapis.com", mock_post.call_args[0][0])
+
+            # 2nd call reads from SQLite cache without calling Gemini again
+            r2 = self.client.get("/api/wrapped?source=archive&league_id=384444&season=2023&tone=roast")
+            b2 = r2.get_json()
+            self.assertTrue(b2["ai_status"]["cached"])
+            self.assertEqual(mock_post.call_count, 1)
+
+            # refresh_ai=1 bypasses cache and handles upstream failure gracefully
+            mock_post.side_effect = requests.Timeout("timeout")
+            r3 = self.client.get("/api/wrapped?source=archive&league_id=384444&season=2023&tone=roast&refresh_ai=1")
+            self.assertEqual(r3.status_code, 200)
+            b3 = r3.get_json()
+            self.assertFalse(b3["ai_status"]["active"])
+            self.assertIn("failed", b3["ai_status"]["error"].lower())
+
+        # AQ. keys automatically route to Vertex AI Express Mode endpoint
+        mock_post.side_effect = None
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "AQ.test-express-key"}, clear=False):
+            r4 = self.client.get("/api/wrapped?source=archive&league_id=384444&season=2023&tone=chill")
+            self.assertEqual(r4.status_code, 200)
+            self.assertIn("aiplatform.googleapis.com/v1/publishers/google/models/", mock_post.call_args[0][0])
+
+
 if __name__ == "__main__":
     unittest.main()
