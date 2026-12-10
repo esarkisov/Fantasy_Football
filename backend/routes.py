@@ -64,6 +64,8 @@ def _resolve_source_context():
     raw_lid = (request.args.get("league_id") or "").strip()
     if not raw_lid:
         raise SleeperAPIError(f"Please enter a {provider.label} league_id", 400)
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", raw_lid):
+        raise SleeperAPIError(f"Invalid {provider.label} league_id format", 400)
     return provider, raw_lid, season, auth
 
 

@@ -1,5 +1,6 @@
 """Flask application entrypoint, response caching middleware, SPA serving, and worker."""
 
+from collections import defaultdict, deque
 import os
 import threading
 import time
@@ -32,8 +33,46 @@ API_CACHE_TTL_SECONDS = float(os.getenv("API_CACHE_TTL_SECONDS", "300"))
 response_cache = cache.TTLCache(default_ttl=API_CACHE_TTL_SECONDS)
 app.extensions["response_cache"] = response_cache
 
-API_CACHE_TTL_SECONDS = float(os.getenv("API_CACHE_TTL_SECONDS", "300"))
-response_cache = cache.TTLCache(default_ttl=API_CACHE_TTL_SECONDS)
+SECURITY_CSP = (
+    "default-src 'self'; "
+    "img-src 'self' data: https:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
+    "connect-src 'self'; "
+    "font-src 'self' data:; "
+    "object-src 'none'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'"
+)
+
+
+class _SlidingWindowRateLimiter:
+    """Lightweight thread-safe in-memory sliding-window rate limiter."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._buckets: dict[str, deque[float]] = defaultdict(deque)
+
+    def check(self, key: str, limit: int, window_seconds: float) -> tuple[bool, int]:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            q = self._buckets[key]
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if len(q) >= limit:
+                retry_after = max(1, int(window_seconds - (now - q[0])))
+                return False, retry_after
+            q.append(now)
+            return True, 0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._buckets.clear()
+
+
+rate_limiter = _SlidingWindowRateLimiter()
+app.extensions["rate_limiter"] = rate_limiter
 
 CACHEABLE_API_PREFIXES = (
     "/api/league",
@@ -101,6 +140,41 @@ def _has_private_auth() -> bool:
     return any(request.headers.get(h) for h in PRIVATE_AUTH_HEADERS)
 
 
+def _client_ip() -> str:
+    forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return forwarded or (request.remote_addr or "unknown")
+
+
+def _rate_limit_enabled() -> bool:
+    if app.config.get("TESTING") and not app.config.get("ENABLE_RATE_LIMIT_IN_TESTS"):
+        return False
+    return True
+
+
+@app.before_request
+def enforce_rate_limits():
+    if not _rate_limit_enabled() or not request.path.startswith("/api/"):
+        return None
+    ip = _client_ip()
+
+    if request.args.get("refresh_ai") in ("1", "true", "yes"):
+        allowed, retry_after = rate_limiter.check(f"ai:{ip}", limit=2, window_seconds=300)
+        if not allowed:
+            return jsonify({"error": "AI refresh rate limit reached; please wait a few minutes."}), 429, {"Retry-After": str(retry_after)}
+
+    if request.method == "POST":
+        allowed, retry_after = rate_limiter.check(f"post:{ip}", limit=10, window_seconds=60)
+        if not allowed:
+            return jsonify({"error": "Too many write requests; please wait a moment and try again."}), 429, {"Retry-After": str(retry_after)}
+
+    if request.args.get("refresh") in ("1", "true", "yes"):
+        allowed, retry_after = rate_limiter.check(f"refresh:{ip}", limit=12, window_seconds=60)
+        if not allowed:
+            return jsonify({"error": "Too many force-refresh requests; please wait a moment."}), 429, {"Retry-After": str(retry_after)}
+
+    return None
+
+
 @app.before_request
 def check_response_cache():
     if request.method != "GET" or not _cache_enabled() or _has_private_auth():
@@ -140,6 +214,11 @@ def store_response_cache(response):
     ):
         response_cache.set(cache_key, response.get_data(as_text=True))
         response.headers["X-Cache"] = "MISS"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Content-Security-Policy", SECURITY_CSP)
     return response
 
 

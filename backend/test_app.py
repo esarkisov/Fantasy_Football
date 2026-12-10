@@ -1700,6 +1700,35 @@ class SeasonWrappedTests(unittest.TestCase):
             self.assertEqual(r4.status_code, 200)
             self.assertIn("aiplatform.googleapis.com/v1/publishers/google/models/", mock_post.call_args[0][0])
 
+    def test_security_headers_input_validation_and_rate_limiting(self):
+        # 1. Security headers on standard responses
+        res = self.client.get("/api/health")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(res.headers.get("X-Frame-Options"), "DENY")
+        self.assertEqual(res.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+        self.assertIn("default-src 'self'", res.headers.get("Content-Security-Policy", ""))
+
+        # 2. External league_id allowlist blocks path/query injection
+        bad_res = self.client.get("/api/league?source=espn&league_id=../../secret%3Fx=1&season=2025")
+        self.assertEqual(bad_res.status_code, 400)
+        self.assertIn("Invalid", bad_res.get_json()["error"])
+
+        # 3. Sliding-window rate limiter blocks repeated refresh_ai spam with 429
+        backend_app.app.config["ENABLE_RATE_LIMIT_IN_TESTS"] = True
+        backend_app.rate_limiter.reset()
+        try:
+            r1 = self.client.get("/api/health?refresh_ai=1")
+            r2 = self.client.get("/api/health?refresh_ai=1")
+            r3 = self.client.get("/api/health?refresh_ai=1")
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(r3.status_code, 429)
+            self.assertIn("Retry-After", r3.headers)
+        finally:
+            backend_app.app.config["ENABLE_RATE_LIMIT_IN_TESTS"] = False
+            backend_app.rate_limiter.reset()
+
 
 if __name__ == "__main__":
     unittest.main()
