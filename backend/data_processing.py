@@ -13,6 +13,7 @@
 #     persists weekly player scores into SQLite for career projections.
 # =============================================================================
 
+import logging
 import math
 import random
 import statistics
@@ -32,6 +33,24 @@ from sleeper_client import (
     sleeper_get,
 )
 
+logger = logging.getLogger(__name__)
+
+
+def _safe_int(value: Any, default: int) -> int:
+    """Safely coerce a Sleeper settings value to int, returning default on malformed input."""
+    try:
+        return int(value) if value is not None else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    """Safely coerce a numeric Sleeper field to float, returning default on malformed input."""
+    try:
+        return float(value) if value is not None else default
+    except (TypeError, ValueError):
+        return default
+
 
 def run_playoff_simulation(
     teams: list[dict],
@@ -41,11 +60,25 @@ def run_playoff_simulation(
     completed_weeks: int,
     simulations: int = 2000,
 ) -> list[dict]:
-    """Estimate each team's playoff odds using historical scoring stats and remaining matchups."""
+    """Estimate each team's playoff odds using historical scoring stats and remaining matchups.
+
+    Args:
+        teams: Current standings list (each dict has roster_id, wins, losses, ties, fpts, rank).
+        weekly_data: Mapping of week number -> raw Sleeper matchup entries.
+        playoff_teams: Number of teams that qualify for the playoffs.
+        regular_season_weeks: Total regular-season weeks before playoffs begin.
+        completed_weeks: Number of regular-season weeks already completed.
+        simulations: Number of Monte Carlo trials to run (default 2,000).
+
+    Returns:
+        List of team dicts enriched with playoff_pct, top_seed_pct, projected_wins,
+        projected_fpts, avg_weekly_points, and weekly_stdev.
+    """
     roster_ids = [t["roster_id"] for t in teams if t.get("roster_id") is not None]
     if not roster_ids:
         return []
 
+    # 1. Collect each team's completed weekly scores to compute its mean & volatility (stdev).
     scores_by_roster: dict[int, list[float]] = {rid: [] for rid in roster_ids}
     for week in range(1, min(completed_weeks, regular_season_weeks) + 1):
         for entry in weekly_data.get(week, []):
@@ -53,10 +86,11 @@ def run_playoff_simulation(
                 continue
             rid = entry.get("roster_id")
             if rid in scores_by_roster:
-                pts = float(entry.get("points") or 0.0)
+                pts = _safe_float(entry.get("points"), 0.0)
                 if pts > 0:
                     scores_by_roster[rid].append(pts)
 
+    # Fallback league-wide distribution used early in the season when teams have <2 games.
     all_scores = [pts for scores in scores_by_roster.values() for pts in scores]
     league_mean = statistics.mean(all_scores) if all_scores else 110.0
     league_stdev = statistics.stdev(all_scores) if len(all_scores) >= 2 else 20.0
@@ -75,12 +109,15 @@ def run_playoff_simulation(
         else:
             mean = league_mean
 
+        # Apply a minimum stdev floor (8.0 / 12.0) so small sample sizes don't produce
+        # unrealistically narrow distributions (0% or 100% odds too early in the year).
         if len(scores) >= 2:
             stdev = max(8.0, statistics.stdev(scores))
         else:
             stdev = max(12.0, league_stdev)
         team_stats[rid] = (mean, stdev)
 
+    # 2. If the regular season is already complete, playoff spots are locked (100% / 0%).
     remaining_weeks = list(range(completed_weeks + 1, regular_season_weeks + 1))
     if not remaining_weeks:
         results = []
@@ -106,6 +143,7 @@ def run_playoff_simulation(
             })
         return results
 
+    # 3. Extract scheduled remaining matchups (or shuffle randomly if schedule isn't set yet).
     scheduled_pairings: dict[int, list[tuple[int, int]]] = {}
     for week in remaining_weeks:
         grouped: dict[int, list[int]] = {}
@@ -119,6 +157,7 @@ def run_playoff_simulation(
         pairs = [(pair[0], pair[1]) for pair in grouped.values() if len(pair) == 2]
         scheduled_pairings[week] = pairs
 
+    # Fixed RNG seed (42) keeps simulated odds deterministic & reproducible across page loads.
     rng = random.Random(42)
     playoff_counts = {rid: 0 for rid in roster_ids}
     top_seed_counts = {rid: 0 for rid in roster_ids}
@@ -208,7 +247,15 @@ def run_playoff_simulation(
 
 
 def compute_and_save_playoffs(league_id: str, auto_save: bool = True) -> dict:
-    """Compute playoff odds for a league and optionally upsert the weekly snapshot."""
+    """Compute playoff odds for a league and optionally upsert the weekly snapshot into SQLite.
+
+    Args:
+        league_id: Sleeper league ID.
+        auto_save: If True, persists the current week's standings/playoff snapshot to SQLite.
+
+    Returns:
+        Playoff simulation payload dict including teams, completed_weeks, and optional snapshot.
+    """
     summary, league = fetch_league_summary(league_id, include_nfl_state=False)
     standings, teams_by_roster = build_team_profiles(league_id)
     if not standings:
@@ -224,10 +271,10 @@ def compute_and_save_playoffs(league_id: str, auto_save: bool = True) -> dict:
         }
 
     settings = league.get("settings") or {}
-    playoff_week_start = int(settings.get("playoff_week_start") or 15)
+    playoff_week_start = _safe_int(settings.get("playoff_week_start"), 15)
     regular_season_weeks = max(1, playoff_week_start - 1)
     default_playoff_teams = min(6, max(1, len(standings) // 2))
-    playoff_teams = max(1, min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)))
+    playoff_teams = max(1, min(len(standings), _safe_int(settings.get("playoff_teams"), default_playoff_teams)))
 
     games_played = max((t["wins"] + t["losses"] + t["ties"]) for t in standings)
     if league.get("status") == "complete":
@@ -304,7 +351,20 @@ def sync_league_chain_player_stats(
     prefetched_weekly: dict[int, list[dict]] | None = None,
     force_refresh: bool = False,
 ) -> list[dict]:
-    """Backfill weekly player stats across linked previous_league_id seasons into SQLite."""
+    """Backfill weekly player stats across linked previous_league_id seasons into SQLite.
+
+    Walks backward through Sleeper's previous_league_id chain (up to 8 seasons) and skips
+    completed seasons that are already synced in SQLite unless force_refresh=True.
+
+    Args:
+        root_league_id: Starting (most recent) Sleeper league ID.
+        prefetched_league: Optional already-fetched league dict for root_league_id.
+        prefetched_weekly: Optional already-fetched weekly matchups for root_league_id.
+        force_refresh: If True, re-fetches even completed seasons already in SQLite.
+
+    Returns:
+        Ordered list of metadata dicts ({league_id, season, status}) for the synced chain.
+    """
     chain_meta: list[dict] = []
     visited: set[str] = set()
     current_id: str | None = root_league_id
@@ -319,7 +379,8 @@ def sync_league_chain_player_stats(
         else:
             try:
                 league = sleeper_get(f"/league/{current_id}")
-            except SleeperAPIError:
+            except SleeperAPIError as exc:
+                logger.warning("Stopping league chain sync at %s: %s", current_id, exc.message)
                 break
             if not isinstance(league, dict):
                 break
@@ -329,6 +390,7 @@ def sync_league_chain_player_stats(
         settings = league.get("settings") or {}
         existing = storage.get_synced_season(current_id)
 
+        # Only fetch from Sleeper if season is new, still in progress, or force_refresh=True.
         should_fetch = (
             force_refresh
             or existing is None
@@ -340,15 +402,16 @@ def sync_league_chain_player_stats(
             if idx == 0 and prefetched_weekly is not None:
                 weekly_data = prefetched_weekly
             else:
-                playoff_week_start = int(settings.get("playoff_week_start") or 15)
+                playoff_week_start = _safe_int(settings.get("playoff_week_start"), 15)
                 if status == "complete":
-                    max_week = max(1, min(18, int(settings.get("leg") or (playoff_week_start + 2))))
+                    max_week = max(1, min(18, _safe_int(settings.get("leg"), playoff_week_start + 2)))
                 else:
-                    max_week = max(1, min(18, int(settings.get("leg") or 1)))
+                    max_week = max(1, min(18, _safe_int(settings.get("leg"), 1)))
                 weekly_data = fetch_league_weekly_matchups(current_id, max_week)
 
             rows = extract_player_stat_rows(weekly_data)
             storage.upsert_season_player_stats(current_id, season, status, rows)
+            logger.info("Synced %d player-week rows for league %s (%s)", len(rows), current_id, season)
 
         chain_meta.append({
             "league_id": current_id,
@@ -368,14 +431,36 @@ def _build_single_season_draft_report(
     multi_season_stats: dict[str, dict[str, list[dict]]],
     current_owner_teams: dict[str, dict] | None = None,
 ) -> dict | None:
-    """Compute draft grades, steals, and busts for one league season using stored weekly stats."""
-    drafts_raw = sleeper_get(f"/league/{season_league_id}/drafts")
+    """Compute draft grades, steals, and busts for one league season using stored weekly stats.
+
+    Args:
+        season_league_id: Sleeper league ID for the target draft season.
+        season_year: Four-digit season string (e.g. "2025").
+        players_map: Sleeper NFL player metadata keyed by player_id.
+        multi_season_stats: Stored player weekly stats from SQLite across linked seasons.
+        current_owner_teams: Optional map of owner_id -> current season team profile so
+            historical draft boards can show each manager's current team name.
+
+    Returns:
+        Draft report dict (draft metadata, grades, steals, busts, picks), or None if no draft exists.
+    """
+    try:
+        drafts_raw = sleeper_get(f"/league/{season_league_id}/drafts")
+    except SleeperAPIError as exc:
+        logger.warning("Unable to load drafts for league %s (%s): %s", season_league_id, season_year, exc.message)
+        return None
     if not isinstance(drafts_raw, list) or not drafts_raw:
         return None
 
     draft = drafts_raw[0]
-    draft_id = str(draft["draft_id"])
-    picks = sleeper_get(f"/draft/{draft_id}/picks")
+    draft_id = str(draft.get("draft_id") or "")
+    if not draft_id:
+        return None
+    try:
+        picks = sleeper_get(f"/draft/{draft_id}/picks")
+    except SleeperAPIError as exc:
+        logger.warning("Unable to load draft picks for draft %s: %s", draft_id, exc.message)
+        picks = []
     if not isinstance(picks, list):
         picks = []
 
