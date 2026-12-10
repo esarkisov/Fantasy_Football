@@ -1,5 +1,5 @@
 import React from 'react';
-import { InfoTip, SkeletonCard } from './SharedUI.jsx';
+import { InfoTip, PlayerAvatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
 
 function TierBadge({ tier, flexTier }) {
   if (tier == null && flexTier == null) {
@@ -72,7 +72,7 @@ export default function AdvisorView({
             {advisorData.recommendations.map((rec, idx) => (
               <div className="swap-alert" key={idx}>
                 <div>
-                  <span className="badge badge-accent">{rec.slot}</span>{' '}
+                  <PositionBadge position={rec.slot} />{' '}
                   <strong>Start </strong>
                   <button
                     type="button"
@@ -175,33 +175,44 @@ export default function AdvisorView({
                       {grp.list.map((player) => (
                         <tr key={player.player_id}>
                           <td>
-                            <span className="badge">{player.position}</span>
+                            <PositionBadge position={player.position} />
                           </td>
                           <td>
-                            <button
-                              type="button"
-                              className="player-link-btn"
-                              onClick={() => onSelectPlayer(player)}
-                            >
-                              {player.name}
-                            </button>
-                            {player.nfl_team && (
-                              <span className="nfl-team-tag"> · {player.nfl_team}</span>
-                            )}
-                            {player.injury_status && (
-                              <span
-                                className="badge"
-                                style={{
-                                  marginLeft: 6,
-                                  padding: '1px 5px',
-                                  fontSize: '0.7rem',
-                                  color: 'var(--danger)',
-                                  borderColor: 'var(--danger)',
-                                }}
-                              >
-                                {player.injury_status}
-                              </span>
-                            )}
+                            <div className="player-name-cell">
+                              <PlayerAvatar
+                                playerId={player.player_id}
+                                name={player.name}
+                                position={player.position}
+                                nflTeam={player.nfl_team}
+                                size="sm"
+                              />
+                              <div>
+                                <button
+                                  type="button"
+                                  className="player-link-btn"
+                                  onClick={() => onSelectPlayer(player)}
+                                >
+                                  {player.name}
+                                </button>
+                                {player.nfl_team && (
+                                  <span className="nfl-team-tag"> · {player.nfl_team}</span>
+                                )}
+                                {player.injury_status && (
+                                  <span
+                                    className="badge"
+                                    style={{
+                                      marginLeft: 6,
+                                      padding: '1px 5px',
+                                      fontSize: '0.7rem',
+                                      color: 'var(--danger)',
+                                      borderColor: 'var(--danger)',
+                                    }}
+                                  >
+                                    {player.injury_status}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </td>
                           <td className="num">
                             <TierBadge

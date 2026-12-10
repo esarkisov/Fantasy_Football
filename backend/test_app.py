@@ -2026,6 +2026,129 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(rec["tier_gain"], 3)
         self.assertEqual(rec["reason"], "tier_and_proj")
 
+    def test_what_if_playoff_machine_locked_picks_and_time_machine(self):
+        from data_processing import build_what_if_playoff_machine
+
+        # Live remaining week (week 4)
+        base = build_what_if_playoff_machine(
+            teams=self.standings,
+            weekly_data=self.weekly_data,
+            playoff_teams=2,
+            regular_season_weeks=4,
+            completed_weeks=3,
+            from_week=3,
+            picks={},
+            simulations=500,
+        )
+        self.assertEqual(base["from_week"], 3)
+        self.assertFalse(base["is_time_machine"])
+        self.assertEqual(len(base["schedule"]), 1)
+        wk4_matchups = base["schedule"][0]["matchups"]
+        self.assertGreaterEqual(len(wk4_matchups), 2)
+
+        # Lock Beta (roster_id=2) to win week 4 vs Alpha (matchup 1) and check odds jump
+        beta_m = next(
+            m for m in wk4_matchups
+            if 2 in (m["team_a"]["roster_id"], m["team_b"]["roster_id"])
+        )
+        picked = build_what_if_playoff_machine(
+            teams=self.standings,
+            weekly_data=self.weekly_data,
+            playoff_teams=2,
+            regular_season_weeks=4,
+            completed_weeks=3,
+            from_week=3,
+            picks={beta_m["key"]: 2},
+            simulations=500,
+        )
+        self.assertEqual(picked["locked_count"], 1)
+        beta_after = next(t for t in picked["teams"] if t["roster_id"] == 2)
+        self.assertGreaterEqual(beta_after["playoff_pct"], beta_after["baseline_playoff_pct"])
+        self.assertGreater(beta_after["wins_delta"], 0.0)
+
+        # Time-Machine mode on a completed season (replaying from week 2)
+        replay = build_what_if_playoff_machine(
+            teams=self.standings,
+            weekly_data=self.weekly_data,
+            playoff_teams=2,
+            regular_season_weeks=3,
+            completed_weeks=3,
+            from_week=1,
+            picks={},
+            simulations=300,
+        )
+        self.assertTrue(replay["is_time_machine"])
+        self.assertEqual(len(replay["schedule"]), 2)
+
+    def test_fantasycalc_trade_calculator_payload_and_settings(self):
+        import fantasycalc_client
+
+        detected = fantasycalc_client.detect_league_calc_settings({
+            "settings": {"type": 2},
+            "scoring_settings": {"rec": 0.5},
+            "roster_positions": ["QB", "RB", "WR", "TE", "SUPER_FLEX", "BN"],
+            "total_rosters": 12,
+        })
+        self.assertTrue(detected["is_dynasty"])
+        self.assertEqual(detected["num_qbs"], 2)
+        self.assertEqual(detected["ppr"], 0.5)
+        self.assertEqual(detected["num_teams"], 12)
+
+        fake_fc = {
+            "available": True,
+            "by_sleeper_id": {
+                "p1": {"name": "Star RB", "position": "RB", "value": 8500, "overall_rank": 3, "position_rank": 1, "trend_30d": 120, "age": 24.0},
+                "p2": {"name": "Solid WR", "position": "WR", "value": 5200, "overall_rank": 18, "position_rank": 8, "trend_30d": -40, "age": 26.2},
+            },
+            "by_name_pos": {},
+            "picks": [{"pick_id": "FP_2027_1", "name": "2027 1st", "position": "PICK", "fc_value": 3100, "fc_overall_rank": 40, "fc_trend": 50}],
+            "fetched_at": 1700000000.0,
+            "settings": {"is_dynasty": True, "num_qbs": 1, "num_teams": 12, "ppr": 1.0},
+        }
+        raw_rosters = [
+            {"roster_id": 1, "players": ["p1"], "starters": ["p1"]},
+            {"roster_id": 2, "players": ["p2"], "starters": ["p2"]},
+        ]
+        pmap = {
+            "p1": {"name": "Star RB", "position": "RB", "team": "DET"},
+            "p2": {"name": "Solid WR", "position": "WR", "team": "MIN"},
+        }
+        with patch.object(fantasycalc_client, "get_fantasycalc_values", return_value=fake_fc):
+            payload = fantasycalc_client.build_trade_calculator_payload(
+                league_summary={"league_id": "123", "name": "Test Dynasty"},
+                league_raw={"settings": {"type": 2}, "roster_positions": ["RB", "WR", "FLEX", "BN"]},
+                standings=self.standings[:2],
+                raw_rosters=raw_rosters,
+                players_map=pmap,
+                weekly_data=self.weekly_data,
+            )
+        self.assertTrue(payload["available"])
+        self.assertEqual(len(payload["teams"]), 2)
+        self.assertEqual(payload["teams"][0]["roster_id"], 1)
+        self.assertEqual(payload["teams"][0]["value_rank"], 1)
+        self.assertEqual(payload["teams"][0]["total_value"], 8500)
+        self.assertEqual(payload["teams"][0]["players"][0]["name"], "Star RB")
+        self.assertEqual(len(payload["picks"]), 1)
+
+    def test_tuesday_recap_builder(self):
+        recap = self.analytics.build_tuesday_recap(
+            league_summary={"name": "Clown League", "season": "2025"},
+            standings=self.standings,
+            weekly_data=self.weekly_data,
+            target_week=3,
+            players_map={
+                "p1": {"name": "Bench Boom", "position": "WR"},
+                "p2": {"name": "Cold Start", "position": "WR"},
+            },
+        )
+        self.assertTrue(recap["available"])
+        self.assertEqual(recap["week"], 3)
+        self.assertIsNotNone(recap["high_scorer"])
+        self.assertIsNotNone(recap["low_scorer"])
+        self.assertIsNotNone(recap["closest_game"])
+        self.assertIn("WEEK 3 TUESDAY RECEIPTS", recap["share_text"])
+        self.assertIn("SCOREBOARD:", recap["share_text"])
+
 
 if __name__ == "__main__":
     unittest.main()

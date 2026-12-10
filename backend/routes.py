@@ -24,11 +24,13 @@ from flask import Blueprint, current_app, jsonify, request
 
 import analytics
 import borischen_client
+import fantasycalc_client
 import nflverse_client
 import providers
 import storage
 from data_processing import (
     _build_single_season_draft_report,
+    build_what_if_playoff_machine,
     compute_and_save_playoffs,
     run_playoff_simulation,
     sync_league_chain_player_stats,
@@ -1565,7 +1567,9 @@ def lookup_user_leagues():
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", username):
         raise SleeperAPIError("Invalid Sleeper username", 400)
 
-    season = (request.args.get("season") or "2026").strip()
+    raw_season = (request.args.get("season") or "").strip()
+    auto_fallback = not raw_season or request.args.get("auto_fallback") in ("1", "true", "yes")
+    season = raw_season or "2026"
     if not re.fullmatch(r"\d{4}", season):
         raise SleeperAPIError("Invalid season year", 400)
 
@@ -1577,6 +1581,15 @@ def lookup_user_leagues():
     leagues_raw = sleeper_get(f"/user/{user_id}/leagues/nfl/{season}")
     if not isinstance(leagues_raw, list):
         leagues_raw = []
+
+    resolved_season = season
+    if not leagues_raw and auto_fallback:
+        for fallback_year in range(int(season) - 1, max(2020, int(season) - 3), -1):
+            candidate = sleeper_get(f"/user/{user_id}/leagues/nfl/{fallback_year}")
+            if isinstance(candidate, list) and candidate:
+                leagues_raw = candidate
+                resolved_season = str(fallback_year)
+                break
 
     leagues = []
     for lg in leagues_raw:
@@ -1595,7 +1608,7 @@ def lookup_user_leagues():
             "avatar_url": build_avatar_url(lg.get("avatar")),
         })
 
-    # Put dynasty leagues first so they're easy to find
+    # Put active / dynasty leagues neatly organized
     leagues.sort(key=lambda item: (item["league_type"] != "dynasty", item["name"] or ""))
     return jsonify({
         "user": {
@@ -1604,7 +1617,8 @@ def lookup_user_leagues():
             "display_name": user.get("display_name") or user.get("username"),
             "avatar_url": build_avatar_url(user.get("avatar")),
         },
-        "season": season,
+        "season": resolved_season,
+        "requested_season": season,
         "leagues": leagues,
     })
 
@@ -1835,3 +1849,163 @@ def get_season_wrapped():
     wrapped["ledger_persisted_count"] = persisted_count
     wrapped["scope"] = "full" if scope == "full" else "regular"
     return jsonify(wrapped)
+
+
+@api_bp.route('/api/playoffs/machine', methods=['GET', 'POST'])
+def playoff_what_if_machine():
+    """Interactive What-If Playoff Machine supporting live remaining weeks & Time-Machine replays."""
+    provider, league_id, season, auth = _resolve_source_context()
+    body = request.get_json(silent=True) if request.method == "POST" else {}
+    if not isinstance(body, dict):
+        body = {}
+
+    raw_from_week = body.get("from_week") if "from_week" in body else request.args.get("from_week")
+    from_week = None
+    if raw_from_week is not None and str(raw_from_week).strip() != "":
+        try:
+            from_week = int(raw_from_week)
+        except (TypeError, ValueError) as exc:
+            raise SleeperAPIError("Invalid from_week parameter", 400) from exc
+
+    picks = body.get("picks") if isinstance(body.get("picks"), dict) else {}
+
+    if provider is not None:
+        summary, league = provider.get_league(league_id, season, auth=auth)
+        standings, _ = provider.get_standings(league_id, season, auth=auth)
+        settings = league.get("settings") or {}
+        playoff_week_start = int(settings.get("playoff_week_start") or 15)
+        regular_season_weeks = max(1, playoff_week_start - 1)
+        default_playoff_teams = min(6, max(1, len(standings) // 2))
+        playoff_teams = max(1, min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)))
+        games_played = max(((t["wins"] + t["losses"] + t["ties"]) for t in standings), default=0)
+        completed_weeks = (
+            regular_season_weeks
+            if league.get("status") == "complete"
+            else min(regular_season_weeks, games_played)
+        )
+        weekly_data = provider.get_all_weekly_matchups(league_id, regular_season_weeks, season, auth=auth)
+    else:
+        summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+        standings, _ = build_team_profiles(league_id)
+        settings = league.get("settings") or {}
+        playoff_week_start = int(settings.get("playoff_week_start") or 15)
+        regular_season_weeks = max(1, playoff_week_start - 1)
+        default_playoff_teams = min(6, max(1, len(standings) // 2))
+        playoff_teams = max(1, min(len(standings), int(settings.get("playoff_teams") or default_playoff_teams)))
+        games_played = max(((t["wins"] + t["losses"] + t["ties"]) for t in standings), default=0)
+        completed_weeks = (
+            regular_season_weeks
+            if league.get("status") == "complete"
+            else min(regular_season_weeks, games_played)
+        )
+        weekly_data = fetch_weeks_matchups(league_id, list(range(1, regular_season_weeks + 1)))
+
+    result = build_what_if_playoff_machine(
+        teams=standings,
+        weekly_data=weekly_data,
+        playoff_teams=playoff_teams,
+        regular_season_weeks=regular_season_weeks,
+        completed_weeks=completed_weeks,
+        from_week=from_week,
+        picks=picks,
+        simulations=2000,
+    )
+    result["league_id"] = summary.get("league_id", league_id)
+    result["league_name"] = summary.get("name")
+    return jsonify(result)
+
+
+@api_bp.route('/api/trade-calculator', methods=['GET'])
+def get_trade_calculator():
+    """Return every roster enriched with live FantasyCalc market values & projected PPG."""
+    league_id = resolve_league_id()
+    summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+    standings, _ = build_team_profiles(league_id)
+    raw_rosters = sleeper_get(f"/league/{league_id}/rosters")
+    if not isinstance(raw_rosters, list):
+        raw_rosters = []
+    players_map = get_nfl_players_map()
+
+    settings = league.get("settings") or {}
+    playoff_week_start = int(settings.get("playoff_week_start") or 15)
+    regular_season_weeks = max(1, playoff_week_start - 1)
+    games_played = max(((t["wins"] + t["losses"] + t["ties"]) for t in standings), default=0)
+    completed_weeks = (
+        regular_season_weeks
+        if league.get("status") == "complete"
+        else min(regular_season_weeks, games_played)
+    )
+    weekly_data = (
+        fetch_weeks_matchups(league_id, list(range(1, completed_weeks + 1)))
+        if completed_weeks > 0
+        else {}
+    )
+
+    raw_dyn = request.args.get("is_dynasty")
+    is_dynasty_override = None
+    if raw_dyn is not None and raw_dyn != "":
+        is_dynasty_override = raw_dyn.strip().lower() in ("1", "true", "yes", "dynasty")
+
+    raw_qbs = request.args.get("num_qbs")
+    num_qbs_override = None
+    if raw_qbs is not None and raw_qbs != "":
+        try:
+            num_qbs_override = int(raw_qbs)
+        except ValueError:
+            num_qbs_override = None
+
+    ppr_override = request.args.get("ppr")
+    force_refresh = request.args.get("refresh") in ("1", "true", "yes")
+
+    payload = fantasycalc_client.build_trade_calculator_payload(
+        league_summary=summary,
+        league_raw=league,
+        standings=standings,
+        raw_rosters=raw_rosters,
+        players_map=players_map,
+        weekly_data=weekly_data,
+        is_dynasty_override=is_dynasty_override,
+        ppr_override=ppr_override,
+        num_qbs_override=num_qbs_override,
+        force_refresh=force_refresh,
+    )
+    return jsonify(payload)
+
+
+@api_bp.route('/api/recap', methods=['GET'])
+def get_tuesday_recap():
+    """Return a ready-to-share Tuesday League Recap for a completed week."""
+    provider, league_id, season, auth = _resolve_source_context()
+    raw_week = request.args.get("week")
+    target_week = None
+    if raw_week is not None and raw_week.strip() != "":
+        try:
+            target_week = int(raw_week)
+        except ValueError as exc:
+            raise SleeperAPIError("Invalid week parameter", 400) from exc
+
+    if provider is not None:
+        summary, league = provider.get_league(league_id, season, auth=auth)
+        standings, _ = provider.get_standings(league_id, season, auth=auth)
+        settings = league.get("settings") or {}
+        playoff_week_start = int(settings.get("playoff_week_start") or 15)
+        max_week = max(1, min(18, playoff_week_start))
+        weekly_data = provider.get_all_weekly_matchups(league_id, max_week, season, auth=auth)
+        players_map = {}
+    else:
+        summary, league = fetch_league_summary(league_id, include_nfl_state=False)
+        standings, _ = build_team_profiles(league_id)
+        settings = league.get("settings") or {}
+        playoff_week_start = int(settings.get("playoff_week_start") or 15)
+        max_week = max(1, min(18, playoff_week_start))
+        weekly_data = fetch_weeks_matchups(league_id, list(range(1, max_week + 1)))
+        players_map = get_nfl_players_map()
+
+    recap = analytics.build_tuesday_recap(
+        league_summary=summary,
+        standings=standings,
+        weekly_data=weekly_data,
+        target_week=target_week,
+        players_map=players_map,
+    )
+    return jsonify(recap)

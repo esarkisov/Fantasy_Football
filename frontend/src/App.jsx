@@ -8,14 +8,25 @@ import DynastyView from './components/DynastyView.jsx';
 import FaqView from './components/FaqView.jsx';
 import PlayoffsView from './components/PlayoffsView.jsx';
 import RivalriesAwardsView from './components/RivalriesAwardsView.jsx';
-import { Avatar, InfoTip, SkeletonCard, formatRecord, winPct } from './components/SharedUI.jsx';
+import {
+  Avatar,
+  InfoTip,
+  PlayerAvatar,
+  PositionBadge,
+  SkeletonCard,
+  formatRecord,
+  winPct,
+} from './components/SharedUI.jsx';
+import SleeperLookupModal from './components/SleeperLookupModal.jsx';
 import SourceBar, {
   FANTASY_SOURCES,
   SOURCE_MAP,
   buildSourceHeaders,
 } from './components/SourceBar.jsx';
 import TiersView from './components/TiersView.jsx';
+import TradeCalculatorView from './components/TradeCalculatorView.jsx';
 import TradesWaiversView from './components/TradesWaiversView.jsx';
+import TuesdayRecapModal from './components/TuesdayRecapModal.jsx';
 import WeeklyHistoryView from './components/WeeklyHistoryView.jsx';
 import WrappedView from './components/WrappedView.jsx';
 import { downloadCsv } from './utils/csv.js';
@@ -44,6 +55,7 @@ const VALID_TABS = new Set([
   'analytics',
   'draft',
   'trades',
+  'trade-calc',
   'advisor',
   'tiers',
   'rivalries',
@@ -52,6 +64,55 @@ const VALID_TABS = new Set([
   'dynasty',
   'faq',
 ]);
+
+const NAV_HUBS = [
+  {
+    id: 'league',
+    label: 'League',
+    tabs: [
+      { id: 'standings', label: 'Standings & Scoring' },
+      { id: 'matchups', label: 'Weekly Matchups' },
+      { id: 'playoffs', label: 'Playoff Odds & Machine' },
+      { id: 'history', label: 'Weekly History' },
+    ],
+  },
+  {
+    id: 'tools',
+    label: 'Weekly Tools',
+    tabs: [
+      { id: 'advisor', label: 'Start / Sit Advisor' },
+      { id: 'tiers', label: 'Weekly Tiers' },
+      { id: 'trades', label: 'Trades & Waivers' },
+      { id: 'trade-calc', label: 'Trade Calculator' },
+    ],
+  },
+  {
+    id: 'analytics',
+    label: 'Analytics',
+    tabs: [
+      { id: 'analytics', label: 'Analytics & Luck' },
+      { id: 'players', label: 'Top Players' },
+      { id: 'draft', label: 'Draft & Brackets' },
+    ],
+  },
+  {
+    id: 'lore',
+    label: 'League Lore',
+    tabs: [
+      { id: 'wrapped', label: 'Season Wrapped' },
+      { id: 'rivalries', label: 'Rivalries & Awards' },
+      { id: 'champions', label: 'Past Champions' },
+      { id: 'dynasty', label: 'Dynasty Hub' },
+    ],
+  },
+];
+
+function findHubForTab(tabId) {
+  for (const hub of NAV_HUBS) {
+    if (hub.tabs.some((t) => t.id === tabId)) return hub.id;
+  }
+  return 'league';
+}
 
 function normalCdf(z) {
   const sign = z < 0 ? -1 : 1;
@@ -198,6 +259,22 @@ export default function App() {
   const [tiersError, setTiersError] = useState('');
   const [tiersScoring, setTiersScoring] = useState('');
   const [tiersHighlightRosterId, setTiersHighlightRosterId] = useState(null);
+  const [tradeCalcData, setTradeCalcData] = useState(null);
+  const [tradeCalcLoading, setTradeCalcLoading] = useState(false);
+  const [tradeCalcError, setTradeCalcError] = useState('');
+  const [tradeCalcFormat, setTradeCalcFormat] = useState(null);
+  const [sleeperLookupOpen, setSleeperLookupOpen] = useState(false);
+  const [recapModalOpen, setRecapModalOpen] = useState(false);
+  const [savedSleeperUser, setSavedSleeperUser] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem('ff_sleeper_user');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [myRosterId, setMyRosterId] = useState(null);
+  const [lastTabByHub, setLastTabByHub] = useState({});
   const [rivalriesAwardsData, setRivalriesAwardsData] = useState(null);
   const [rivalriesAwardsLoading, setRivalriesAwardsLoading] = useState(false);
   const [rivalriesAwardsError, setRivalriesAwardsError] = useState('');
@@ -673,7 +750,112 @@ export default function App() {
   useEffect(() => {
     setAnalyticsData(null);
     setWrappedData(null);
+    setTradeCalcData(null);
+    setTradeCalcFormat(null);
   }, [source, externalSeason, leagueId]);
+
+  // Restore or auto-pin "My Team" for the active league (from localStorage or Sleeper user match)
+  useEffect(() => {
+    if (!standings.length || !leagueId) {
+      setMyRosterId(null);
+      return;
+    }
+    const validIds = new Set(standings.map((t) => t.roster_id));
+    let resolved = null;
+    try {
+      const saved = window.localStorage.getItem(`ff_my_team_${leagueId}`);
+      if (saved && validIds.has(Number(saved))) {
+        resolved = Number(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    if (resolved == null && savedSleeperUser?.user_id) {
+      const byOwner = standings.find(
+        (t) =>
+          (t.owner_id && String(t.owner_id) === String(savedSleeperUser.user_id)) ||
+          (t.username &&
+            savedSleeperUser.username &&
+            t.username.toLowerCase() === savedSleeperUser.username.toLowerCase())
+      );
+      if (byOwner) resolved = byOwner.roster_id;
+    }
+    setMyRosterId(resolved);
+    if (resolved != null) {
+      setAdvisorRosterId(resolved);
+      setTiersHighlightRosterId(resolved);
+    }
+  }, [standings, leagueId, savedSleeperUser]);
+
+  function handleChangeMyRosterId(nextRid) {
+    const val = nextRid ? Number(nextRid) : null;
+    setMyRosterId(val);
+    if (val != null) {
+      setAdvisorRosterId(val);
+      setTiersHighlightRosterId(val);
+    } else {
+      setTiersHighlightRosterId(null);
+    }
+    try {
+      if (val != null) {
+        window.localStorage.setItem(`ff_my_team_${leagueId}`, String(val));
+      } else {
+        window.localStorage.removeItem(`ff_my_team_${leagueId}`);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function handleSelectSleeperUserLeague(lg, userObj) {
+    if (userObj) {
+      setSavedSleeperUser(userObj);
+      try {
+        window.localStorage.setItem('ff_sleeper_user', JSON.stringify(userObj));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setSource('sleeper');
+    setLeagueId(String(lg.league_id));
+    if (lg.league_type === 'dynasty') {
+      handleChangeDynastyLeagueId(String(lg.league_id));
+    }
+    setActiveTab('standings');
+  }
+
+  useEffect(() => {
+    if (activeTab !== 'trade-calc' || !isSleeper || !hasActiveLeague) return;
+    const controller = new AbortController();
+
+    async function loadTradeCalc() {
+      setTradeCalcLoading(true);
+      setTradeCalcError('');
+      try {
+        const params = new URLSearchParams({ league_id: leagueId });
+        if (tradeCalcFormat) {
+          params.set('is_dynasty', tradeCalcFormat.is_dynasty ? 'true' : 'false');
+          params.set('num_qbs', String(tradeCalcFormat.num_qbs));
+          params.set('ppr', String(tradeCalcFormat.ppr));
+        }
+        const json = await fetchApi(
+          `/api/trade-calculator?${params.toString()}`,
+          'Failed to load Trade Calculator',
+          controller.signal
+        );
+        setTradeCalcData(json);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setTradeCalcError(err.message || 'Unable to load FantasyCalc trade values');
+        }
+      } finally {
+        if (!controller.signal.aborted) setTradeCalcLoading(false);
+      }
+    }
+
+    loadTradeCalc();
+    return () => controller.abort();
+  }, [activeTab, isSleeper, leagueId, hasActiveLeague, tradeCalcFormat, refreshTick]);
 
   // Silently prefetch Analytics & Season Wrapped after initial Standings load so tab switches feel instant
   useEffect(() => {
@@ -1100,6 +1282,32 @@ export default function App() {
             ))}
           </select>
           {isSleeper && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setSleeperLookupOpen(true)}
+              title="Look up any Sleeper username to switch leagues and auto-pin your team"
+            >
+              Find My Leagues
+            </button>
+          )}
+          {standings.length > 0 && (
+            <select
+              className="my-team-select"
+              value={myRosterId || ''}
+              onChange={(e) => handleChangeMyRosterId(e.target.value)}
+              aria-label="Pin My Team"
+              title="Pin your team to highlight it across Standings, Matchups, Tiers, Advisor, Playoffs, and Trade Calculator"
+            >
+              <option value="">My Team: None</option>
+              {standings.map((t) => (
+                <option key={t.roster_id} value={t.roster_id}>
+                  ★ {t.team_name}
+                </option>
+              ))}
+            </select>
+          )}
+          {isSleeper && (
             <div className="scope-toggle" role="group" aria-label="Quick League Switcher">
               <button
                 type="button"
@@ -1142,6 +1350,15 @@ export default function App() {
             Refresh
           </button>
           <button
+            className={`btn ${activeTab === 'faq' ? '' : 'btn-secondary'}`}
+            type="button"
+            onClick={() => setActiveTab((prev) => (prev === 'faq' ? 'standings' : 'faq'))}
+            aria-label="FAQ and Metric Glossary"
+            title="FAQ & Metric Glossary"
+          >
+            ? FAQ
+          </button>
+          <button
             className="btn btn-secondary theme-toggle"
             type="button"
             onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
@@ -1173,36 +1390,61 @@ export default function App() {
 
       {error && <div className="error-banner">{error}</div>}
 
-      <nav className="tabs">
-        {[
-          { id: 'standings', label: 'Standings & Scoring' },
-          { id: 'matchups', label: 'Weekly Matchups' },
-          { id: 'playoffs', label: 'Playoff Odds' },
-          { id: 'history', label: 'History' },
-          { id: 'players', label: 'Top Players' },
-          { id: 'analytics', label: 'Analytics & Luck' },
-          { id: 'draft', label: 'Draft & Brackets' },
-          { id: 'trades', label: 'Trades & Waivers' },
-          { id: 'advisor', label: 'Start / Sit' },
-          { id: 'tiers', label: 'Weekly Tiers' },
-          { id: 'rivalries', label: 'Rivalries & Awards' },
-          { id: 'wrapped', label: 'Season Wrapped' },
-          { id: 'champions', label: 'Past Champions' },
-          { id: 'dynasty', label: 'Dynasty Hub' },
-          { id: 'faq', label: 'FAQ' },
-        ]
-          .filter((tab) => activeSourceCfg.supportedTabs.has(tab.id))
-          .map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`tab ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-      </nav>
+      {(() => {
+        const visibleHubs = NAV_HUBS.map((hub) => ({
+          ...hub,
+          tabs: hub.tabs.filter((t) => activeSourceCfg.supportedTabs.has(t.id)),
+        })).filter((hub) => hub.tabs.length > 0);
+        const currentHubId = activeTab === 'faq' ? null : findHubForTab(activeTab);
+        const activeHub = visibleHubs.find((h) => h.id === currentHubId) || visibleHubs[0];
+        return (
+          <nav className="nav-grouped" aria-label="Primary Navigation">
+            <div className="nav-hub-bar" role="tablist">
+              {visibleHubs.map((hub) => {
+                const isSelected = currentHubId === hub.id;
+                return (
+                  <button
+                    key={hub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    className={`nav-hub-btn ${isSelected ? 'active' : ''}`}
+                    onClick={() => {
+                      const remembered = lastTabByHub[hub.id];
+                      const nextTab =
+                        remembered && hub.tabs.some((t) => t.id === remembered)
+                          ? remembered
+                          : hub.tabs[0].id;
+                      setActiveTab(nextTab);
+                    }}
+                  >
+                    {hub.label}
+                  </button>
+                );
+              })}
+            </div>
+            {activeTab !== 'faq' && activeHub && activeHub.tabs.length > 0 && (
+              <div className="nav-sub-bar" role="tablist" aria-label={`${activeHub.label} views`}>
+                {activeHub.tabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === tab.id}
+                    className={`nav-sub-pill ${activeTab === tab.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setLastTabByHub((prev) => ({ ...prev, [activeHub.id]: tab.id }));
+                      setActiveTab(tab.id);
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </nav>
+        );
+      })()}
 
       {kpis && activeTab === 'standings' && (
         <section className="kpi-grid">
@@ -1276,6 +1518,13 @@ export default function App() {
               <h2>League Standings</h2>
               {standings.length > 0 && (
                 <div className="controls">
+                  <button
+                    type="button"
+                    className="btn modal-close"
+                    onClick={() => setRecapModalOpen(true)}
+                  >
+                    Tuesday Recap
+                  </button>
                   {activeSourceCfg.supportedTabs.has('players') && (
                     <button
                       type="button"
@@ -1353,8 +1602,9 @@ export default function App() {
                           : pct >= 25
                           ? 'odds-mid'
                           : 'odds-low';
+                      const isMine = myRosterId != null && team.roster_id === myRosterId;
                       return (
-                        <tr key={team.roster_id}>
+                        <tr key={team.roster_id} className={isMine ? 'row-my-team' : ''}>
                           <td>
                             <span className={`rank-pill ${team.rank === 1 ? 'rank-1' : ''}`}>
                               {team.rank}
@@ -1371,6 +1621,7 @@ export default function App() {
                                 >
                                   {team.team_name}
                                 </button>
+                                {isMine && <span className="you-pill">YOU</span>}
                                 <div className="manager-name">{team.display_name}</div>
                               </div>
                             </div>
@@ -1436,17 +1687,26 @@ export default function App() {
         <section className="card">
           <div className="card-header">
             <h2>Week {selectedWeek} Matchups</h2>
-            <select
-              value={selectedWeek}
-              onChange={(e) => setSelectedWeek(Number(e.target.value))}
-              aria-label="Select Week"
-            >
-              {Array.from({ length: 18 }, (_, idx) => idx + 1).map((week) => (
-                <option key={week} value={week}>
-                  Week {week}
-                </option>
-              ))}
-            </select>
+            <div className="controls" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn modal-close"
+                onClick={() => setRecapModalOpen(true)}
+              >
+                Tuesday Recap
+              </button>
+              <select
+                value={selectedWeek}
+                onChange={(e) => setSelectedWeek(Number(e.target.value))}
+                aria-label="Select Week"
+              >
+                {Array.from({ length: 18 }, (_, idx) => idx + 1).map((week) => (
+                  <option key={week} value={week}>
+                    Week {week}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {matchupsLoading ? (
@@ -1501,7 +1761,9 @@ export default function App() {
                     </div>
                     {matchup.teams.map((team, idx) => (
                       <div
-                        className={`matchup-team ${hasWinner && idx === 0 ? 'winner' : ''}`}
+                        className={`matchup-team ${hasWinner && idx === 0 ? 'winner' : ''} ${
+                          myRosterId != null && team.roster_id === myRosterId ? 'is-my-team' : ''
+                        }`}
                         key={team.roster_id}
                       >
                         <div className="team-cell">
@@ -1514,6 +1776,9 @@ export default function App() {
                             >
                               {team.team_name}
                             </button>
+                            {myRosterId != null && team.roster_id === myRosterId && (
+                              <span className="you-pill">YOU</span>
+                            )}
                             <div className="manager-name">
                               {team.display_name}
                               {team.wins != null ? ` (${team.wins}-${team.losses})` : ''}
@@ -1577,6 +1842,9 @@ export default function App() {
           loading={playoffsLoading}
           error={playoffsError}
           standings={standings}
+          myRosterId={myRosterId}
+          apiQuery={sourceQueryString().slice(1)}
+          sourceHeaders={isSleeper ? {} : buildSourceHeaders(source, sourceAuth)}
           onSelectTeam={openTeamModal}
         />
       ) : activeTab === 'history' ? (
@@ -1619,6 +1887,16 @@ export default function App() {
           loading={tradesWaiversLoading}
           error={tradesWaiversError}
           Avatar={Avatar}
+          onSelectPlayer={(player) => setSelectedPlayer(player)}
+        />
+      ) : activeTab === 'trade-calc' ? (
+        <TradeCalculatorView
+          data={tradeCalcData}
+          loading={tradeCalcLoading}
+          error={tradeCalcError}
+          myRosterId={myRosterId}
+          formatOverrides={tradeCalcFormat}
+          onChangeFormat={setTradeCalcFormat}
           onSelectPlayer={(player) => setSelectedPlayer(player)}
         />
       ) : activeTab === 'advisor' ? (
@@ -1674,6 +1952,7 @@ export default function App() {
             refreshWrappedAiRef.current = true;
             setWrappedAiTick((t) => t + 1);
           }}
+          onOpenRecap={() => setRecapModalOpen(true)}
           Avatar={Avatar}
         />
       ) : activeTab === 'champions' ? (
@@ -1906,7 +2185,7 @@ export default function App() {
                   return (
                     <div className="position-card" key={group.position}>
                       <div className="position-card-header">
-                        <span className="badge badge-accent">{group.position}</span>
+                        <PositionBadge position={group.position} />
                         <span className="manager-name">{rangeLabel}</span>
                       </div>
                       <div className="table-wrap">
@@ -1935,34 +2214,45 @@ export default function App() {
                                   </span>
                                 </td>
                                 <td>
-                                  <div className="team-name">
-                                    {isSleeper ? (
-                                      <button
-                                        type="button"
-                                        className="player-link-btn"
-                                        onClick={() => setSelectedPlayer(player)}
-                                      >
-                                        {player.name}
-                                      </button>
-                                    ) : (
-                                      <span>{player.name}</span>
-                                    )}
-                                    {player.nfl_team ? (
-                                      <span className="nfl-team-tag"> · {player.nfl_team}</span>
-                                    ) : null}
-                                  </div>
-                                  <div className="manager-name">
-                                    {player.fantasy_team}
-                                    {playerScope === 'season' && player.games > 0
-                                      ? ` · ${player.games} gm`
-                                      : ''}
-                                    {player.yoy_delta_pct != null && (
-                                      <span className={player.yoy_delta_pct >= 0 ? ' positive' : ' negative'}>
-                                        {' '}
-                                        · {player.yoy_delta_pct >= 0 ? '▲' : '▼'}
-                                        {Math.abs(player.yoy_delta_pct).toFixed(0)}% YoY
-                                      </span>
-                                    )}
+                                  <div className="player-name-cell">
+                                    <PlayerAvatar
+                                      playerId={player.player_id}
+                                      name={player.name}
+                                      position={group.position}
+                                      nflTeam={player.nfl_team}
+                                      size="sm"
+                                    />
+                                    <div>
+                                      <div className="team-name">
+                                        {isSleeper ? (
+                                          <button
+                                            type="button"
+                                            className="player-link-btn"
+                                            onClick={() => setSelectedPlayer(player)}
+                                          >
+                                            {player.name}
+                                          </button>
+                                        ) : (
+                                          <span>{player.name}</span>
+                                        )}
+                                        {player.nfl_team ? (
+                                          <span className="nfl-team-tag"> · {player.nfl_team}</span>
+                                        ) : null}
+                                      </div>
+                                      <div className="manager-name">
+                                        {player.fantasy_team}
+                                        {playerScope === 'season' && player.games > 0
+                                          ? ` · ${player.games} gm`
+                                          : ''}
+                                        {player.yoy_delta_pct != null && (
+                                          <span className={player.yoy_delta_pct >= 0 ? ' positive' : ' negative'}>
+                                            {' '}
+                                            · {player.yoy_delta_pct >= 0 ? '▲' : '▼'}
+                                            {Math.abs(player.yoy_delta_pct).toFixed(0)}% YoY
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
                                   </div>
                                 </td>
                                 <td className="num">
@@ -2055,6 +2345,21 @@ export default function App() {
           setSelectedTeam(null);
           setSelectedPlayer(player);
         }}
+      />
+
+      <SleeperLookupModal
+        open={sleeperLookupOpen}
+        onClose={() => setSleeperLookupOpen(false)}
+        initialUsername={savedSleeperUser?.username || ''}
+        onSelectLeague={handleSelectSleeperUserLeague}
+      />
+
+      <TuesdayRecapModal
+        open={recapModalOpen}
+        onClose={() => setRecapModalOpen(false)}
+        apiQuery={sourceQueryString().slice(1)}
+        sourceHeaders={isSleeper ? {} : buildSourceHeaders(source, sourceAuth)}
+        initialWeek=""
       />
     </div>
   );

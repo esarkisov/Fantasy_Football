@@ -17,6 +17,7 @@ export const FANTASY_SOURCES = [
       'analytics',
       'draft',
       'trades',
+      'trade-calc',
       'advisor',
       'tiers',
       'rivalries',

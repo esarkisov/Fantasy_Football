@@ -1,5 +1,5 @@
 import React from 'react';
-import { Avatar, InfoTip, formatRecord } from './SharedUI.jsx';
+import { Avatar, InfoTip, PlayerAvatar, PositionBadge, formatRecord } from './SharedUI.jsx';
 
 export default function DashboardModals({
   scheduleModalOpen,
@@ -103,29 +103,40 @@ export default function DashboardModals({
         >
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="card-header">
-              <div>
-                <h2 id="player-modal-title">
-                  {playerHistory?.player?.name || selectedPlayer.name}
-                </h2>
-                <div className="manager-name">
-                  {playerHistory?.player?.position || selectedPlayer.position}
-                  {playerHistory?.player?.depth_chart_order != null
-                    ? ` #${playerHistory.player.depth_chart_order}`
-                    : ''}
-                  {playerHistory?.player?.nfl_team || selectedPlayer.nfl_team
-                    ? ` · ${playerHistory?.player?.nfl_team || selectedPlayer.nfl_team}`
-                    : ''}
-                  {playerHistory?.player?.injury_status && (
-                    <span
-                      className="badge"
-                      style={{ marginLeft: 6, color: 'var(--danger)', borderColor: 'var(--danger)' }}
-                    >
-                      {playerHistory.player.injury_status}
-                    </span>
-                  )}
-                  {playerHistory?.player?.total_points != null
-                    ? ` · ${playerHistory.player.total_points.toFixed(2)} season pts`
-                    : ''}
+              <div className="player-name-cell" style={{ gap: 12 }}>
+                <PlayerAvatar
+                  playerId={playerHistory?.player?.player_id || selectedPlayer.player_id}
+                  name={playerHistory?.player?.name || selectedPlayer.name}
+                  position={playerHistory?.player?.position || selectedPlayer.position}
+                  nflTeam={playerHistory?.player?.nfl_team || selectedPlayer.nfl_team}
+                  size="lg"
+                />
+                <div>
+                  <h2 id="player-modal-title">
+                    {playerHistory?.player?.name || selectedPlayer.name}
+                  </h2>
+                  <div className="manager-name" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                    <PositionBadge
+                      position={playerHistory?.player?.position || selectedPlayer.position}
+                    />
+                    {playerHistory?.player?.depth_chart_order != null && (
+                      <span>#{playerHistory.player.depth_chart_order}</span>
+                    )}
+                    {(playerHistory?.player?.nfl_team || selectedPlayer.nfl_team) && (
+                      <span>· {playerHistory?.player?.nfl_team || selectedPlayer.nfl_team}</span>
+                    )}
+                    {playerHistory?.player?.injury_status && (
+                      <span
+                        className="badge"
+                        style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}
+                      >
+                        {playerHistory.player.injury_status}
+                      </span>
+                    )}
+                    {playerHistory?.player?.total_points != null && (
+                      <span>· {playerHistory.player.total_points.toFixed(2)} season pts</span>
+                    )}
+                  </div>
                 </div>
               </div>
               <button
@@ -467,7 +478,7 @@ export default function DashboardModals({
                     <div className="pos-breakdown-grid">
                       {teamProfile.positional_breakdown.map((item) => (
                         <div className="pos-chip" key={item.position}>
-                          <span className="badge badge-accent">{item.position}</span>
+                          <PositionBadge position={item.position} />
                           <strong>{item.points.toFixed(1)}</strong>
                         </div>
                       ))}
@@ -497,19 +508,30 @@ export default function DashboardModals({
                             {grp.list.map((player) => (
                               <tr key={player.player_id}>
                                 <td>
-                                  <span className="badge">{player.position}</span>
+                                  <PositionBadge position={player.position} />
                                 </td>
                                 <td>
-                                  <button
-                                    type="button"
-                                    className="player-link-btn"
-                                    onClick={() => onSwitchToPlayer(player)}
-                                  >
-                                    {player.name}
-                                  </button>
-                                  {player.nfl_team ? (
-                                    <span className="nfl-team-tag"> · {player.nfl_team}</span>
-                                  ) : null}
+                                  <div className="player-name-cell">
+                                    <PlayerAvatar
+                                      playerId={player.player_id}
+                                      name={player.name}
+                                      position={player.position}
+                                      nflTeam={player.nfl_team}
+                                      size="sm"
+                                    />
+                                    <div>
+                                      <button
+                                        type="button"
+                                        className="player-link-btn"
+                                        onClick={() => onSwitchToPlayer(player)}
+                                      >
+                                        {player.name}
+                                      </button>
+                                      {player.nfl_team ? (
+                                        <span className="nfl-team-tag"> · {player.nfl_team}</span>
+                                      ) : null}
+                                    </div>
+                                  </div>
                                 </td>
                                 <td className="num player-pts">{player.points.toFixed(2)}</td>
                               </tr>

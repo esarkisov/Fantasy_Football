@@ -59,6 +59,7 @@ def run_playoff_simulation(
     regular_season_weeks: int,
     completed_weeks: int,
     simulations: int = 2000,
+    locked_winners: dict[tuple[int, int], int] | None = None,
 ) -> list[dict]:
     """Estimate each team's playoff odds using historical scoring stats and remaining matchups.
 
@@ -69,6 +70,7 @@ def run_playoff_simulation(
         regular_season_weeks: Total regular-season weeks before playoffs begin.
         completed_weeks: Number of regular-season weeks already completed.
         simulations: Number of Monte Carlo trials to run (default 2,000).
+        locked_winners: Optional mapping of (week, matchup_id) -> winner_roster_id for What-If mode.
 
     Returns:
         List of team dicts enriched with playoff_pct, top_seed_pct, projected_wins,
@@ -144,7 +146,7 @@ def run_playoff_simulation(
         return results
 
     # 3. Extract scheduled remaining matchups (or shuffle randomly if schedule isn't set yet).
-    scheduled_pairings: dict[int, list[tuple[int, int]]] = {}
+    scheduled_pairings: dict[int, list[tuple[int, int, int | None]]] = {}
     for week in remaining_weeks:
         grouped: dict[int, list[int]] = {}
         for entry in weekly_data.get(week, []):
@@ -154,8 +156,14 @@ def run_playoff_simulation(
             mid = entry.get("matchup_id")
             if rid in team_stats and mid is not None:
                 grouped.setdefault(int(mid), []).append(rid)
-        pairs = [(pair[0], pair[1]) for pair in grouped.values() if len(pair) == 2]
+        pairs = [
+            (pair[0], pair[1], mid)
+            for mid, pair in sorted(grouped.items())
+            if len(pair) == 2
+        ]
         scheduled_pairings[week] = pairs
+
+    locked = locked_winners or {}
 
     # Fixed RNG seed (42) keeps simulated odds deterministic & reproducible across page loads.
     rng = random.Random(42)
@@ -181,18 +189,29 @@ def run_playoff_simulation(
                 shuffled = roster_ids[:]
                 rng.shuffle(shuffled)
                 pairs = [
-                    (shuffled[i], shuffled[i + 1])
+                    (shuffled[i], shuffled[i + 1], None)
                     for i in range(0, len(shuffled) - 1, 2)
                 ]
 
             played_rids = set()
-            for rid_a, rid_b in pairs:
+            for rid_a, rid_b, mid in pairs:
                 played_rids.add(rid_a)
                 played_rids.add(rid_b)
                 mean_a, stdev_a = team_stats[rid_a]
                 mean_b, stdev_b = team_stats[rid_b]
                 score_a = max(0.0, rng.gauss(mean_a, stdev_a))
                 score_b = max(0.0, rng.gauss(mean_b, stdev_b))
+
+                forced_winner = locked.get((week, mid)) if mid is not None else None
+                if forced_winner in (rid_a, rid_b):
+                    hi = max(score_a, score_b)
+                    lo = min(score_a, score_b)
+                    if math.isclose(hi, lo, abs_tol=1e-4):
+                        hi += 0.5
+                    if forced_winner == rid_a:
+                        score_a, score_b = hi, lo
+                    else:
+                        score_a, score_b = lo, hi
 
                 sim_fpts[rid_a] += score_a
                 sim_fpts[rid_b] += score_b
@@ -323,6 +342,250 @@ def compute_and_save_playoffs(league_id: str, auto_save: bool = True) -> dict:
         )
 
     return payload
+
+
+def build_standings_as_of_week(
+    teams: list[dict],
+    weekly_data: dict[int, list[dict]],
+    through_week: int,
+) -> list[dict]:
+    """Reconstruct exact team standings (wins, losses, ties, fpts, rank) through a given week."""
+    if through_week <= 0:
+        out = []
+        for idx, t in enumerate(teams, start=1):
+            out.append({
+                **t,
+                "wins": 0,
+                "losses": 0,
+                "ties": 0,
+                "fpts": 0.0,
+                "fpts_against": 0.0,
+                "rank": idx,
+            })
+        return out
+
+    wins: dict[int, int] = {t["roster_id"]: 0 for t in teams if t.get("roster_id") is not None}
+    losses: dict[int, int] = {rid: 0 for rid in wins}
+    ties: dict[int, int] = {rid: 0 for rid in wins}
+    fpts: dict[int, float] = {rid: 0.0 for rid in wins}
+    fpts_against: dict[int, float] = {rid: 0.0 for rid in wins}
+
+    for week in range(1, through_week + 1):
+        grouped: dict[int, list[dict]] = {}
+        for entry in weekly_data.get(week, []):
+            if not isinstance(entry, dict):
+                continue
+            rid = entry.get("roster_id")
+            mid = entry.get("matchup_id")
+            if rid in wins and mid is not None:
+                grouped.setdefault(int(mid), []).append(entry)
+        for pair in grouped.values():
+            if len(pair) != 2:
+                continue
+            a, b = pair[0], pair[1]
+            ra, rb = a["roster_id"], b["roster_id"]
+            pa = _safe_float(a.get("points"), 0.0)
+            pb = _safe_float(b.get("points"), 0.0)
+            if pa == 0.0 and pb == 0.0:
+                continue
+            fpts[ra] += pa
+            fpts[rb] += pb
+            fpts_against[ra] += pb
+            fpts_against[rb] += pa
+            if math.isclose(pa, pb, abs_tol=1e-4):
+                ties[ra] += 1
+                ties[rb] += 1
+            elif pa > pb:
+                wins[ra] += 1
+                losses[rb] += 1
+            else:
+                wins[rb] += 1
+                losses[ra] += 1
+
+    rebuilt = []
+    for t in teams:
+        rid = t.get("roster_id")
+        if rid not in wins:
+            continue
+        rebuilt.append({
+            **t,
+            "wins": wins[rid],
+            "losses": losses[rid],
+            "ties": ties[rid],
+            "fpts": round(fpts[rid], 2),
+            "fpts_against": round(fpts_against[rid], 2),
+        })
+    rebuilt.sort(key=lambda item: (item["wins"], item["ties"], item["fpts"]), reverse=True)
+    return [{"rank": idx, **{k: v for k, v in item.items() if k != "rank"}} for idx, item in enumerate(rebuilt, start=1)]
+
+
+def build_what_if_playoff_machine(
+    teams: list[dict],
+    weekly_data: dict[int, list[dict]],
+    playoff_teams: int,
+    regular_season_weeks: int,
+    completed_weeks: int,
+    from_week: int | None = None,
+    picks: dict[str, int] | None = None,
+    simulations: int = 2000,
+) -> dict:
+    """Build interactive What-If Playoff Machine schedule + baseline vs. scenario simulation.
+
+    Works both live mid-season (defaulting to current completed_weeks) and in
+    Time-Machine mode on completed seasons (defaulting to the final 2 weeks so
+    managers can replay late-season playoff races).
+    """
+    if not teams or regular_season_weeks <= 0:
+        return {
+            "playoff_teams": playoff_teams,
+            "regular_season_weeks": regular_season_weeks,
+            "completed_weeks": completed_weeks,
+            "from_week": 0,
+            "is_time_machine": False,
+            "simulations": 0,
+            "schedule": [],
+            "teams": [],
+        }
+
+    if from_week is None:
+        if completed_weeks < regular_season_weeks:
+            effective_from = completed_weeks
+        else:
+            effective_from = max(0, regular_season_weeks - 3)
+    else:
+        effective_from = max(0, min(regular_season_weeks - 1, int(from_week)))
+
+    is_time_machine = effective_from < completed_weeks
+    if effective_from == completed_weeks:
+        base_teams = teams
+    else:
+        base_teams = build_standings_as_of_week(teams, weekly_data, effective_from)
+
+    teams_by_id = {t["roster_id"]: t for t in base_teams if t.get("roster_id") is not None}
+
+    # Parse user picks ("week:matchup_id" -> winner_roster_id)
+    locked_winners: dict[tuple[int, int], int] = {}
+    for raw_key, raw_winner in (picks or {}).items():
+        try:
+            wk_str, mid_str = str(raw_key).split(":", 1)
+            wk_int, mid_int = int(wk_str), int(mid_str)
+            winner_int = int(raw_winner)
+        except (ValueError, TypeError):
+            continue
+        if wk_int > effective_from and wk_int <= regular_season_weeks and winner_int in teams_by_id:
+            locked_winners[(wk_int, mid_int)] = winner_int
+
+    # Build clickable schedule for weeks (effective_from + 1 .. regular_season_weeks)
+    schedule_weeks: list[dict] = []
+    for week in range(effective_from + 1, regular_season_weeks + 1):
+        grouped: dict[int, list[dict]] = {}
+        for entry in weekly_data.get(week, []):
+            if not isinstance(entry, dict):
+                continue
+            rid = entry.get("roster_id")
+            mid = entry.get("matchup_id")
+            if rid in teams_by_id and mid is not None:
+                grouped.setdefault(int(mid), []).append(entry)
+
+        week_matchups = []
+        for mid, pair in sorted(grouped.items()):
+            if len(pair) != 2:
+                continue
+            a, b = pair[0], pair[1]
+            ra, rb = a["roster_id"], b["roster_id"]
+            ta, tb = teams_by_id[ra], teams_by_id[rb]
+            pa = round(_safe_float(a.get("points"), 0.0), 2)
+            pb = round(_safe_float(b.get("points"), 0.0), 2)
+            actual_winner = None
+            if week <= completed_weeks and (pa > 0 or pb > 0):
+                if pa > pb:
+                    actual_winner = ra
+                elif pb > pa:
+                    actual_winner = rb
+
+            week_matchups.append({
+                "key": f"{week}:{mid}",
+                "week": week,
+                "matchup_id": mid,
+                "selected_winner": locked_winners.get((week, mid)),
+                "actual_winner": actual_winner,
+                "team_a": {
+                    "roster_id": ra,
+                    "team_name": ta["team_name"],
+                    "display_name": ta["display_name"],
+                    "avatar_url": ta["avatar_url"],
+                    "wins": ta["wins"],
+                    "losses": ta["losses"],
+                    "ties": ta["ties"],
+                    "actual_points": pa if week <= completed_weeks else None,
+                },
+                "team_b": {
+                    "roster_id": rb,
+                    "team_name": tb["team_name"],
+                    "display_name": tb["display_name"],
+                    "avatar_url": tb["avatar_url"],
+                    "wins": tb["wins"],
+                    "losses": tb["losses"],
+                    "ties": tb["ties"],
+                    "actual_points": pb if week <= completed_weeks else None,
+                },
+            })
+        if week_matchups:
+            schedule_weeks.append({"week": week, "matchups": week_matchups})
+
+    baseline = run_playoff_simulation(
+        teams=base_teams,
+        weekly_data=weekly_data,
+        playoff_teams=playoff_teams,
+        regular_season_weeks=regular_season_weeks,
+        completed_weeks=effective_from,
+        simulations=simulations,
+        locked_winners=None,
+    )
+    if locked_winners:
+        scenario = run_playoff_simulation(
+            teams=base_teams,
+            weekly_data=weekly_data,
+            playoff_teams=playoff_teams,
+            regular_season_weeks=regular_season_weeks,
+            completed_weeks=effective_from,
+            simulations=simulations,
+            locked_winners=locked_winners,
+        )
+    else:
+        scenario = baseline
+
+    baseline_by_id = {t["roster_id"]: t for t in baseline}
+    enriched_teams = []
+    for t in scenario:
+        rid = t["roster_id"]
+        base = baseline_by_id.get(rid, t)
+        enriched_teams.append({
+            **t,
+            "baseline_playoff_pct": base["playoff_pct"],
+            "playoff_delta": round(t["playoff_pct"] - base["playoff_pct"], 1),
+            "baseline_top_seed_pct": base["top_seed_pct"],
+            "top_seed_delta": round(t["top_seed_pct"] - base["top_seed_pct"], 1),
+            "baseline_projected_wins": base["projected_wins"],
+            "wins_delta": round(t["projected_wins"] - base["projected_wins"], 1),
+        })
+
+    enriched_teams.sort(
+        key=lambda item: (item["playoff_pct"], item["projected_wins"], item["projected_fpts"]),
+        reverse=True,
+    )
+
+    return {
+        "playoff_teams": playoff_teams,
+        "regular_season_weeks": regular_season_weeks,
+        "completed_weeks": completed_weeks,
+        "from_week": effective_from,
+        "is_time_machine": is_time_machine,
+        "simulations": simulations,
+        "locked_count": len(locked_winners),
+        "schedule": schedule_weeks,
+        "teams": enriched_teams,
+    }
 
 
 def extract_player_stat_rows(weekly_data: dict[int, list[dict]]) -> list[tuple[int, str, int | None, float, int]]:

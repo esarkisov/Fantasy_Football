@@ -2827,3 +2827,833 @@ body {
     padding: 7px 9px;
   }
 }
+
+/* ==========================================================================
+   Grouped Hub Navigation, My Team Pin, Headshots, Position Pills,
+   What-If Playoff Machine, Trade Calculator & Tuesday Recap
+   ========================================================================== */
+
+.nav-grouped {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.nav-hub-bar {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--card-shadow);
+}
+
+.nav-hub-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.nav-hub-btn:hover {
+  color: var(--text);
+  background: var(--surface-alt);
+}
+
+.nav-hub-btn.active {
+  background: var(--secondary-soft);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--secondary);
+}
+
+.nav-sub-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.nav-sub-pill {
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-family: inherit;
+  font-size: 0.81rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.nav-sub-pill:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.nav-sub-pill.active {
+  background: var(--accent-soft);
+  border-color: rgba(34, 197, 94, 0.5);
+  color: var(--accent);
+}
+
+/* My Team Pin highlight */
+.my-team-select {
+  border-color: rgba(34, 197, 94, 0.35);
+  max-width: 210px;
+}
+
+.row-my-team {
+  background: rgba(34, 197, 94, 0.07) !important;
+}
+
+.row-my-team td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.matchup-team.is-my-team {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.you-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  vertical-align: middle;
+}
+
+/* Color-Coded Position Pills & Player Headshots */
+.pos-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+
+.pos-qb {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fb7185;
+}
+
+.pos-rb {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.35);
+  color: #4ade80;
+}
+
+.pos-wr {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+}
+
+.pos-te {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #fbbf24;
+}
+
+.pos-k {
+  background: rgba(167, 139, 250, 0.15);
+  border-color: rgba(167, 139, 250, 0.38);
+  color: #c4b5fd;
+}
+
+.pos-def {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.36);
+  color: #cbd5e1;
+}
+
+.pos-flex {
+  background: rgba(20, 184, 166, 0.15);
+  border-color: rgba(20, 184, 166, 0.38);
+  color: #2dd4bf;
+}
+
+.pos-pick {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.42);
+  color: var(--gold);
+}
+
+.pos-other {
+  background: var(--surface-alt);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+:root[data-theme='light'] .pos-qb { color: #be123c; }
+:root[data-theme='light'] .pos-rb { color: #15803d; }
+:root[data-theme='light'] .pos-wr { color: #0369a1; }
+:root[data-theme='light'] .pos-te { color: #b45309; }
+:root[data-theme='light'] .pos-k { color: #6d28d9; }
+:root[data-theme='light'] .pos-def { color: #334155; }
+:root[data-theme='light'] .pos-flex { color: #0f766e; }
+
+.player-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.player-avatar {
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.player-avatar-logo {
+  object-fit: contain;
+  padding: 2px;
+}
+
+.player-avatar-xs {
+  width: 22px;
+  height: 22px;
+  font-size: 0.6rem;
+}
+
+.player-avatar-sm {
+  width: 28px;
+  height: 28px;
+  font-size: 0.66rem;
+}
+
+.player-avatar-md {
+  width: 36px;
+  height: 36px;
+  font-size: 0.78rem;
+}
+
+.player-avatar-lg {
+  width: 52px;
+  height: 52px;
+  font-size: 1rem;
+}
+
+.player-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+}
+
+/* Sleeper Username Lookup Modal */
+.lookup-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.lookup-user-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.lookup-leagues-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lookup-league-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.lookup-league-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.lookup-league-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.lookup-league-arrow {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+/* Interactive What-If Playoff Machine */
+.whatif-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.whatif-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.delta-inline {
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.whatif-weeks-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.whatif-week-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 800;
+  font-size: 0.9rem;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.whatif-games-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+}
+
+.whatif-game-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.whatif-game-card.is-my-game {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.whatif-team-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.whatif-team-btn:hover {
+  border-color: var(--secondary);
+}
+
+.whatif-team-btn.picked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.whatif-team-btn.faded {
+  opacity: 0.55;
+}
+
+.whatif-team-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.whatif-team-meta {
+  min-width: 0;
+}
+
+.whatif-team-meta .team-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.whatif-vs-divider {
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.whatif-win-tag {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-btn-text);
+  flex-shrink: 0;
+}
+
+/* Interactive Trade Calculator */
+.trade-verdict-box {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.trade-verdict-box.tone-fair {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.trade-verdict-box.tone-slight {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.trade-verdict-box.tone-clear {
+  border-color: rgba(250, 204, 21, 0.5);
+}
+
+.trade-verdict-box.tone-lopsided {
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+.trade-verdict-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.trade-verdict-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 3px;
+}
+
+.trade-meter-wrap {
+  margin-top: 12px;
+}
+
+.trade-meter-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+
+.trade-meter-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, var(--secondary));
+  overflow: hidden;
+}
+
+.trade-meter-fill-a {
+  height: 100%;
+  background: linear-gradient(90deg, #16a34a, var(--accent));
+  transition: width 0.2s ease;
+}
+
+.trade-meter-center-tick {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text);
+  opacity: 0.7;
+  transform: translateX(-50%);
+}
+
+.trade-impact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.trade-impact-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.trade-impact-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.trade-selected-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.trade-selected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.trade-impact-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 0.8rem;
+  padding-top: 6px;
+  border-top: 1px solid var(--row-border);
+}
+
+.trade-builder-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.trade-roster-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.trade-roster-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trade-roster-filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.trade-picks-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.trade-pick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--gold-soft);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.trade-player-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.trade-player-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.trade-player-row:hover {
+  border-color: var(--secondary);
+}
+
+.trade-player-row.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.trade-player-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.trade-player-name {
+  font-weight: 600;
+  font-size: 0.84rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trade-player-val-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.trade-val-num {
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.trade-trend-tag {
+  font-size: 0.69rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.trade-top-asset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.trade-top-asset-btn:hover {
+  border-color: var(--secondary);
+}
+
+/* Tuesday League Recap Modal */
+.recap-modal-panel {
+  width: min(820px, 100%);
+}
+
+.recap-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.recap-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.recap-highlights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 10px;
+}
+
+.recap-tile {
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--secondary);
+}
+
+.recap-tile.tone-good { border-left-color: var(--accent); }
+.recap-tile.tone-bad { border-left-color: var(--danger); }
+.recap-tile.tone-warn { border-left-color: var(--gold); }
+.recap-tile.tone-info { border-left-color: var(--secondary); }
+
+.recap-tile-label {
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.recap-tile-main {
+  font-size: 0.92rem;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+.recap-mover-line {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.recap-gotw-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  font-size: 0.86rem;
+}
+
+.recap-preview-box {
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: var(--card-inset);
+  border: 1px solid var(--border);
+}
+
+.recap-share-pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+@media (max-width: 768px) {
+  .trade-impact-grid,
+  .trade-builder-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .nav-hub-bar {
+    gap: 4px;
+    padding: 3px;
+  }
+
+  .nav-hub-btn {
+    padding: 8px 4px;
+    font-size: 0.77rem;
+  }
+
+  .nav-sub-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .nav-sub-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-sub-pill {
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    padding: 6px 11px;
+  }
+
+  .my-team-select {
+    max-width: 100%;
+    flex: 1 1 160px;
+  }
+
+  .trade-meter-labels {
+    font-size: 0.7rem;
+  }
+
+  .trade-roster-panel {
+    padding: 10px;
+  }
+}

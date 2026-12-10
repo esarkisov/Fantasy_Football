@@ -113,6 +113,77 @@ export function Avatar({ src, name, size = 'md' }) {
   return <img className={sizeClass} src={safeSrc} alt={name} onError={() => setFailed(true)} />;
 }
 
+const POS_CLASS_MAP = {
+  QB: 'pos-qb',
+  RB: 'pos-rb',
+  WR: 'pos-wr',
+  TE: 'pos-te',
+  K: 'pos-k',
+  DEF: 'pos-def',
+  DST: 'pos-def',
+  FLEX: 'pos-flex',
+  SUPER_FLEX: 'pos-flex',
+  PICK: 'pos-pick',
+};
+
+export function PositionBadge({ position, className = '' }) {
+  const pos = (position || '').toUpperCase();
+  if (!pos) return null;
+  const tone = POS_CLASS_MAP[pos] || 'pos-other';
+  return <span className={`pos-badge ${tone} ${className}`.trim()}>{pos}</span>;
+}
+
+export function getPlayerHeadshotUrl(playerId, position, nflTeam) {
+  const pid = playerId != null ? String(playerId).trim() : '';
+  const pos = (position || '').toUpperCase();
+  if (pos === 'DEF' || pos === 'DST') {
+    const teamCode = (nflTeam || pid || '').toLowerCase();
+    if (/^[a-z]{2,3}$/.test(teamCode)) {
+      return `https://sleepercdn.com/images/team_logos/nfl/${teamCode}.png`;
+    }
+    return null;
+  }
+  if (/^\d+$/.test(pid)) {
+    return `https://sleepercdn.com/content/nfl/players/thumb/${pid}.jpg`;
+  }
+  return null;
+}
+
+export function PlayerAvatar({ playerId, name, position, nflTeam, size = 'sm' }) {
+  const src = getPlayerHeadshotUrl(playerId, position, nflTeam);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const pos = (position || '').toUpperCase();
+  const tone = POS_CLASS_MAP[pos] || 'pos-other';
+  const initials = (name || '?')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+
+  if (!src || failed) {
+    return (
+      <span className={`player-avatar player-avatar-${size} player-avatar-fallback ${tone}`}>
+        {initials || pos || '?'}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      className={`player-avatar player-avatar-${size} ${pos === 'DEF' ? 'player-avatar-logo' : ''}`}
+      src={src}
+      alt={name || 'Player'}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export function formatRecord(team) {
   return team.ties > 0
     ? `${team.wins}-${team.losses}-${team.ties}`

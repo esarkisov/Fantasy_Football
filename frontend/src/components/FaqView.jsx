@@ -190,6 +190,42 @@ const FAQ_ITEMS = [
     context:
       'The 5-minute server cache keeps the hosted app snappy when the whole league checks standings after Monday Night Football while staying gentle on Sleeper’s API rate limits. Running Sync Past Seasons clears the cache automatically so newly synced player logs appear immediately.',
   },
+  {
+    id: 'what-if-playoff-machine',
+    category: 'Playoffs & Standings',
+    question: 'How does the Interactive "What-If" Playoff Machine work?',
+    summary: 'Locks your picked winners across remaining (or replayed) weeks and reruns 2,000 Monte Carlo simulations live.',
+    details: [
+      'Click any team in a scheduled matchup to lock them as the winner; unpicked games continue to simulate via each team’s weekly scoring mean and standard deviation.',
+      'Shows live Playoff % Swing (Scenario vs. Baseline), 1st Seed %, and Projected Wins delta for every team in the league.',
+      'Includes a "My Team Wins Out" shortcut when your roster is pinned, plus Time-Machine mode ("Simulate from after Week N") so you can replay late-season races even on completed seasons.',
+    ],
+    context:
+      'Built for late-season playoff chaos — instantly test tiebreakers, clinching paths, and exactly which league mates you need to root against.',
+  },
+  {
+    id: 'trade-calculator-fantasycalc',
+    category: 'Trades & Lineup Tools',
+    question: 'How does the Interactive Trade Calculator value players and picks?',
+    summary: 'Combines live FantasyCalc crowdsourced market values with your league’s exact starter slots and optimal PPG.',
+    details: [
+      'Pulls real-time player and Dynasty draft-pick values from FantasyCalc (derived from millions of real Sleeper trades), automatically matched to your league’s Redraft/Dynasty, 1QB/Superflex, PPR/Half/Std, and team-count settings.',
+      'Applies a transparent stud consolidation adjustment on uneven packages (e.g., 2-for-1 or 3-for-1) to reflect free roster-spot value.',
+      'Calculates Before vs. After Optimal Starter Lineup PPG and League Market-Value Power Rank for both teams, with a one-click "Copy Trade Pitch" for Sleeper chat.',
+    ],
+    context:
+      'Market value tells you whether a deal is fair in the abstract; Starter PPG delta tells you whether it actually makes your Sunday starting lineup better.',
+  },
+  {
+    id: 'tuesday-recap',
+    category: 'League Awards & Data',
+    question: 'What is the One-Click Tuesday League Recap?',
+    summary: 'Generates a shareable weekly newsletter (copy-paste text + downloadable PNG card) for any completed week.',
+    details: [
+      'Automatically spotlights Weekly MVP, Toilet Bowl, Closest Nail-Biter, Biggest Blowout, Bench Blunder of the Week, Standings Risers/Fallers, Next Week’s Game of the Week, and the full scoreboard.',
+      'Available from Standings, Weekly Matchups, and Season Wrapped with both Copy for League Chat (Sleeper/Discord/iMessage) and Download PNG Card.',
+    ],
+  },
 ];
 
 export default function FaqView() {

@@ -107,6 +107,8 @@ CACHEABLE_API_PREFIXES = (
     "/api/advisor/",
     "/api/rivalries-awards",
     "/api/wrapped",
+    "/api/recap",
+    "/api/trade-calculator",
     "/api/user-leagues",
     "/api/dynasty",
     "/api/weekly-history",
@@ -166,6 +168,9 @@ def _rate_limit_enabled() -> bool:
     return True
 
 
+READ_ONLY_POST_PATHS = ("/api/playoffs/machine",)
+
+
 # Guard against abuse on AI regeneration, POST writes, and forced cache refreshes.
 @app.before_request
 def enforce_rate_limits():
@@ -179,9 +184,14 @@ def enforce_rate_limits():
             return jsonify({"error": "AI refresh rate limit reached; please wait a few minutes."}), 429, {"Retry-After": str(retry_after)}
 
     if request.method == "POST":
-        allowed, retry_after = rate_limiter.check(f"post:{ip}", limit=10, window_seconds=60)
-        if not allowed:
-            return jsonify({"error": "Too many write requests; please wait a moment and try again."}), 429, {"Retry-After": str(retry_after)}
+        if request.path in READ_ONLY_POST_PATHS:
+            allowed, retry_after = rate_limiter.check(f"sim:{ip}", limit=60, window_seconds=60)
+            if not allowed:
+                return jsonify({"error": "Too many simulation requests; please wait a moment."}), 429, {"Retry-After": str(retry_after)}
+        else:
+            allowed, retry_after = rate_limiter.check(f"post:{ip}", limit=10, window_seconds=60)
+            if not allowed:
+                return jsonify({"error": "Too many write requests; please wait a moment and try again."}), 429, {"Retry-After": str(retry_after)}
 
     if request.args.get("refresh") in ("1", "true", "yes"):
         allowed, retry_after = rate_limiter.check(f"refresh:{ip}", limit=12, window_seconds=60)
@@ -233,6 +243,7 @@ def store_response_cache(response):
     if (
         request.method == "POST"
         and request.path.startswith("/api/")
+        and request.path not in READ_ONLY_POST_PATHS
         and 200 <= response.status_code < 300
         and _cache_enabled()
     ):

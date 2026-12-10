@@ -21,6 +21,7 @@ from .lineups import (
     compute_start_sit_advice,
 )
 from .players import compute_player_career_projection
+from .recap import build_tuesday_recap
 from .transactions import compute_best_pickups, compute_trade_scorecard
 from .llm_wrapped import generate_manager_wrapped_blurbs, resolve_llm_config
 from .wrapped import (
@@ -32,6 +33,7 @@ from .wrapped import (
 __all__ = [
     "NON_STARTER_SLOTS",
     "SLOT_ELIGIBILITY",
+    "build_tuesday_recap",
     "classify_manager_archetype",
     "compute_best_pickups",
     "compute_consistency_profile",

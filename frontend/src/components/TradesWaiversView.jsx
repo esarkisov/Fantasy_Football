@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { InfoTip } from './SharedUI.jsx';
+import { InfoTip, PlayerAvatar, PositionBadge } from './SharedUI.jsx';
 
 export default function TradesWaiversView({
   tradesData,
@@ -84,15 +84,22 @@ export default function TradesWaiversView({
                         <div className="trade-assets">
                           {side.players_received.map((p) => (
                             <div className="trade-asset-row" key={p.player_id}>
-                              <span>
+                              <span className="player-name-cell">
+                                <PlayerAvatar
+                                  playerId={p.player_id}
+                                  name={p.name}
+                                  position={p.position}
+                                  nflTeam={p.nfl_team}
+                                  size="xs"
+                                />
                                 <button
                                   type="button"
                                   className="player-link-btn"
                                   onClick={() => onSelectPlayer(p)}
                                 >
                                   {p.name}
-                                </button>{' '}
-                                <span className="manager-name">({p.position})</span>
+                                </button>
+                                <PositionBadge position={p.position} />
                               </span>
                               <span className="manager-name">
                                 {p.post_trade_points.toFixed(1)} pts
@@ -340,16 +347,30 @@ export default function TradesWaiversView({
                         {panel.rows.slice(0, 8).map((p) => (
                           <tr key={`${panel.key}-${p.gsis_id}`}>
                             <td>
-                              <button
-                                type="button"
-                                className="player-link-btn"
-                                onClick={() => onSelectPlayer(p)}
-                              >
-                                {p.name}
-                              </button>
-                              <div className="manager-name">
-                                {p.position}
-                                {p.nfl_team ? ` · ${p.nfl_team}` : ''} · {p.games}g
+                              <div className="player-name-cell">
+                                <PlayerAvatar
+                                  playerId={p.player_id}
+                                  name={p.name}
+                                  position={p.position}
+                                  nflTeam={p.nfl_team}
+                                  size="sm"
+                                />
+                                <div>
+                                  <button
+                                    type="button"
+                                    className="player-link-btn"
+                                    onClick={() => onSelectPlayer(p)}
+                                  >
+                                    {p.name}
+                                  </button>
+                                  <div className="manager-name" style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                                    <PositionBadge position={p.position} />
+                                    <span>
+                                      {p.nfl_team ? `${p.nfl_team} · ` : ''}
+                                      {p.games}g
+                                    </span>
+                                  </div>
+                                </div>
                               </div>
                             </td>
                             <td>
@@ -430,7 +451,7 @@ export default function TradesWaiversView({
               .map((grp) => (
                 <div className="position-card" key={grp.position}>
                   <div className="position-card-header">
-                    <span className="badge badge-accent">{grp.position}</span>
+                    <PositionBadge position={grp.position} />
                     <span className="manager-name">Top {grp.players.length} Available</span>
                   </div>
                   <div className="table-wrap">
@@ -460,30 +481,41 @@ export default function TradesWaiversView({
                               </span>
                             </td>
                             <td>
-                              <button
-                                type="button"
-                                className="player-link-btn"
-                                onClick={() => onSelectPlayer(player)}
-                              >
-                                {player.name}
-                              </button>
-                              {player.nfl_team && (
-                                <span className="nfl-team-tag"> · {player.nfl_team}</span>
-                              )}
-                              {player.injury_status && (
-                                <span
-                                  className="badge"
-                                  style={{
-                                    marginLeft: 6,
-                                    padding: '1px 5px',
-                                    fontSize: '0.7rem',
-                                    color: 'var(--danger)',
-                                    borderColor: 'var(--danger)',
-                                  }}
-                                >
-                                  {player.injury_status}
-                                </span>
-                              )}
+                              <div className="player-name-cell">
+                                <PlayerAvatar
+                                  playerId={player.player_id}
+                                  name={player.name}
+                                  position={grp.position}
+                                  nflTeam={player.nfl_team}
+                                  size="sm"
+                                />
+                                <div>
+                                  <button
+                                    type="button"
+                                    className="player-link-btn"
+                                    onClick={() => onSelectPlayer(player)}
+                                  >
+                                    {player.name}
+                                  </button>
+                                  {player.nfl_team && (
+                                    <span className="nfl-team-tag"> · {player.nfl_team}</span>
+                                  )}
+                                  {player.injury_status && (
+                                    <span
+                                      className="badge"
+                                      style={{
+                                        marginLeft: 6,
+                                        padding: '1px 5px',
+                                        fontSize: '0.7rem',
+                                        color: 'var(--danger)',
+                                        borderColor: 'var(--danger)',
+                                      }}
+                                    >
+                                      {player.injury_status}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             </td>
                             <td className="num">{player.avg_points.toFixed(1)}</td>
                             <td className="num">

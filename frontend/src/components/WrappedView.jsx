@@ -30,6 +30,7 @@ export default function WrappedView({
   onChangeTone,
   onChangeScope,
   onRegenerateAi,
+  onOpenRecap,
   Avatar,
 }) {
   const [subView, setSubView] = useState('wrapped');
@@ -135,6 +136,15 @@ export default function WrappedView({
                 Full (17 Wks)
               </button>
             </div>
+            {onOpenRecap && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={onOpenRecap}
+              >
+                Tuesday Recap
+              </button>
+            )}
           </div>
         </div>
 
