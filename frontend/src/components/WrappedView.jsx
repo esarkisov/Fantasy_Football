@@ -321,7 +321,7 @@ export default function WrappedView({
                     )}
 
                     <div className="wrapped-split-box wrapped-split-accolade">
-                      <div className="wrapped-split-title">YOUR ACCOLADES (FLEX)</div>
+                      <div className="wrapped-split-title">YOUR ACCOLADES</div>
                       <ul>
                         {(card.accolades || []).map((line, i) => (
                           <li key={i}>{line}</li>
@@ -330,7 +330,7 @@ export default function WrappedView({
                     </div>
 
                     <div className="wrapped-split-box wrapped-split-shame">
-                      <div className="wrapped-split-title">YOUR SHAME RECEIPTS (ROAST)</div>
+                      <div className="wrapped-split-title">YOUR SHAME RECEIPTS</div>
                       <ul>
                         {(card.shames || []).map((line, i) => (
                           <li key={i}>{line}</li>
