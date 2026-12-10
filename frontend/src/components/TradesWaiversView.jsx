@@ -4,6 +4,7 @@ import { InfoTip } from './SharedUI.jsx';
 export default function TradesWaiversView({
   tradesData,
   waiversData,
+  buyLowSellHighData,
   loading,
   error,
   Avatar,
@@ -12,6 +13,7 @@ export default function TradesWaiversView({
   const [waiverPos, setWaiverPos] = useState('ALL');
   const [pickupFilter, setPickupFilter] = useState('ALL');
   const [pickupPage, setPickupPage] = useState(1);
+  const [blshPos, setBlshPos] = useState('ALL');
 
   if (error) {
     return <div className="error-banner">{error}</div>;
@@ -260,12 +262,139 @@ export default function TradesWaiversView({
         )}
       </section>
 
+      {buyLowSellHighData?.available && (
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>
+                Buy-Low &amp; Sell-High Trade Targets{' '}
+                <InfoTip
+                  label="About Buy-Low / Sell-High"
+                  text="Powered by nflverse & ffopportunity Expected Fantasy Points (xFP). Compares a player's actual fantasy points against expected points based on their real targets, carries, air yards, and field position. Negative Diff = underperforming volume (Buy-Low). Positive Diff = overperforming volume (Sell-High)."
+                />
+              </h2>
+              <div className="manager-name">
+                {buyLowSellHighData.season} nflverse Expected Fantasy Points (xFP) vs. Actual Points
+              </div>
+            </div>
+            <div className="controls">
+              <div className="position-filters" style={{ marginBottom: 0 }}>
+                {['ALL', 'QB', 'RB', 'WR', 'TE'].map((pos) => (
+                  <button
+                    type="button"
+                    key={pos}
+                    className={`badge filter-pill ${blshPos === pos ? 'active' : ''}`}
+                    onClick={() => setBlshPos(pos)}
+                  >
+                    {pos === 'ALL' ? 'All Pos' : pos}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="positions-grid">
+            {[
+              {
+                key: 'buy_low',
+                title: 'Buy-Low Candidates (Due for Positive Regression)',
+                badge: 'BUY LOW',
+                rows: (buyLowSellHighData.buy_low || []).filter(
+                  (p) => blshPos === 'ALL' || p.position === blshPos
+                ),
+              },
+              {
+                key: 'sell_high',
+                title: 'Sell-High Candidates (Overperforming Volume)',
+                badge: 'SELL HIGH',
+                rows: (buyLowSellHighData.sell_high || []).filter(
+                  (p) => blshPos === 'ALL' || p.position === blshPos
+                ),
+              },
+            ].map((panel) => (
+              <div className="position-card" key={panel.key}>
+                <div className="position-card-header">
+                  <span
+                    className={`badge ${panel.key === 'buy_low' ? 'badge-accent' : ''}`}
+                  >
+                    {panel.badge}
+                  </span>
+                  <span className="manager-name">{panel.title}</span>
+                </div>
+                {!panel.rows.length ? (
+                  <div className="empty-state">No {blshPos} candidates found.</div>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Player</th>
+                          <th>Owner</th>
+                          <th className="num">Act</th>
+                          <th className="num">Exp</th>
+                          <th className="num">Diff</th>
+                          <th className="num">Usage</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {panel.rows.slice(0, 8).map((p) => (
+                          <tr key={`${panel.key}-${p.gsis_id}`}>
+                            <td>
+                              <button
+                                type="button"
+                                className="player-link-btn"
+                                onClick={() => onSelectPlayer(p)}
+                              >
+                                {p.name}
+                              </button>
+                              <div className="manager-name">
+                                {p.position}
+                                {p.nfl_team ? ` · ${p.nfl_team}` : ''} · {p.games}g
+                              </div>
+                            </td>
+                            <td>
+                              {p.owner_team ? (
+                                <span className="manager-name">{p.owner_team}</span>
+                              ) : (
+                                <span className="badge">Free Agent</span>
+                              )}
+                            </td>
+                            <td className="num">{p.actual_fp.toFixed(1)}</td>
+                            <td className="num">{p.expected_fp.toFixed(1)}</td>
+                            <td
+                              className={`num ${
+                                panel.key === 'buy_low' ? 'positive' : 'negative'
+                              }`}
+                              style={{ fontWeight: 700 }}
+                            >
+                              {p.fp_diff >= 0 ? `+${p.fp_diff.toFixed(1)}` : p.fp_diff.toFixed(1)}
+                            </td>
+                            <td className="num manager-name">
+                              {p.avg_snap_pct != null ? `${p.avg_snap_pct.toFixed(0)}% snap` : ''}
+                              {p.avg_snap_pct != null && p.avg_target_share != null ? ' · ' : ''}
+                              {p.avg_target_share != null
+                                ? `${p.avg_target_share.toFixed(0)}% tgt`
+                                : ''}
+                              {p.avg_snap_pct == null && p.avg_target_share == null ? '—' : ''}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <div className="card-header">
           <div>
             <h2>Available Free Agents (Waiver Wire Gems)</h2>
             <div className="manager-name">
-              Highest-projected unrostered players currently available by position
+              Highest-projected unrostered players with nflverse Snap % &amp; Target Share trends
             </div>
           </div>
         </div>
@@ -313,6 +442,13 @@ export default function TradesWaiversView({
                           <th className="num">Avg</th>
                           <th className="num">Proj</th>
                           <th className="num">Season</th>
+                          <th className="num">
+                            Usage
+                            <InfoTip
+                              label="About Waiver Usage"
+                              text="nflverse offensive Snap % (with last-3-game trend) and Target Share % to help spot waiver wire volume breakouts."
+                            />
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -340,6 +476,29 @@ export default function TradesWaiversView({
                               {player.projected_ppg != null ? player.projected_ppg.toFixed(1) : '—'}
                             </td>
                             <td className="num player-pts">{player.season_points.toFixed(1)}</td>
+                            <td className="num manager-name">
+                              {player.recent_snap_pct != null || player.avg_snap_pct != null ? (
+                                <span>
+                                  {(player.recent_snap_pct ?? player.avg_snap_pct).toFixed(0)}% snap
+                                  {player.snap_trend != null && Math.abs(player.snap_trend) >= 5 && (
+                                    <span
+                                      className={player.snap_trend > 0 ? 'positive' : 'negative'}
+                                      style={{ marginLeft: 4, fontWeight: 700 }}
+                                      title={`Season avg ${player.avg_snap_pct?.toFixed(0)}% vs Last 3 wks ${player.recent_snap_pct?.toFixed(0)}%`}
+                                    >
+                                      {player.snap_trend > 0 ? '▲' : '▼'}
+                                    </span>
+                                  )}
+                                  {player.avg_target_share != null
+                                    ? ` · ${player.avg_target_share.toFixed(0)}% tgt`
+                                    : ''}
+                                </span>
+                              ) : player.avg_target_share != null ? (
+                                `${player.avg_target_share.toFixed(0)}% tgt`
+                              ) : (
+                                '—'
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>

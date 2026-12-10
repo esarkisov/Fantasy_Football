@@ -6,6 +6,7 @@ import re
 from flask import Blueprint, current_app, jsonify, request
 
 import analytics
+import nflverse_client
 import providers
 import storage
 from data_processing import (
@@ -617,9 +618,22 @@ def get_player_history(player_id: str):
         current_season=str(summary.get("season") or ""),
     )
 
+    season_int = int(summary.get("season") or 2025)
+    advanced_profile = None
+    try:
+        advanced_profile = nflverse_client.get_player_advanced_profile(
+            season=season_int,
+            sleeper_id=player_id,
+            name=meta.get("name"),
+            position=meta.get("position"),
+        )
+    except Exception:
+        advanced_profile = None
+
     return jsonify({
         "league_id": league_id,
         "league_name": summary.get("name"),
+        "season": summary.get("season"),
         "player": {
             "player_id": player_id,
             "name": meta.get("name") or player_id,
@@ -628,6 +642,7 @@ def get_player_history(player_id: str):
             "total_points": round(total_points, 2),
         },
         "career": career,
+        "advanced": advanced_profile,
         "draft": draft_history,
         "transactions": transactions,
         "weekly_scores": weekly_scores,
@@ -1207,11 +1222,55 @@ def get_waiver_gems():
             ],
         })
 
+    season_int = int(summary.get("season") or 2025)
+    try:
+        positions_payload = nflverse_client.enrich_waiver_gems_with_usage(
+            season=season_int,
+            waiver_positions=positions_payload,
+        )
+    except Exception:
+        pass
+
     return jsonify({
         "league_id": league_id,
         "league_name": summary.get("name"),
+        "season": summary.get("season"),
         "positions": positions_payload,
     })
+
+
+@api_bp.route('/api/nflverse/buy-low-sell-high', methods=['GET'])
+def get_buy_low_sell_high():
+    position = (request.args.get("position") or "ALL").strip().upper()
+    raw_season = (request.args.get("season") or "").strip()
+    owner_by_sleeper_id: dict[str, dict] = {}
+    season_int = 2025
+
+    try:
+        league_id = resolve_league_id()
+        summary, _ = fetch_league_summary(league_id, include_nfl_state=False)
+        season_int = int(raw_season) if raw_season.isdigit() else int(summary.get("season") or 2025)
+        _, teams_by_roster = build_team_profiles(league_id)
+        rosters_raw = sleeper_get(f"/league/{league_id}/rosters")
+        if isinstance(rosters_raw, list):
+            for r in rosters_raw:
+                if not isinstance(r, dict) or r.get("roster_id") is None:
+                    continue
+                team = teams_by_roster.get(int(r["roster_id"]), {})
+                for pid in (r.get("players") or []) + (r.get("reserve") or []):
+                    if pid:
+                        owner_by_sleeper_id[str(pid)] = team
+    except SleeperAPIError:
+        if raw_season.isdigit():
+            season_int = int(raw_season)
+
+    data = nflverse_client.get_buy_low_sell_high(
+        season=season_int,
+        owner_by_sleeper_id=owner_by_sleeper_id,
+        position=position,
+        limit=12,
+    )
+    return jsonify(data)
 
 
 @api_bp.route('/api/advisor/<int:roster_id>', methods=['GET'])

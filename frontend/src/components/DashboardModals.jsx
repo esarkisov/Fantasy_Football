@@ -1,5 +1,5 @@
 import React from 'react';
-import { Avatar, formatRecord } from './SharedUI.jsx';
+import { Avatar, InfoTip, formatRecord } from './SharedUI.jsx';
 
 export default function DashboardModals({
   scheduleModalOpen,
@@ -175,6 +175,98 @@ export default function DashboardModals({
                     </div>
                   </div>
                 )}
+
+                {playerHistory.advanced?.summary && (() => {
+                  const adv = playerHistory.advanced.summary;
+                  return (
+                    <div className="history-block">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                        <h3 style={{ margin: 0 }}>
+                          nflverse Advanced Metrics ({adv.season})
+                        </h3>
+                        <InfoTip
+                          label="About nflverse Advanced Metrics"
+                          text="Open-source NFL usage and efficiency data from nflverse & ffopportunity: Snap %, Target Share, Air Yards, WOPR (Weighted Opportunity Rating), EPA (Expected Points Added), and Actual vs. Expected Fantasy Points."
+                        />
+                      </div>
+                      <div className="career-kpi-grid">
+                        {adv.avg_snap_pct != null && (
+                          <div className="career-kpi">
+                            <span className="manager-name">Snap % (Last 3)</span>
+                            <strong>
+                              {adv.avg_snap_pct.toFixed(1)}%
+                              {adv.recent_snap_pct != null && (
+                                <span
+                                  className={
+                                    adv.snap_trend > 2
+                                      ? 'positive'
+                                      : adv.snap_trend < -2
+                                      ? 'negative'
+                                      : 'manager-name'
+                                  }
+                                  style={{ marginLeft: 6, fontSize: '0.82rem' }}
+                                >
+                                  ({adv.recent_snap_pct.toFixed(0)}%)
+                                </span>
+                              )}
+                            </strong>
+                          </div>
+                        )}
+                        {adv.avg_target_share != null && (
+                          <div className="career-kpi">
+                            <span className="manager-name">Target Share</span>
+                            <strong>
+                              {adv.avg_target_share.toFixed(1)}%{' '}
+                              <span className="manager-name" style={{ fontSize: '0.8rem' }}>
+                                ({adv.receptions}/{adv.targets})
+                              </span>
+                            </strong>
+                          </div>
+                        )}
+                        {(adv.air_yards > 0 || adv.avg_wopr != null) && (
+                          <div className="career-kpi">
+                            <span className="manager-name">Air Yards / WOPR</span>
+                            <strong>
+                              {adv.air_yards.toFixed(0)} yds
+                              {adv.avg_wopr != null ? ` · ${adv.avg_wopr.toFixed(2)}` : ''}
+                            </strong>
+                          </div>
+                        )}
+                        <div className="career-kpi">
+                          <span className="manager-name">Total EPA (Per Gm)</span>
+                          <strong className={adv.total_epa >= 0 ? 'positive' : 'negative'}>
+                            {adv.total_epa >= 0 ? '+' : ''}
+                            {adv.total_epa.toFixed(1)}{' '}
+                            <span className="manager-name" style={{ fontSize: '0.8rem' }}>
+                              ({adv.epa_per_game >= 0 ? '+' : ''}
+                              {adv.epa_per_game.toFixed(2)})
+                            </span>
+                          </strong>
+                        </div>
+                        {adv.expected_fp != null && adv.actual_fp != null && (
+                          <div className="career-kpi">
+                            <span className="manager-name">Actual vs Exp FP</span>
+                            <strong>
+                              {adv.actual_fp.toFixed(1)} / {adv.expected_fp.toFixed(1)}{' '}
+                              <span
+                                className={adv.fp_diff < 0 ? 'positive' : 'negative'}
+                                style={{ fontSize: '0.8rem' }}
+                                title={
+                                  adv.fp_diff < 0
+                                    ? 'Underperforming expected volume (Buy-Low candidate)'
+                                    : 'Overperforming expected volume (Sell-High candidate)'
+                                }
+                              >
+                                ({adv.fp_diff >= 0 ? '+' : ''}
+                                {adv.fp_diff.toFixed(1)})
+                              </span>
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {playerHistory.career?.seasons?.length > 0 && (
                   <div className="history-block">

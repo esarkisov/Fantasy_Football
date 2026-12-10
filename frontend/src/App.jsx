@@ -151,6 +151,7 @@ export default function App() {
   const [syncingSeasons, setSyncingSeasons] = useState(false);
   const [tradesData, setTradesData] = useState(null);
   const [waiversData, setWaiversData] = useState(null);
+  const [buyLowSellHighData, setBuyLowSellHighData] = useState(null);
   const [tradesWaiversLoading, setTradesWaiversLoading] = useState(false);
   const [tradesWaiversError, setTradesWaiversError] = useState('');
   const [advisorRosterId, setAdvisorRosterId] = useState(null);
@@ -470,12 +471,18 @@ export default function App() {
       setTradesWaiversError('');
       try {
         const query = `?league_id=${encodeURIComponent(leagueId)}`;
-        const [tradesJson, waiversJson] = await Promise.all([
+        const [tradesJson, waiversJson, blshJson] = await Promise.all([
           fetchApi(`/api/trades${query}`, 'Failed to load trades', controller.signal),
           fetchApi(`/api/waivers${query}`, 'Failed to load waiver gems', controller.signal),
+          fetchApi(
+            `/api/nflverse/buy-low-sell-high${query}`,
+            'Failed to load buy-low/sell-high',
+            controller.signal
+          ).catch(() => null),
         ]);
         setTradesData(tradesJson);
         setWaiversData(waiversJson);
+        setBuyLowSellHighData(blshJson);
       } catch (err) {
         if (err.name !== 'AbortError') {
           setTradesWaiversError(err.message || 'Unable to load trades and waivers');
@@ -1389,6 +1396,7 @@ export default function App() {
         <TradesWaiversView
           tradesData={tradesData}
           waiversData={waiversData}
+          buyLowSellHighData={buyLowSellHighData}
           loading={tradesWaiversLoading}
           error={tradesWaiversError}
           Avatar={Avatar}
