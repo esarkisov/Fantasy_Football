@@ -1,5 +1,19 @@
 """Optional chat-model personalization for Season Wrapped Manager Cards (Gemini, OpenAI, Anthropic)."""
 
+# =============================================================================
+# FILE OVERVIEW: backend/analytics/llm_wrapped.py
+# =============================================================================
+# Optional AI beat-writer layer for Season Wrapped Manager Cards.
+#   - resolve_llm_config(): reads GEMINI_API_KEY, OPENAI_API_KEY, or
+#     ANTHROPIC_API_KEY (and optional LLM_PROVIDER) from environment variables.
+#   - _build_wrapped_prompt(): packs each manager's verified stats & receipts
+#     into a single strict-JSON prompt so only 1 API call is made per league.
+#   - _call_gemini / _call_openai / _call_anthropic: provider-specific HTTP
+#     wrappers with 25-second timeouts.
+#   - Results are cached in SQLite (storage.py); if no API key is set or a
+#     request fails, routes.py falls back cleanly to deterministic templates.
+# =============================================================================
+
 import json
 import os
 import re
