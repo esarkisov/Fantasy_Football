@@ -42,6 +42,7 @@ FRONTEND_DIST_DIR = os.path.abspath(
 app = Flask(__name__, static_folder=None)
 
 API_CACHE_TTL_SECONDS = float(os.getenv("API_CACHE_TTL_SECONDS", "300"))
+ARCHIVE_CACHE_TTL_SECONDS = float(os.getenv("ARCHIVE_CACHE_TTL_SECONDS", "3600"))
 response_cache = cache.TTLCache(default_ttl=API_CACHE_TTL_SECONDS)
 app.extensions["response_cache"] = response_cache
 
@@ -217,9 +218,29 @@ def check_response_cache():
     return None
 
 
+def _resolve_cache_ttl(path: str) -> float:
+    """Return a longer TTL for static archive endpoints and the default TTL for live endpoints."""
+    if path == "/api/espn-archive" or (request.args.get("source") or "").strip().lower() == "archive":
+        return max(API_CACHE_TTL_SECONDS, ARCHIVE_CACHE_TTL_SECONDS)
+    return API_CACHE_TTL_SECONDS
+
+
 # Save fresh 200 OK JSON responses into the TTL cache and attach security headers.
 @app.after_request
 def store_response_cache(response):
+    # Automatically invalidate cached league data after any successful POST write/sync.
+    if (
+        request.method == "POST"
+        and request.path.startswith("/api/")
+        and 200 <= response.status_code < 300
+        and _cache_enabled()
+    ):
+        lid = (request.args.get("league_id") or "").strip()
+        if lid:
+            response_cache.invalidate_prefix(lid)
+        else:
+            response_cache.clear()
+
     cache_key = getattr(g, "cache_key", None)
     if (
         cache_key
@@ -229,7 +250,8 @@ def store_response_cache(response):
         and _cache_enabled()
         and not _has_private_auth()
     ):
-        response_cache.set(cache_key, response.get_data(as_text=True))
+        ttl = _resolve_cache_ttl(request.path)
+        response_cache.set(cache_key, response.get_data(as_text=True), ttl=ttl)
         response.headers["X-Cache"] = "MISS"
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
