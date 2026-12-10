@@ -56,6 +56,12 @@ export default function PlayoffTrendChart({ weekKeys, teams }) {
           setHoveredPoint(null);
           setHoveredRosterId(null);
         }}
+        onClick={(e) => {
+          if (e.target.tagName === 'svg') {
+            setHoveredPoint(null);
+            setHoveredRosterId(null);
+          }
+        }}
       >
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -166,7 +172,7 @@ export default function PlayoffTrendChart({ weekKeys, teams }) {
                       <circle
                         cx={p.x}
                         cy={p.y}
-                        r="11"
+                        r="13"
                         fill="transparent"
                         className="trend-hit-target"
                         onMouseEnter={() =>
@@ -185,6 +191,27 @@ export default function PlayoffTrendChart({ weekKeys, teams }) {
                             rank: p.rank,
                           })
                         }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHoveredPoint((prev) =>
+                            prev?.rosterId === team.roster_id && prev?.weekKey === p.weekKey
+                              ? null
+                              : {
+                                  rosterId: team.roster_id,
+                                  teamName: team.team_name,
+                                  color,
+                                  x: p.x,
+                                  y: p.y,
+                                  pct: p.pct,
+                                  weekKey: p.weekKey,
+                                  weekLabel: p.weekLabel,
+                                  wins: p.wins,
+                                  losses: p.losses,
+                                  ties: p.ties,
+                                  rank: p.rank,
+                                }
+                          );
+                        }}
                         onMouseLeave={() => setHoveredPoint(null)}
                       />
                     </g>
@@ -232,6 +259,9 @@ export default function PlayoffTrendChart({ weekKeys, teams }) {
               key={team.roster_id}
               onMouseEnter={() => setHoveredRosterId(team.roster_id)}
               onMouseLeave={() => setHoveredRosterId(null)}
+              onClick={() =>
+                setHoveredRosterId((prev) => (prev === team.roster_id ? null : team.roster_id))
+              }
             >
               <i className="legend-dot" style={{ background: LINE_COLORS[idx % LINE_COLORS.length] }} />
               {team.team_name}

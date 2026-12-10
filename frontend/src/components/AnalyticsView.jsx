@@ -69,7 +69,14 @@ function ScoringQuadrantChart({ teams, onSelectTeam }) {
         </div>
         {activeTeam && (
           <div className="badges" style={{ marginTop: 0 }}>
-            <span className="badge badge-accent">{activeTeam.team_name}</span>
+            <button
+              type="button"
+              className="badge badge-accent"
+              style={{ cursor: 'pointer', border: '1px solid var(--accent)' }}
+              onClick={() => onSelectTeam(activeTeam)}
+            >
+              {activeTeam.team_name} →
+            </button>
             <span className="badge">
               {activeTeam.actual_wins}-{activeTeam.actual_losses}
               {activeTeam.actual_ties > 0 ? `-${activeTeam.actual_ties}` : ''}
@@ -170,8 +177,16 @@ function ScoringQuadrantChart({ teams, onSelectTeam }) {
                 className="quadrant-point"
                 onMouseEnter={() => setHoveredId(pt.roster_id)}
                 onMouseLeave={() => setHoveredId(null)}
-                onClick={() => onSelectTeam(pt)}
+                onClick={() => {
+                  if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+                    if (hoveredId === pt.roster_id) onSelectTeam(pt);
+                    else setHoveredId(pt.roster_id);
+                  } else {
+                    onSelectTeam(pt);
+                  }
+                }}
               >
+                <circle cx={pt.cx} cy={pt.cy} r={14} fill="transparent" />
                 <circle
                   cx={pt.cx}
                   cy={pt.cy}

@@ -577,7 +577,7 @@ tr:last-child td {
 
 .matchups-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 12px;
 }
 
@@ -844,7 +844,7 @@ tr:last-child td {
 
 .positions-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
   gap: 14px;
 }
 
@@ -1521,7 +1521,7 @@ tr:last-child td {
 
 .champions-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 14px;
 }
 
@@ -2023,7 +2023,7 @@ tr:last-child td {
 
 .trade-matches-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 12px;
 }
 
@@ -2550,4 +2550,223 @@ tr:last-child td {
   gap: 8px;
   margin-top: auto;
   padding-top: 6px;
+}
+
+/* ==========================================================================
+   Mobile Optimization (iPhone / Android <= 640px & Small Tablets <= 768px)
+   ========================================================================== */
+
+html,
+body {
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
+.app-shell {
+  overflow-x: clip;
+}
+
+.table-wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    gap: 12px;
+  }
+
+  .league-identity {
+    width: 100%;
+  }
+
+  .league-identity h1 {
+    font-size: 1.18rem;
+    line-height: 1.2;
+  }
+
+  .topbar .controls {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .card {
+    padding: 14px 13px;
+  }
+
+  .card-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .card-header h2 {
+    font-size: 1.02rem;
+  }
+
+  .tabs {
+    margin-bottom: 14px;
+    gap: 6px;
+    scroll-snap-type: x proximity;
+  }
+
+  .tabs .tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 36px;
+    padding: 7px 12px;
+    scroll-snap-align: start;
+  }
+
+  .position-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+
+  .position-filters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .position-filters .filter-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-shell {
+    padding: 10px 10px 32px;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form controls while keeping crisp proportions */
+  select,
+  input[type='text'],
+  input[type='number'],
+  input[type='password'] {
+    font-size: 16px;
+    min-height: 38px;
+  }
+
+  .btn,
+  .scope-toggle .tab {
+    min-height: 36px;
+  }
+
+  .topbar .controls > * {
+    max-width: 100%;
+  }
+
+  /* 2-column KPI grid on phones with 5th card spanning full width cleanly */
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .kpi-grid > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .kpi-card {
+    padding: 11px 12px;
+  }
+
+  .kpi-value {
+    font-size: 0.94rem;
+  }
+
+  .kpi-sub {
+    font-size: 0.72rem;
+  }
+
+  /* Tighter, cleaner tables on narrow screens */
+  table {
+    font-size: 0.81rem;
+  }
+
+  th,
+  td {
+    padding: 8px 7px;
+  }
+
+  .team-name {
+    font-size: 0.84rem;
+  }
+
+  .manager-name {
+    font-size: 0.74rem;
+  }
+
+  /* Stack trade-match cards cleanly vertically on mobile */
+  .trade-match-body {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .trade-match-arrow {
+    text-align: center;
+    transform: rotate(90deg);
+    line-height: 1;
+  }
+
+  /* Full-width, easy-to-scroll modals on phones */
+  .modal-backdrop {
+    padding: 10px;
+    align-items: flex-end;
+  }
+
+  .modal-panel {
+    width: 100%;
+    max-height: 90dvh;
+    padding: 15px 14px;
+    border-radius: 14px 14px 10px 10px;
+  }
+
+  .career-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Matchup cards & wrapped cards */
+  .matchup-card {
+    padding: 11px 12px;
+  }
+
+  .matchup-header {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .wrapped-manager-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .wrapped-manager-card {
+    padding: 13px;
+  }
+
+  .tiers-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .tier-player-chip {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 140px;
+  }
+
+  /* Keep chart SVG readable on phones without blowing out page width */
+  .quadrant-svg {
+    min-width: 480px;
+  }
+
+  .trend-tooltip {
+    min-width: 148px;
+    font-size: 0.74rem;
+    padding: 7px 9px;
+  }
 }
