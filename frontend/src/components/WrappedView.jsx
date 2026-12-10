@@ -122,23 +122,6 @@ export default function WrappedView({
               ))}
             </div>
 
-            <div className="scope-toggle" role="group" aria-label="Roast Tone">
-              {[
-                { id: 'chill', label: 'Chill' },
-                { id: 'roast', label: 'Roast' },
-                { id: 'savage', label: 'Savage' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`tab ${tone === t.id ? 'active' : ''}`}
-                  onClick={() => onChangeTone(t.id)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
             <div className="scope-toggle" role="group" aria-label="Season Scope">
               <button
                 type="button"
