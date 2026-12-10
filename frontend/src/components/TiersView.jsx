@@ -12,6 +12,25 @@ const TIER_ACCENTS = [
   '#94a3b8',
 ];
 
+function formatInjuryBadge(status) {
+  if (!status) return '';
+  const map = {
+    Questionable: 'Q',
+    Doubtful: 'D',
+    Out: 'O',
+    'Injured Reserve': 'IR',
+    IR: 'IR',
+    PUP: 'PUP',
+    'Physically Unable to Perform': 'PUP',
+    Suspended: 'SUS',
+    Sus: 'SUS',
+    COV: 'COV',
+    NA: 'NA',
+  };
+  if (map[status]) return map[status];
+  return status.length > 4 ? status.slice(0, 3).toUpperCase() : status;
+}
+
 function formatUpdated(raw) {
   if (!raw) return null;
   const d = new Date(raw);
@@ -213,7 +232,13 @@ export default function TiersView({
                               <span className="tier-chip-nfl">{pl.nfl_team}</span>
                             )}
                             {pl.injury_status && (
-                              <span className="tier-chip-inj">{pl.injury_status}</span>
+                              <span
+                                className="tier-chip-inj"
+                                title={`Injury status: ${pl.injury_status}`}
+                                aria-label={pl.injury_status}
+                              >
+                                {formatInjuryBadge(pl.injury_status)}
+                              </span>
                             )}
                           </div>
                           <div className="tier-chip-owner">

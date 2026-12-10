@@ -386,14 +386,18 @@ select:focus {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
 
+.dashboard-grid > * {
+  min-width: 0;
+}
+
 @media (max-width: 960px) {
   .dashboard-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -403,6 +407,7 @@ select:focus {
   border-radius: 10px;
   padding: 16px 18px;
   box-shadow: var(--card-shadow);
+  min-width: 0;
 }
 
 .card-header {
@@ -411,6 +416,11 @@ select:focus {
   align-items: center;
   gap: 12px;
   margin-bottom: 14px;
+}
+
+.card-header > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card-header h2 {
@@ -422,6 +432,7 @@ select:focus {
 
 .table-wrap {
   overflow-x: auto;
+  max-width: 100%;
 }
 
 table {
@@ -756,6 +767,11 @@ tr:last-child td {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  min-width: 0;
+}
+
+.history-stack > * {
+  min-width: 0;
 }
 
 .snapshot-pills {
@@ -2323,6 +2339,9 @@ tr:last-child td {
   font: inherit;
   text-align: left;
   cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   transition: border-color 0.14s ease, transform 0.12s ease, background 0.14s ease;
 }
 
@@ -2347,9 +2366,11 @@ tr:last-child td {
 
 .tier-chip-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px 5px;
   font-size: 0.82rem;
+  max-width: 100%;
 }
 
 .tier-chip-rank {
@@ -2360,6 +2381,8 @@ tr:last-child td {
 
 .tier-chip-name {
   font-weight: 600;
+  min-width: 0;
+  word-break: break-word;
 }
 
 .tier-chip-nfl {
@@ -2368,14 +2391,22 @@ tr:last-child td {
 }
 
 .tier-chip-inj {
-  font-size: 0.68rem;
-  font-weight: 700;
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--danger-soft);
   color: var(--danger);
+  line-height: 1.35;
 }
 
 .tier-chip-owner {
   font-size: 0.71rem;
   color: var(--muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tier-owner-fa {
@@ -2649,9 +2680,28 @@ body {
     min-height: 38px;
   }
 
-  .btn,
-  .scope-toggle .tab {
+  .btn {
     min-height: 36px;
+  }
+
+  .scope-toggle {
+    display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .scope-toggle .tab {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 34px;
+    padding: 6px 8px;
+    font-size: 0.76rem;
+    text-align: center;
+  }
+
+  .wrapped-btn-row {
+    flex-wrap: wrap;
+    max-width: 100%;
   }
 
   .topbar .controls > * {
@@ -2754,9 +2804,16 @@ body {
     gap: 8px;
   }
 
+  .tier-players-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
   .tier-player-chip {
-    flex: 1 1 calc(50% - 6px);
-    min-width: 140px;
+    min-width: 0;
+    width: 100%;
+    padding: 6px 8px;
   }
 
   /* Keep chart SVG readable on phones without blowing out page width */
