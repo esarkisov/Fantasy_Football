@@ -13,6 +13,7 @@
 # =============================================================================
 
 from concurrent.futures import ThreadPoolExecutor
+import logging
 import os
 import re
 import threading
@@ -27,6 +28,8 @@ import analytics
 import storage
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 SLEEPER_BASE_URL = "https://api.sleeper.app/v1"
 SLEEPER_AVATAR_THUMB_URL = "https://sleepercdn.com/avatars/thumbs"
@@ -251,9 +254,16 @@ def fetch_sleeper_weekly_projections(season: int, week: int) -> dict[str, dict[s
     try:
         resp = http_session.get(url, timeout=12)
         if resp.status_code != 200:
+            logger.warning(
+                "Sleeper projections returned HTTP %s for %s week %s",
+                resp.status_code,
+                season,
+                week,
+            )
             return {}
         raw = resp.json()
-    except Exception:
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("Failed to fetch Sleeper projections for %s week %s: %s", season, week, exc)
         return {}
 
     projections: dict[str, dict[str, float]] = {}

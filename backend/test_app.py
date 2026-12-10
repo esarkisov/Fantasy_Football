@@ -1859,6 +1859,36 @@ class NflverseClientTests(unittest.TestCase):
             self.assertEqual(pl["recent_fp_avg"], 13.5)
             self.assertEqual(pl["expected_fp_per_game"], 17.0)
 
+    def test_sleeper_weekly_projections_scoring_and_fallback(self):
+        import sleeper_client
+
+        # Score projected stat lines against custom league scoring_settings
+        scoring = {"pass_yd": 0.04, "pass_td": 4.0, "rec": 1.0, "rec_yd": 0.1, "rec_td": 6.0}
+        projections = {
+            "p1": {"pass_yd": 250.0, "pass_td": 2.0},   # 10 + 8 = 18.0
+            "p2": {"rec": 6.0, "rec_yd": 80.0, "rec_td": 1.0},  # 6 + 8 + 6 = 20.0
+        }
+        payload = sleeper_client.format_matchups_payload(
+            league_id="123456",
+            week=14,
+            matchups_raw=[
+                {"roster_id": 1, "matchup_id": 1, "points": 0.0, "starters": ["p1", "p2"]},
+                {"roster_id": 2, "matchup_id": 1, "points": 0.0, "starters": ["p999"]},
+            ],
+            teams_by_roster={
+                1: {"team_name": "Alpha", "display_name": "A", "wins": 8, "losses": 5, "ties": 0, "fpts": 1560.0},
+                2: {"team_name": "Beta", "display_name": "B", "wins": 6, "losses": 7, "ties": 0, "fpts": 1300.0},
+            },
+            sleeper_projections=projections,
+            scoring_settings=scoring,
+        )
+        teams = {t["roster_id"]: t for t in payload["matchups"][0]["teams"]}
+        self.assertEqual(teams[1]["projected_points"], 38.0)
+        self.assertEqual(teams[1]["projection_source"], "sleeper_projections")
+        # Team 2 has no matching starter projections -> cleanly falls back to team_avg (1300 / 13 = 100.0)
+        self.assertEqual(teams[2]["projected_points"], 100.0)
+        self.assertEqual(teams[2]["projection_source"], "team_avg")
+
 
 if __name__ == "__main__":
     unittest.main()
