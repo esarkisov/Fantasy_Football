@@ -36,10 +36,10 @@ app.extensions["response_cache"] = response_cache
 SECURITY_CSP = (
     "default-src 'self'; "
     "img-src 'self' data: https:; "
-    "style-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
     "script-src 'self'; "
     "connect-src 'self'; "
-    "font-src 'self' data:; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
     "object-src 'none'; "
     "frame-ancestors 'none'; "
     "base-uri 'self'"
