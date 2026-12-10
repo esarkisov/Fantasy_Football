@@ -582,11 +582,19 @@ CLOWN_MANAGER_HISTORY: dict[str, dict[str, Any]] = {
         "real_name": "Jared",
         "titles": [2019],
         "title_teams": ["SHOW ME THE MONEY!"],
+        "custom_hist": (
+            "Still riding that {last_title} title {drought} years later — pure former high school swimmer energy, "
+            "casually bringing up your championship split times at every league reunion while cruising at #{rank} ({record_str})."
+        ),
     },
     "jcamp3782": {
         "real_name": "Jared",
         "titles": [2019],
         "title_teams": ["SHOW ME THE MONEY!"],
+        "custom_hist": (
+            "Still riding that {last_title} title {drought} years later — pure former high school swimmer energy, "
+            "casually bringing up your championship split times at every league reunion while cruising at #{rank} ({record_str})."
+        ),
     },
     "tbarber628": {
         "real_name": "Tom Barber",
@@ -631,6 +639,7 @@ def _lookup_clown_history(
 
 def _build_team_says_about_you(
     *,
+    roster_id: int = 0,
     display_name: str,
     team_name: str,
     rank: int,
@@ -648,13 +657,23 @@ def _build_team_says_about_you(
     """Build a funny, historically grounded 'What your fantasy team says about you' read."""
     arch_id = archetype.get("id") or "chaotic_neutral"
     season_num = int(season) if str(season or "").isdigit() else 2026
+    variant_seed = abs(int(roster_id) + sum(ord(ch) for ch in (display_name or "")))
 
     # Sentence 1: Historical context (when available for Clown Football for Clowns)
     hist_sentence = ""
     if history is not None:
         titles = [y for y in (history.get("titles") or []) if y < season_num]
         runner_ups = [y for y in (history.get("runner_ups") or []) if y < season_num]
-        if titles:
+        if titles and history.get("custom_hist"):
+            last_title = max(titles)
+            drought = season_num - last_title
+            hist_sentence = history["custom_hist"].format(
+                last_title=last_title,
+                drought=drought,
+                rank=rank,
+                record_str=record_str,
+            )
+        elif titles:
             last_title = max(titles)
             drought = season_num - last_title
             if drought == 1:
@@ -668,19 +687,20 @@ def _build_team_says_about_you(
                     )
             elif len(titles) >= 2:
                 yrs = " & ".join(str(y) for y in titles)
-                if drought >= 5:
-                    hist_sentence = (
-                        f"A {len(titles)}x league champion ({yrs}) who hasn't touched the trophy in {drought} years — you're still coasting off legacy clout in the group chat."
-                    )
-                else:
-                    hist_sentence = (
-                        f"As a {len(titles)}x champion ({yrs}), you treat the regular season like a warm-up until December panic sets in."
-                    )
+                multi_champ_variants = [
+                    f"A {len(titles)}x league champion ({yrs}) who hasn't touched the trophy in {drought} years — you're still living off dynasty clout in the group chat.",
+                    f"With {len(titles)} rings ({yrs}) already on the plaque, you treat the regular season like a warm-up until December panic kicks in.",
+                    f"Two-time champ ({yrs}) energy means you act unbothered at #{rank} ({record_str}), even though it's been {drought} years since your last parade.",
+                ]
+                hist_sentence = multi_champ_variants[variant_seed % len(multi_champ_variants)]
             else:
                 if drought >= 6:
-                    hist_sentence = (
-                        f"Still flexing that {last_title} ring {drought} years later like it's a high school varsity jacket, you're back at #{rank} ({record_str}) trying to prove it wasn't a fluke."
-                    )
+                    long_drought_variants = [
+                        f"Still flexing that {last_title} ring {drought} years later like a vintage collector's item, you're sitting at #{rank} ({record_str}) trying to prove it wasn't a one-hit wonder.",
+                        f"It's been {drought} long years since your {last_title} title, yet you're back at #{rank} ({record_str}) acting like the trophy never left your living room.",
+                        f"That {last_title} championship is old enough to be in elementary school ({drought} years ago), and #{rank} ({record_str}) is your latest bid to renew the lease.",
+                    ]
+                    hist_sentence = long_drought_variants[variant_seed % len(long_drought_variants)]
                 else:
                     hist_sentence = (
                         f"Only {drought} year{'s' if drought != 1 else ''} removed from your {last_title} championship, you're reminding everyone how thin the line is between genius and chaos."
@@ -692,13 +712,20 @@ def _build_team_says_about_you(
             )
         else:
             if rank <= 4:
-                hist_sentence = (
-                    f"Still hunting for your first ring on the trophy plaque, sitting at #{rank} ({record_str}) is your loudest bid yet to finally crash the champions club."
-                )
+                ringless_contender_variants = [
+                    f"Still hunting for your first ring on the trophy plaque, sitting at #{rank} ({record_str}) is your loudest bid yet to finally crash the champions club.",
+                    f"Zero engravings on the plaque so far, but a #{rank} ({record_str}) run has the former champs nervously checking the playoff bracket.",
+                    f"You've watched everyone else take turns with the trophy — #{rank} ({record_str}) feels like the year you finally stop being a spectator.",
+                ]
+                hist_sentence = ringless_contender_variants[variant_seed % len(ringless_contender_variants)]
             else:
-                hist_sentence = (
-                    f"Still waiting to get your name anywhere near the championship plaque, and a {record_str} campaign isn't exactly speeding up the engraving."
-                )
+                ringless_grind_variants = [
+                    f"Still waiting to get your name anywhere near the championship plaque, and a {record_str} campaign isn't exactly speeding up the engraving.",
+                    f"The trophy engraver still doesn't know how to spell your name, and sitting at #{rank} ({record_str}) keeps that streak alive.",
+                    f"Zero rings in the league cabinet so far — #{rank} ({record_str}) is basically another year of paying dues to fund someone else's parade.",
+                    f"Still ringless in Clown Football history, and #{rank} ({record_str}) has you firmly in 'maybe next year' territory.",
+                ]
+                hist_sentence = ringless_grind_variants[variant_seed % len(ringless_grind_variants)]
 
     # Sentence 2: Funny archetype + team personality punchline
     team_label = (team_name or display_name).strip()
@@ -1427,6 +1454,7 @@ def compute_season_wrapped(
             team_name=acc["team_name"],
         )
         team_says_about_you = _build_team_says_about_you(
+            roster_id=rid,
             display_name=acc["display_name"],
             team_name=acc["team_name"],
             rank=acc["rank"],
