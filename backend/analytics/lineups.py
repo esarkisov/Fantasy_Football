@@ -137,8 +137,11 @@ def compute_manager_analytics(
             if total_ap > 0
             else 0.0
         )
-        expected_wins = (ap_win_pct / 100.0) * item["weeks_counted"]
         actual_games = item["actual_wins"] + item["actual_losses"] + item["actual_ties"]
+        # Use actual_games when available so leagues with Sleeper's "Extra Game vs. Median"
+        # (2 games/week) compute accurate Expected Wins and Luck instead of inflating luck.
+        games_basis = actual_games if actual_games > 0 else item["weeks_counted"]
+        expected_wins = (ap_win_pct / 100.0) * games_basis
         actual_win_pct = (
             ((item["actual_wins"] + 0.5 * item["actual_ties"]) / actual_games) * 100.0
             if actual_games > 0

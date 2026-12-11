@@ -524,11 +524,11 @@ export default function AnalyticsView({
                 Positional Advantage Matrix &amp; Trade-Match Finder{' '}
                 <InfoTip
                   label="About Positional Advantage"
-                  text="Compares each team's average weekly starter points at QB, RB, WR, TE, K, and DEF against the league average. Positive (+) = positional strength; negative (−) = weekly weakness."
+                  text="Compares each team's average points per starter slot started at QB, RB, WR, TE, K, and DEF against the league average (FLEX-neutral so starting 3 WRs doesn't artificially inflate WR or penalize RB)."
                 />
               </h2>
               <div className="manager-name">
-                Weekly starter PPG relative to league average · Highlights roster surpluses &amp; natural trade partners
+                Points per starter slot relative to league average (FLEX-neutral) · Highlights true positional edges &amp; trade partners
               </div>
             </div>
             <div className="scope-toggle" role="group" aria-label="Positional Display Mode">
@@ -705,7 +705,7 @@ export default function AnalyticsView({
                     StDev
                     <InfoTip
                       label="About StDev"
-                      text="Weekly scoring standard deviation. Lower = predictable high-floor team; higher = wild boom-or-bust rollercoaster."
+                      text="Weekly scoring standard deviation (and Coefficient of Variation % = StDev ÷ Avg). Tiers use scale-invariant CV (≤ 15% = Rock Solid, ≥ 21% = Boom-or-Bust) so they adapt cleanly to Standard, PPR, and Superflex leagues."
                     />
                   </th>
                   <th className="num">Beat Median</th>
@@ -744,7 +744,14 @@ export default function AnalyticsView({
                         {team.median_score.toFixed(1)}
                       </td>
                       <td className="num">{team.avg_score.toFixed(1)}</td>
-                      <td className="num">±{team.stdev.toFixed(1)}</td>
+                      <td className="num" title={team.cv_pct != null ? `CV: ${team.cv_pct}% of avg score` : undefined}>
+                        ±{team.stdev.toFixed(1)}
+                        {team.cv_pct != null && (
+                          <div className="manager-name" style={{ fontSize: '0.68rem' }}>
+                            {team.cv_pct.toFixed(0)}% CV
+                          </div>
+                        )}
+                      </td>
                       <td className="num">
                         {team.beat_median_pct.toFixed(0)}%{' '}
                         <span className="manager-name">

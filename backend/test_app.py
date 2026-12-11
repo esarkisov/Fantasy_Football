@@ -746,17 +746,20 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(prev_matchup_fetches, 2)
 
         qb = top_data["positions"][0]["players"][0]
-        # 2025 PPG=20.0, 2026 PPG=30.0, recent_4=30.0 -> 0.2*20 + 0.3*30 + 0.5*30 = 28.0
-        self.assertEqual(qb["projected_ppg"], 28.0)
+        # 2025 PPG=20.0, 2026 PPG=30.0 over 7 games -> cur_w = 7/(7+4) = 7/11 -> 26.36
+        self.assertEqual(qb["projected_ppg"], 26.36)
         self.assertEqual(qb["yoy_delta_pct"], 50.0)
-        self.assertEqual(qb["boom_pct"], 100.0)
+        # QB boom threshold is 24.0: 7 of 9 active games (all 7 in 2026 at 30.0) are booms -> 77.8%
+        self.assertEqual(qb["boom_pct"], 77.8)
 
         # Subsequent player history query reuses stored completed 2025 stats without re-fetching
         hist_res = self.client.get("/api/players/p1/history")
         self.assertEqual(hist_res.status_code, 200)
         self.assertEqual(prev_matchup_fetches, 2)
         career = hist_res.get_json()["career"]
-        self.assertEqual(career["projected_ppg"], 28.0)
+        self.assertEqual(career["projected_ppg"], 26.36)
+        self.assertEqual(career["boom_threshold"], 24.0)
+        self.assertEqual(career["bust_threshold"], 12.0)
         self.assertEqual(len(career["seasons"]), 2)
         self.assertEqual(career["seasons"][0]["season"], "2026")
         self.assertEqual(career["seasons"][1]["season"], "2025")
@@ -2382,6 +2385,162 @@ class AdvancedAnalyticsTests(unittest.TestCase):
             self.assertIn("Accept-Encoding", out_resp.headers.get("Vary", ""))
             decompressed = json.loads(gzip.decompress(out_resp.get_data()).decode("utf-8"))
             self.assertEqual(len(decompressed["items"]), 60)
+
+    def test_upgraded_analytics_formulas_draft_vorp_flex_neutral_zscore_cv_and_shrinkage(self):
+        # 1. Draft Grading VORP: Round 1 #1 overall superstar gets positive score,
+        #    0-pt ACL bust grades strictly worse than mediocre starter, and late WR30 < Rd 1 bust.
+        pmap = {f"wr{i}": {"name": f"WR {i}", "position": "WR"} for i in range(1, 25)}
+        pmap["acl"] = {"name": "ACL Bust", "position": "WR"}
+        pmap["star"] = {"name": "Rd1 Superstar", "position": "WR"}
+        pmap["mid"] = {"name": "Rd1 Mid", "position": "WR"}
+        pmap["late"] = {"name": "Rd15 Mediocre", "position": "WR"}
+
+        player_totals = {f"wr{i}": float(260 - i * 8) for i in range(1, 25)}
+        player_totals["star"] = 330.0
+        player_totals["mid"] = 140.0
+        player_totals["acl"] = 0.0
+        player_totals["late"] = 155.0
+
+        picks = [
+            {"pick_no": 1, "round": 1, "player_id": "star", "roster_id": 1, "picked_by": "u1"},
+            {"pick_no": 2, "round": 1, "player_id": "mid", "roster_id": 2, "picked_by": "u2"},
+            {"pick_no": 3, "round": 1, "player_id": "acl", "roster_id": 3, "picked_by": "u3"},
+        ] + [
+            {"pick_no": 3 + i, "round": 1 + (i // 4), "player_id": f"wr{i}", "roster_id": (i % 4) + 1, "picked_by": f"u{(i % 4) + 1}"}
+            for i in range(1, 21)
+        ] + [
+            {"pick_no": 40, "round": 10, "player_id": "late", "roster_id": 3, "picked_by": "u3"},
+        ]
+        teams_by_roster = {
+            i: {"roster_id": i, "owner_id": f"u{i}", "team_name": f"T{i}", "display_name": f"U{i}", "avatar_url": None}
+            for i in range(1, 5)
+        }
+        report = self.analytics.compute_draft_report(picks, player_totals, pmap, {}, teams_by_roster)
+        by_pid = {p["player_id"]: p for p in report["picks"]}
+        self.assertGreater(by_pid["star"]["value_score"], 0.0)
+        self.assertLess(by_pid["acl"]["value_score"], by_pid["mid"]["value_score"])
+        self.assertLess(abs(by_pid["late"]["value_score"]), abs(by_pid["acl"]["value_score"]))
+
+        # 2. Positional Advantage is FLEX-neutral (2 WRs @ 18 PPG > 3 WRs @ 14 PPG)
+        flex_standings = [
+            {"roster_id": 1, "team_name": "Two Stud WRs", "display_name": "A", "avatar_url": None, "rank": 1, "wins": 1, "losses": 0, "ties": 0},
+            {"roster_id": 2, "team_name": "Three Mid WRs", "display_name": "B", "avatar_url": None, "rank": 2, "wins": 0, "losses": 1, "ties": 0},
+        ]
+        flex_pmap = {
+            "w1": {"position": "WR"}, "w2": {"position": "WR"},
+            "w3": {"position": "WR"}, "w4": {"position": "WR"}, "w5": {"position": "WR"},
+        }
+        flex_weekly = {
+            1: [
+                {"roster_id": 1, "starters": ["w1", "w2"], "players_points": {"w1": 18.0, "w2": 18.0}},
+                {"roster_id": 2, "starters": ["w3", "w4", "w5"], "players_points": {"w3": 14.0, "w4": 14.0, "w5": 14.0}},
+            ]
+        }
+        pos_adv = self.analytics.compute_positional_advantage(flex_standings, flex_weekly, flex_pmap, 1)
+        t1 = next(t for t in pos_adv["teams"] if t["roster_id"] == 1)
+        t2 = next(t for t in pos_adv["teams"] if t["roster_id"] == 2)
+        self.assertEqual(t1["positions"]["WR"]["avg"], 18.0)
+        self.assertEqual(t2["positions"]["WR"]["avg"], 14.0)
+        self.assertEqual(t1["positions"]["WR"]["rank"], 1)
+
+        # 3. Power Rankings Z-score resists one extreme tanking outlier
+        z_standings = [
+            {"roster_id": i, "team_name": f"T{i}", "display_name": f"U{i}", "avatar_url": None, "rank": i, "wins": 5, "losses": 5, "ties": 0}
+            for i in range(1, 7)
+        ]
+        z_weekly = {
+            wk: [
+                {"roster_id": 1, "matchup_id": 1, "points": 130.0},
+                {"roster_id": 2, "matchup_id": 1, "points": 124.0},
+                {"roster_id": 3, "matchup_id": 2, "points": 118.0},
+                {"roster_id": 4, "matchup_id": 2, "points": 112.0},
+                {"roster_id": 5, "matchup_id": 3, "points": 106.0},
+                {"roster_id": 6, "matchup_id": 3, "points": 30.0},  # extreme tanking outlier
+            ]
+            for wk in range(1, 5)
+        }
+        pr = self.analytics.compute_power_rankings(z_standings, z_weekly, 4)
+        # With Z-score clamping, #5 shouldn't be squished above 70 just because #6 averages 30 PPG
+        t5 = next(r for r in pr if r["roster_id"] == 5)
+        self.assertLess(t5["power_score"], 60.0)
+
+        # 4. Consistency Tiers use CV % (160 avg with stdev 22 -> 13.8% CV -> Rock Solid!)
+        cv_standings = [
+            {"roster_id": 1, "team_name": "High-Score Steady", "display_name": "A", "avatar_url": None, "rank": 1, "wins": 4, "losses": 0, "ties": 0},
+            {"roster_id": 2, "team_name": "Low Avg", "display_name": "B", "avatar_url": None, "rank": 2, "wins": 0, "losses": 4, "ties": 0},
+        ]
+        cv_weekly = {
+            1: [{"roster_id": 1, "points": 180.0}, {"roster_id": 2, "points": 120.0}],
+            2: [{"roster_id": 1, "points": 140.0}, {"roster_id": 2, "points": 115.0}],
+            3: [{"roster_id": 1, "points": 175.0}, {"roster_id": 2, "points": 110.0}],
+            4: [{"roster_id": 1, "points": 145.0}, {"roster_id": 2, "points": 105.0}],
+        }
+        cons = self.analytics.compute_consistency_profile(cv_standings, cv_weekly, 4)
+        t1_c = next(t for t in cons["teams"] if t["roster_id"] == 1)
+        self.assertGreater(t1_c["stdev"], 20.0)
+        self.assertLess(t1_c["cv_pct"], 15.0)
+        self.assertEqual(t1_c["tier"], "Rock Solid")
+
+        # 5. Playoff Shrinkage pulls 1-week 180-pt fluke toward league mean
+        shrink_teams = [
+            {"roster_id": 1, "wins": 1, "losses": 0, "ties": 0, "fpts": 180.0},
+            {"roster_id": 2, "wins": 0, "losses": 1, "ties": 0, "fpts": 100.0},
+        ]
+        shrink_weekly = {1: [{"roster_id": 1, "points": 180.0}, {"roster_id": 2, "points": 100.0}]}
+        stats_map, lg_mean, _ = self.analytics.estimate_team_scoring_distributions(
+            shrink_teams, shrink_weekly, completed_weeks=1
+        )
+        self.assertEqual(lg_mean, 140.0)
+        # After 1 week, 180.0 shrinks 75% toward 140.0 -> 150.0 (not raw 180.0!)
+        self.assertAlmostEqual(stats_map[1][0], 150.0, places=1)
+
+        # 6. Position-aware Player Boom/Bust + Empirical Percentile Floor/Ceiling + FLEX Recap Blunder
+        te_proj = self.analytics.compute_player_career_projection(
+            {"2025": [{"week": w, "points": p} for w, p in enumerate([15.0, 16.0, 6.0, 8.0, 14.5, 22.0], start=1)]},
+            current_season="2025",
+            position="TE",
+        )
+        self.assertEqual(te_proj["boom_threshold"], 14.0)
+        self.assertEqual(te_proj["bust_threshold"], 5.0)
+        self.assertGreater(te_proj["boom_pct"], 60.0)  # 4 of 6 weeks >= 14.0 for TE!
+        self.assertEqual(te_proj["bust_pct"], 0.0)
+
+        flex_recap = self.analytics.build_tuesday_recap(
+            league_summary={"name": "Flex League", "season": "2025"},
+            standings=flex_standings,
+            weekly_data={
+                1: [
+                    {
+                        "roster_id": 1,
+                        "matchup_id": 1,
+                        "points": 24.0,
+                        "starters": ["rb1", "wr1", "wr2"],  # wr2 (4 pts) started in FLEX
+                        "players_points": {"rb1": 10.0, "wr1": 10.0, "wr2": 4.0, "rb_bench": 24.0},
+                    },
+                    {
+                        "roster_id": 2,
+                        "matchup_id": 1,
+                        "points": 30.0,
+                        "starters": ["rb2", "wr3", "wr4"],
+                        "players_points": {"rb2": 10.0, "wr3": 10.0, "wr4": 10.0},
+                    },
+                ]
+            },
+            target_week=1,
+            players_map={
+                "rb1": {"name": "Start RB", "position": "RB"},
+                "rb_bench": {"name": "Bench Boom RB", "position": "RB"},
+                "wr1": {"name": "Start WR1", "position": "WR"},
+                "wr2": {"name": "Dud Flex WR", "position": "WR"},
+                "rb2": {"name": "Opp RB", "position": "RB"},
+                "wr3": {"name": "Opp WR1", "position": "WR"},
+                "wr4": {"name": "Opp WR2", "position": "WR"},
+            },
+            roster_positions=["RB", "WR", "FLEX", "BN"],
+        )
+        # Optimal = rb1(10) + wr1(10) + rb_bench(24) = 44.0 -> 20.0 pts wasted via FLEX swap!
+        self.assertEqual(flex_recap["bench_blunder"]["points_wasted"], 20.0)
+        self.assertEqual(flex_recap["bench_blunder"]["worst_swap"]["benched_name"], "Bench Boom RB")
 
 
 if __name__ == "__main__":

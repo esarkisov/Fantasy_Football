@@ -113,7 +113,7 @@ export default function DraftBracketsView({
               {draftData?.draft?.season ? ` · ${draftData.draft.season}` : ''}
             </h2>
             <div className="manager-name">
-              Position-weighted grades comparing each pick&apos;s drafted positional rank against actual season finish
+              VORP over expected draft-slot value, weighted by draft capital &amp; positional importance
             </div>
           </div>
           {seasons.length > 1 && (
@@ -165,14 +165,14 @@ export default function DraftBracketsView({
                     Avg Value
                     <InfoTip
                       label="About Average Draft Value"
-                      text="Position-weighted average Value Score (Drafted Positional Rank − Actual Season Positional Rank) across all picks. Weights: RB/WR 1.25×, QB/TE 1.0×, K/DEF 0.45×. Example: drafted WR25, finished WR8 = +17."
+                      text="Capital- and position-weighted average VORP surplus vs. expected output for each draft slot (early rounds carry more weight; RB/WR 1.25×, QB/TE 1.0×, K/DEF 0.45×). Round 1 superstars can earn big positive scores while 0-pt early busts grade strictly worse than mediocre starters."
                     />
                   </th>
                   <th className="num">
                     Grade
                     <InfoTip
                       label="About Draft Grade"
-                      text="Letter grade from position-weighted Average Value: A+ (≥ 12), A (≥ 7), B+ (≥ 3), B (≥ 0), C+ (≥ −4), C (≥ −8), D (< −8)."
+                      text="Letter grade from weighted VORP Value Score: A+ (≥ 4.0), A (≥ 2.2), B+ (≥ 0.8), B (≥ −0.6), C+ (≥ −2.0), C (≥ −3.5), D (< −3.5)."
                     />
                   </th>
                 </tr>

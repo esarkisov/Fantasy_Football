@@ -38,15 +38,125 @@ def _entry_score(entry: dict) -> float:
     return round(pts, 2)
 
 
-def _normalize_map(values: dict[int, float]) -> dict[int, float]:
-    """Min-max normalize a dict of roster_id -> float onto [0.0, 1.0]."""
+def _normalize_map(values: dict[int, float], z_clamp: float = 2.2) -> dict[int, float]:
+    """Z-score normalize roster_id -> float onto [0.0, 1.0] clamped at +/- z_clamp sigma.
+
+    Unlike min-max scaling, Z-score normalization prevents a single abandoned or
+    tanking outlier team from compressing the rest of the league into a narrow band.
+    """
     if not values:
         return {}
-    lo = min(values.values())
-    hi = max(values.values())
-    if hi - lo < 1e-9:
+    vals = list(values.values())
+    mean_v = statistics.mean(vals)
+    stdev_v = statistics.pstdev(vals) if len(vals) >= 2 else 0.0
+    if stdev_v < 1e-9:
         return {k: 0.5 for k in values}
-    return {k: (v - lo) / (hi - lo) for k, v in values.items()}
+    span = 2.0 * z_clamp
+    return {
+        k: max(0.0, min(1.0, (((v - mean_v) / stdev_v) + z_clamp) / span))
+        for k, v in values.items()
+    }
+
+
+def estimate_team_scoring_distributions(
+    teams: list[dict],
+    weekly_data: dict[int, list[dict]],
+    completed_weeks: int,
+    regular_season_weeks: int | None = None,
+    shrinkage_games: float = 3.0,
+) -> tuple[dict[int, tuple[float, float]], float, float]:
+    """Estimate shrunk per-team scoring (mean, stdev) using Empirical Bayes shrinkage.
+
+    Blends each team's observed mean (80% season + 20% recent 3-wk form once >=4 games)
+    and volatility toward league-wide priors with prior weight `shrinkage_games` (3).
+    Prevents 2-week flukes from creating 99% playoff odds early in the season while
+    converging cleanly to true team performance late in the season.
+    """
+    roster_ids = [t["roster_id"] for t in teams if t.get("roster_id") is not None]
+    scores_by_roster: dict[int, list[float]] = {rid: [] for rid in roster_ids}
+    upper_week = (
+        min(completed_weeks, regular_season_weeks)
+        if regular_season_weeks is not None
+        else completed_weeks
+    )
+
+    for week in range(1, max(0, upper_week) + 1):
+        for entry in weekly_data.get(week, []):
+            if not isinstance(entry, dict):
+                continue
+            rid = entry.get("roster_id")
+            if rid in scores_by_roster:
+                pts = _entry_score(entry)
+                if pts > 0:
+                    scores_by_roster[rid].append(pts)
+
+    all_scores = [pts for scores in scores_by_roster.values() for pts in scores]
+    league_mean = statistics.mean(all_scores) if all_scores else 110.0
+    league_stdev = statistics.stdev(all_scores) if len(all_scores) >= 2 else 20.0
+
+    team_stats: dict[int, tuple[float, float]] = {}
+    for team in teams:
+        rid = team.get("roster_id")
+        if rid is None:
+            continue
+        scores = scores_by_roster.get(rid, [])
+        n = len(scores)
+        games = (team.get("wins") or 0) + (team.get("losses") or 0) + (team.get("ties") or 0)
+
+        if n > 0:
+            raw_mean = statistics.mean(scores)
+            if n >= 4:
+                recent_mean = statistics.mean(scores[-3:])
+                blended_obs = 0.80 * raw_mean + 0.20 * recent_mean
+            else:
+                blended_obs = raw_mean
+            w = n / (n + shrinkage_games)
+            mean = w * blended_obs + (1.0 - w) * league_mean
+        elif games > 0 and float(team.get("fpts") or 0.0) > 0:
+            obs = float(team["fpts"]) / games
+            w = games / (games + shrinkage_games)
+            mean = w * obs + (1.0 - w) * league_mean
+        else:
+            mean = league_mean
+
+        if n >= 2:
+            raw_sd = statistics.stdev(scores)
+            w = n / (n + shrinkage_games)
+            stdev = max(8.0, w * raw_sd + (1.0 - w) * league_stdev)
+        else:
+            stdev = max(12.0, league_stdev)
+
+        team_stats[rid] = (mean, stdev)
+
+    return team_stats, league_mean, league_stdev
+
+
+def draw_locked_matchup_scores(
+    rng: random.Random,
+    mean_w: float,
+    stdev_w: float,
+    mean_l: float,
+    stdev_l: float,
+) -> tuple[float, float]:
+    """Sample realistic (winner_score, loser_score) conditioned on winner > loser.
+
+    Uses rejection sampling (up to 6 draws) so an upset winner draws from its *own*
+    distribution rather than inheriting the favorite's scoring mean toward tiebreaker PF.
+    """
+    best_w = max(0.0, rng.gauss(mean_w, stdev_w))
+    best_l = max(0.0, rng.gauss(mean_l, stdev_l))
+    if best_w > best_l + 1e-3:
+        return best_w, best_l
+
+    for _ in range(5):
+        sw = max(0.0, rng.gauss(mean_w, stdev_w))
+        sl = max(0.0, rng.gauss(mean_l, stdev_l))
+        if sw > sl + 1e-3:
+            return sw, sl
+
+    # Extreme upset fallback: preserve each team's realistic midpoint around their own expectation
+    mid = max(1.0, (best_w + best_l) / 2.0)
+    return mid + 0.5, max(0.0, mid - 0.5)
 
 
 def _collect_weekly_scores(
@@ -232,6 +342,7 @@ def compute_positional_advantage(
 
     valid_rids = {t["roster_id"] for t in standings if t.get("roster_id") is not None}
     pos_totals: dict[int, dict[str, float]] = {rid: {p: 0.0 for p in POSITION_COLUMNS} for rid in valid_rids}
+    pos_starts: dict[int, dict[str, int]] = {rid: {p: 0 for p in POSITION_COLUMNS} for rid in valid_rids}
     weeks_seen: dict[int, int] = {rid: 0 for rid in valid_rids}
     active_positions_seen: set[str] = set()
 
@@ -251,24 +362,35 @@ def compute_positional_advantage(
                 pos = (players_map.get(pid) or {}).get("position") or ("DEF" if pid.isalpha() else "OTHER")
                 if pos in pos_totals[rid]:
                     pos_totals[rid][pos] += float(players_points.get(pid) or 0.0)
+                    pos_starts[rid][pos] += 1
                     active_positions_seen.add(pos)
 
     positions = [p for p in POSITION_COLUMNS if p in active_positions_seen]
     if not positions or not any(weeks_seen.values()):
         return {"available": False, "positions": [], "league_avg": {}, "teams": [], "trade_matches": []}
 
-    # Per-team weekly starter average per position
+    # Normalize by per-starter PPG (total pts / starter slots started at that position) so
+    # teams who start a 3rd WR in FLEX aren't artificially inflated at WR / penalized at RB.
     team_pos_avg: dict[int, dict[str, float]] = {}
+    team_pos_weekly_total: dict[int, dict[str, float]] = {}
+    team_pos_avg_starters: dict[int, dict[str, float]] = {}
     for rid in valid_rids:
         wks = max(1, weeks_seen[rid])
-        team_pos_avg[rid] = {pos: round(pos_totals[rid][pos] / wks, 2) for pos in positions}
+        team_pos_avg[rid] = {}
+        team_pos_weekly_total[rid] = {}
+        team_pos_avg_starters[rid] = {}
+        for pos in positions:
+            starts = pos_starts[rid][pos]
+            team_pos_avg[rid][pos] = round(pos_totals[rid][pos] / starts, 2) if starts > 0 else 0.0
+            team_pos_weekly_total[rid][pos] = round(pos_totals[rid][pos] / wks, 2)
+            team_pos_avg_starters[rid][pos] = round(starts / wks, 2)
 
-    league_avg: dict[str, float] = {
-        pos: round(statistics.mean(team_pos_avg[rid][pos] for rid in valid_rids), 2)
-        for pos in positions
-    }
+    league_avg: dict[str, float] = {}
+    for pos in positions:
+        nonzero = [team_pos_avg[rid][pos] for rid in valid_rids if pos_starts[rid][pos] > 0]
+        league_avg[pos] = round(statistics.mean(nonzero), 2) if nonzero else 0.0
 
-    # Positional rank (#1 = highest starter PPG at that position)
+    # Positional rank (#1 = highest per-starter PPG at that position)
     pos_ranks: dict[str, dict[int, int]] = {}
     for pos in positions:
         ordered = sorted(valid_rids, key=lambda r: team_pos_avg[r][pos], reverse=True)
@@ -287,6 +409,8 @@ def compute_positional_advantage(
             total_delta += delta
             pos_detail[pos] = {
                 "avg": avg_val,
+                "weekly_total_avg": team_pos_weekly_total[rid][pos],
+                "avg_starters": team_pos_avg_starters[rid][pos],
                 "delta": delta,
                 "rank": pos_ranks[pos][rid],
             }
@@ -415,6 +539,7 @@ def compute_consistency_profile(
         avg_val = statistics.mean(scores)
         med_val = statistics.median(scores)
         stdev_val = statistics.stdev(scores) if len(scores) >= 2 else 0.0
+        cv_pct = (stdev_val / avg_val) * 100.0 if avg_val > 0 else 0.0
         beat_med = sum(1 for wk, pts in wk_pairs if pts >= week_medians.get(wk, league_median))
         beat_med_pct = (beat_med / len(scores)) * 100.0
         booms = sum(1 for pts in scores if pts >= boom_threshold)
@@ -422,13 +547,15 @@ def compute_consistency_profile(
         boom_pct = (booms / len(scores)) * 100.0
         dud_pct = (duds / len(scores)) * 100.0
 
-        if beat_med_pct >= 60.0 and stdev_val <= 20.0:
+        # Scale-invariant Coefficient of Variation (CV = stdev / mean) adapts cleanly
+        # across Standard (90-pt avg), PPR (125-pt avg), and Superflex (165-pt avg) leagues.
+        if beat_med_pct >= 60.0 and cv_pct <= 15.0:
             tier = "Rock Solid"
         elif beat_med_pct >= 55.0 and boom_pct >= 30.0:
             tier = "Explosive Contender"
-        elif stdev_val >= 25.0:
+        elif cv_pct >= 21.0:
             tier = "Boom-or-Bust"
-        elif beat_med_pct >= 50.0:
+        elif beat_med_pct >= 50.0 or (cv_pct <= 16.5 and avg_val >= league_avg * 0.96):
             tier = "Steady"
         else:
             tier = "Low Floor"
@@ -443,6 +570,7 @@ def compute_consistency_profile(
             "avg_score": round(avg_val, 2),
             "median_score": round(med_val, 2),
             "stdev": round(stdev_val, 2),
+            "cv_pct": round(cv_pct, 1),
             "beat_median_weeks": beat_med,
             "beat_median_pct": round(beat_med_pct, 1),
             "boom_weeks": booms,
@@ -498,7 +626,8 @@ def _simulate_conditional_playoff_odds(
         if t.get("roster_id") is not None
     }
     first_week = remaining_weeks[0] if remaining_weeks else None
-    rng = random.Random(101)
+    # Match Playoff Odds tab's deterministic seed (42) so baseline playoff % agrees across tabs.
+    rng = random.Random(42)
     playoff_counts = {rid: 0 for rid in roster_ids}
 
     for _ in range(simulations):
@@ -516,8 +645,6 @@ def _simulate_conditional_playoff_odds(
             for rid_a, rid_b in pairs:
                 mean_a, stdev_a = team_stats[rid_a]
                 mean_b, stdev_b = team_stats[rid_b]
-                score_a = max(0.0, rng.gauss(mean_a, stdev_a))
-                score_b = max(0.0, rng.gauss(mean_b, stdev_b))
 
                 if (
                     wk == first_week
@@ -525,14 +652,17 @@ def _simulate_conditional_playoff_odds(
                     and forced_next_week_loser is not None
                     and {rid_a, rid_b} == {forced_next_week_winner, forced_next_week_loser}
                 ):
-                    hi_s, lo_s = max(score_a, score_b), min(score_a, score_b)
-                    if math.isclose(hi_s, lo_s, abs_tol=1e-2):
-                        hi_s += 1.0
-                    sim_fpts[forced_next_week_winner] += hi_s
-                    sim_fpts[forced_next_week_loser] += lo_s
+                    if forced_next_week_winner == rid_a:
+                        sw, sl = draw_locked_matchup_scores(rng, mean_a, stdev_a, mean_b, stdev_b)
+                    else:
+                        sw, sl = draw_locked_matchup_scores(rng, mean_b, stdev_b, mean_a, stdev_a)
+                    sim_fpts[forced_next_week_winner] += sw
+                    sim_fpts[forced_next_week_loser] += sl
                     sim_wins[forced_next_week_winner] += 1
                     continue
 
+                score_a = max(0.0, rng.gauss(mean_a, stdev_a))
+                score_b = max(0.0, rng.gauss(mean_b, stdev_b))
                 sim_fpts[rid_a] += score_a
                 sim_fpts[rid_b] += score_b
                 if math.isclose(score_a, score_b, abs_tol=1e-4):
@@ -573,13 +703,15 @@ def compute_remaining_sos_and_leverage(
         }
 
     by_roster, _ = _collect_weekly_scores(standings, weekly_data, completed_weeks)
-    all_scores = [pts for lst in by_roster.values() for _, pts in lst if pts > 0]
-    league_mean = statistics.mean(all_scores) if all_scores else 110.0
-    league_stdev = statistics.stdev(all_scores) if len(all_scores) >= 2 else 20.0
+    team_stats, league_mean, _ = estimate_team_scoring_distributions(
+        teams=standings,
+        weekly_data=weekly_data,
+        completed_weeks=completed_weeks,
+        regular_season_weeks=regular_season_weeks,
+    )
 
     # Blend 50% season PPG + 50% recent 3-week PPG to rate each opponent's true threat level
     team_by_rid = {t["roster_id"]: t for t in standings if t.get("roster_id") is not None}
-    team_stats: dict[int, tuple[float, float]] = {}
     opp_strength: dict[int, float] = {}
 
     for rid, t in team_by_rid.items():
@@ -591,8 +723,6 @@ def compute_remaining_sos_and_leverage(
             else (float(t.get("fpts") or 0.0) / games if games > 0 else league_mean)
         )
         recent_ppg = statistics.mean(scores[-3:]) if scores else season_ppg
-        stdev = max(8.0, statistics.stdev(scores)) if len(scores) >= 2 else max(12.0, league_stdev)
-        team_stats[rid] = (season_ppg, stdev)
         opp_strength[rid] = round(0.5 * season_ppg + 0.5 * recent_ppg, 2)
 
     # Extract remaining schedule opponents per roster
@@ -629,14 +759,14 @@ def compute_remaining_sos_and_leverage(
                     "opp_power_ppg": opp_strength[ra],
                 })
 
-    # Baseline playoff odds + conditional Win/Loss playoff odds for each next_week matchup
+    # Baseline playoff odds (2,000 trials matching Playoff Odds tab) + conditional Win/Loss swings
     baseline_odds = _simulate_conditional_playoff_odds(
         standings=standings,
         weekly_data=weekly_data,
         team_stats=team_stats,
         remaining_weeks=remaining_weeks,
         playoff_teams=playoff_teams,
-        simulations=600,
+        simulations=2000,
     )
 
     win_odds: dict[int, float] = {}
@@ -650,7 +780,7 @@ def compute_remaining_sos_and_leverage(
             playoff_teams=playoff_teams,
             forced_next_week_winner=ra,
             forced_next_week_loser=rb,
-            simulations=500,
+            simulations=800,
         )
         b_wins_map = _simulate_conditional_playoff_odds(
             standings=standings,
@@ -660,7 +790,7 @@ def compute_remaining_sos_and_leverage(
             playoff_teams=playoff_teams,
             forced_next_week_winner=rb,
             forced_next_week_loser=ra,
-            simulations=500,
+            simulations=800,
         )
         win_odds[ra] = a_wins_map.get(ra, baseline_odds.get(ra, 0.0))
         loss_odds[ra] = b_wins_map.get(ra, baseline_odds.get(ra, 0.0))

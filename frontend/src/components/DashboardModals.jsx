@@ -174,7 +174,9 @@ export default function DashboardModals({
                         <strong>{playerHistory.career.career_ppg.toFixed(1)}</strong>
                       </div>
                       <div className="career-kpi">
-                        <span className="manager-name">Boom (20+) / Bust (&lt;8)</span>
+                        <span className="manager-name">
+                          Boom ({playerHistory.career.boom_threshold ?? 20}+) / Bust (&lt;{playerHistory.career.bust_threshold ?? 8})
+                        </span>
                         <strong>
                           {playerHistory.career.boom_pct.toFixed(0)}% /{' '}
                           {playerHistory.career.bust_pct.toFixed(0)}%

@@ -23,6 +23,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .lineups import compute_optimal_lineup_points
+
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
     try:
@@ -86,8 +88,9 @@ def _compute_bench_blunder(
     week_entries: list[dict],
     teams_by_roster: dict[int, dict],
     players_map: dict[str, dict] | None,
+    roster_positions: list[str] | None = None,
 ) -> dict | None:
-    """Find the manager who left the biggest single bench-vs-starter upgrade on the bench."""
+    """Find the manager with the largest Optimal Max PF − Actual Starter PF gap (including FLEX)."""
     players_map = players_map or {}
     worst: dict | None = None
 
@@ -103,20 +106,31 @@ def _compute_bench_blunder(
             continue
         starter_set = set(starters)
 
-        # Group starters and bench players by position to spot clearest bench-over-starter swings
+        actual_wk = sum(_safe_float(pts_map.get(pid), 0.0) for pid in starters)
+        if actual_wk == 0.0 and entry.get("points"):
+            actual_wk = _safe_float(entry.get("points"), 0.0)
+
+        # Highlight the single biggest same-position OR FLEX bench-over-starter miss
+        flex_pos = {"RB", "WR", "TE"}
         starters_by_pos: dict[str, list[tuple[str, float]]] = {}
         bench_by_pos: dict[str, list[tuple[str, float]]] = {}
+        flex_starters: list[tuple[str, str, float]] = []
+        flex_bench: list[tuple[str, str, float]] = []
         for pid, raw_pts in pts_map.items():
             spid = str(pid)
             pts = round(_safe_float(raw_pts, 0.0), 2)
             pos = ((players_map.get(spid) or {}).get("position") or "FLEX").upper()
             if spid in starter_set:
                 starters_by_pos.setdefault(pos, []).append((spid, pts))
+                if pos in flex_pos:
+                    flex_starters.append((spid, pos, pts))
             else:
                 bench_by_pos.setdefault(pos, []).append((spid, pts))
+                if pos in flex_pos:
+                    flex_bench.append((spid, pos, pts))
 
-        total_wasted = 0.0
         best_swap = None
+        fallback_wasted = 0.0
         for pos, s_list in starters_by_pos.items():
             b_list = bench_by_pos.get(pos)
             if not b_list:
@@ -126,7 +140,7 @@ def _compute_bench_blunder(
             for (s_pid, s_pts), (b_pid, b_pts) in zip(s_sorted, b_sorted):
                 diff = round(b_pts - s_pts, 2)
                 if diff > 0:
-                    total_wasted += diff
+                    fallback_wasted += diff
                     if best_swap is None or diff > best_swap["diff"]:
                         s_meta = players_map.get(s_pid) or {}
                         b_meta = players_map.get(b_pid) or {}
@@ -141,7 +155,29 @@ def _compute_bench_blunder(
                             "diff": diff,
                         }
 
-        total_wasted = round(total_wasted, 2)
+        # Check cross-position FLEX upgrade (e.g. benched RB over started WR in FLEX)
+        if flex_starters and flex_bench:
+            low_s = min(flex_starters, key=lambda x: x[2])
+            hi_b = max(flex_bench, key=lambda x: x[2])
+            f_diff = round(hi_b[2] - low_s[2], 2)
+            if f_diff > 0 and (best_swap is None or f_diff > best_swap["diff"]):
+                s_meta = players_map.get(low_s[0]) or {}
+                b_meta = players_map.get(hi_b[0]) or {}
+                best_swap = {
+                    "position": "FLEX",
+                    "benched_name": b_meta.get("name") or b_meta.get("full_name") or hi_b[0],
+                    "benched_pts": hi_b[2],
+                    "started_name": s_meta.get("name") or s_meta.get("full_name") or low_s[0],
+                    "started_pts": low_s[2],
+                    "diff": f_diff,
+                }
+
+        if roster_positions:
+            optimal_wk = compute_optimal_lineup_points(roster_positions, pts_map, players_map)
+            total_wasted = round(max(0.0, optimal_wk - actual_wk), 2)
+        else:
+            total_wasted = round(fallback_wasted, 2)
+
         if total_wasted > 0 and (worst is None or total_wasted > worst["points_wasted"]):
             team = teams_by_roster[rid]
             worst = {
@@ -285,6 +321,7 @@ def build_tuesday_recap(
     weekly_data: dict[int, list[dict]],
     target_week: int | None = None,
     players_map: dict[str, dict] | None = None,
+    roster_positions: list[str] | None = None,
 ) -> dict:
     """Build structured + copy-ready Tuesday League Recap for a completed week."""
     teams_by_roster = {
@@ -331,7 +368,9 @@ def build_tuesday_recap(
 
     closest_game = min(games, key=lambda g: g["margin"]) if games else None
     biggest_blowout = max(games, key=lambda g: g["margin"]) if games else None
-    bench_blunder = _compute_bench_blunder(week_entries, teams_by_roster, players_map)
+    bench_blunder = _compute_bench_blunder(
+        week_entries, teams_by_roster, players_map, roster_positions=roster_positions
+    )
     riser, faller = _compute_rank_movers(standings, weekly_data, week)
     game_of_next_week = _find_next_game_of_the_week(weekly_data, week + 1, teams_by_roster)
 

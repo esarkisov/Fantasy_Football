@@ -80,44 +80,14 @@ def run_playoff_simulation(
     if not roster_ids:
         return []
 
-    # 1. Collect each team's completed weekly scores to compute its mean & volatility (stdev).
-    scores_by_roster: dict[int, list[float]] = {rid: [] for rid in roster_ids}
-    for week in range(1, min(completed_weeks, regular_season_weeks) + 1):
-        for entry in weekly_data.get(week, []):
-            if not isinstance(entry, dict):
-                continue
-            rid = entry.get("roster_id")
-            if rid in scores_by_roster:
-                pts = _safe_float(entry.get("points"), 0.0)
-                if pts > 0:
-                    scores_by_roster[rid].append(pts)
-
-    # Fallback league-wide distribution used early in the season when teams have <2 games.
-    all_scores = [pts for scores in scores_by_roster.values() for pts in scores]
-    league_mean = statistics.mean(all_scores) if all_scores else 110.0
-    league_stdev = statistics.stdev(all_scores) if len(all_scores) >= 2 else 20.0
-
-    team_stats: dict[int, tuple[float, float]] = {}
-    for team in teams:
-        rid = team["roster_id"]
-        if rid is None:
-            continue
-        scores = scores_by_roster.get(rid, [])
-        games = team["wins"] + team["losses"] + team["ties"]
-        if scores:
-            mean = statistics.mean(scores)
-        elif games > 0 and team["fpts"] > 0:
-            mean = team["fpts"] / games
-        else:
-            mean = league_mean
-
-        # Apply a minimum stdev floor (8.0 / 12.0) so small sample sizes don't produce
-        # unrealistically narrow distributions (0% or 100% odds too early in the year).
-        if len(scores) >= 2:
-            stdev = max(8.0, statistics.stdev(scores))
-        else:
-            stdev = max(12.0, league_stdev)
-        team_stats[rid] = (mean, stdev)
+    # 1. Estimate shrunk per-team scoring (mean, stdev) with Empirical Bayes regression
+    #    toward league-wide priors (identical to Analytics Must-Win Leverage).
+    team_stats, league_mean, league_stdev = analytics.estimate_team_scoring_distributions(
+        teams=teams,
+        weekly_data=weekly_data,
+        completed_weeks=completed_weeks,
+        regular_season_weeks=regular_season_weeks,
+    )
 
     # 2. If the regular season is already complete, playoff spots are locked (100% / 0%).
     remaining_weeks = list(range(completed_weeks + 1, regular_season_weeks + 1))
@@ -199,19 +169,20 @@ def run_playoff_simulation(
                 played_rids.add(rid_b)
                 mean_a, stdev_a = team_stats[rid_a]
                 mean_b, stdev_b = team_stats[rid_b]
-                score_a = max(0.0, rng.gauss(mean_a, stdev_a))
-                score_b = max(0.0, rng.gauss(mean_b, stdev_b))
 
                 forced_winner = locked.get((week, mid)) if mid is not None else None
                 if forced_winner in (rid_a, rid_b):
-                    hi = max(score_a, score_b)
-                    lo = min(score_a, score_b)
-                    if math.isclose(hi, lo, abs_tol=1e-4):
-                        hi += 0.5
                     if forced_winner == rid_a:
-                        score_a, score_b = hi, lo
+                        score_a, score_b = analytics.draw_locked_matchup_scores(
+                            rng, mean_a, stdev_a, mean_b, stdev_b
+                        )
                     else:
-                        score_a, score_b = lo, hi
+                        score_b, score_a = analytics.draw_locked_matchup_scores(
+                            rng, mean_b, stdev_b, mean_a, stdev_a
+                        )
+                else:
+                    score_a = max(0.0, rng.gauss(mean_a, stdev_a))
+                    score_b = max(0.0, rng.gauss(mean_b, stdev_b))
 
                 sim_fpts[rid_a] += score_a
                 sim_fpts[rid_b] += score_b

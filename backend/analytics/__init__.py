@@ -5,6 +5,8 @@ from .advanced import (
     compute_positional_advantage,
     compute_power_rankings,
     compute_remaining_sos_and_leverage,
+    draw_locked_matchup_scores,
+    estimate_team_scoring_distributions,
 )
 from .drafts import compute_draft_report, format_bracket_rounds, score_to_letter_grade
 from .dynasty import compute_dynasty_overview
@@ -54,6 +56,8 @@ __all__ = [
     "compute_start_sit_advice",
     "compute_trade_scorecard",
     "compute_weekly_standings_progression",
+    "draw_locked_matchup_scores",
+    "estimate_team_scoring_distributions",
     "format_bracket_rounds",
     "generate_manager_wrapped_blurbs",
     "resolve_llm_config",

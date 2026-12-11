@@ -503,6 +503,7 @@ def get_top_players():
             career = analytics.compute_player_career_projection(
                 multi_season_stats.get(player["player_id"], {}),
                 current_season=current_season_str,
+                position=player.get("position") or pos,
             )
             enriched_players.append({
                 "rank": start + idx,
@@ -654,6 +655,7 @@ def get_player_history(player_id: str):
     career = analytics.compute_player_career_projection(
         player_multi_stats.get(player_id, {}),
         current_season=str(summary.get("season") or ""),
+        position=meta.get("position") or ("DEF" if player_id.isalpha() else None),
     )
 
     season_int = int(summary.get("season") or 2025)
@@ -885,18 +887,26 @@ def get_draft_report():
                         "picks_count": 0,
                         "total_points": 0.0,
                         "total_value": 0.0,
+                        "total_weight": 0.0,
                         "best_pick": pick,
                     }
                 mgr = manager_agg[mgr_key]
+                w = float(pick.get("pick_weight") or pick.get("position_weight") or 1.0)
                 mgr["picks_count"] += 1
                 mgr["total_points"] += pick["season_points"]
-                mgr["total_value"] += pick["value_score"]
+                mgr["total_value"] += pick["value_score"] * w
+                mgr["total_weight"] += w
                 if pick["value_score"] > mgr["best_pick"]["value_score"]:
                     mgr["best_pick"] = pick
 
+        all_tot_val = sum(m["total_value"] for m in manager_agg.values())
+        all_tot_wt = sum(m["total_weight"] for m in manager_agg.values())
+        all_mean_val = (all_tot_val / all_tot_wt) if all_tot_wt > 0 else 0.0
+
         manager_grades = []
         for mgr in manager_agg.values():
-            avg_val = mgr["total_value"] / mgr["picks_count"] if mgr["picks_count"] > 0 else 0.0
+            raw_avg = mgr["total_value"] / mgr["total_weight"] if mgr["total_weight"] > 0 else 0.0
+            avg_val = raw_avg - all_mean_val
             manager_grades.append({
                 "owner_id": mgr["owner_id"],
                 "team_name": mgr["team_name"],
@@ -1257,6 +1267,7 @@ def get_waiver_gems():
         career = analytics.compute_player_career_projection(
             multi_season_stats.get(pid, {}),
             current_season=current_season_str,
+            position=pos,
         )
         cur_total = round(season_pts.get(pid, 0.0), 2)
         cur_games = season_games.get(pid, 0)
@@ -1437,15 +1448,16 @@ def get_lineup_advisor(roster_id: int):
         if pid in player_records:
             continue
         meta = players_map.get(pid, {})
+        pos = meta.get("position") or ("DEF" if pid.isalpha() else "OTHER")
         career = analytics.compute_player_career_projection(
             multi_season_stats.get(pid, {}),
             current_season=current_season_str,
+            position=pos,
         )
         cur_season_summary = next(
             (s for s in career["seasons"] if s["season"] == current_season_str),
             None,
         )
-        pos = meta.get("position") or ("DEF" if pid.isalpha() else "OTHER")
         name = meta.get("name") or pid
         nm = borischen_client.norm_player_name(name)
         tier_info = (
@@ -2005,6 +2017,7 @@ def get_tuesday_recap():
         weekly_data=weekly_data,
         target_week=target_week,
         players_map=players_map,
+        roster_positions=league.get("roster_positions") or [],
     )
     return jsonify(recap)
 
