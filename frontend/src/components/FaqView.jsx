@@ -147,7 +147,7 @@ const FAQ_ITEMS = [
     details: [
       'Trade Scorecard sums each acquired player’s points from the trade week through the rest of the season while on the receiving team’s roster. The side with more post-trade player points is flagged as the points leader, with draft picks and FAAB shown alongside.',
       'Best Waiver & Free Agency Pickups sum a player’s points from the pickup week until they are next dropped by that manager (or season end), tracking both Total Post-Pickup Pts and Starter Pts (weeks actually started).',
-      'Start / Sit Advisor checks every eligible bench-for-starter swap and recommends a move whenever a bench player’s Proj. PPG beats an active starter by at least +0.5 PPG.',
+      'Start / Sit Advisor pulls live Sleeper weekly projections & NFL schedules (scored under your league’s exact scoring rules, falling back to rolling Proj. PPG), automatically zeroes out BYE-week and Out/IR starters, and flags urgent BYE/OUT replacements plus any eligible bench swap gaining +0.5 pts or a better Boris Chen tier.',
     ],
     example: {
       title: 'Example (Week 5 trade & Week 4 waiver add)',
@@ -232,7 +232,7 @@ const FAQ_ITEMS = [
     question: 'How do Root & Boo Hub, Auto Trade Finder, and Live Trending Waiver Radar work?',
     summary: 'Three live in-season tools built for multi-league Sundays, automated trade discovery, and fast waiver reaction.',
     details: [
-      'Root & Boo Sunday Hub scans all of a Sleeper user’s active NFL leagues in parallel to show a 1-screen scoreboard, Out/IR/Empty starter alerts, ROOT FOR players, BOO opponent players, and Cross-League Conflicts.',
+      'Root & Boo Sunday Hub scans all of a Sleeper user’s active NFL leagues in parallel to show a 1-screen scoreboard, BYE/Out/IR/Empty starter alerts, ROOT FOR players, BOO opponent players, and Cross-League Conflicts.',
       'Auto Trade Finder (inside Trade Calculator) scans every league mate’s roster using live FantasyCalc values + optimal Starter PPG to generate realistic 1-for-1, 2-for-1, and 1-for-2 win-win offers you can tweak in the builder or copy to Sleeper chat.',
       'Live Trending Waiver Radar (top of Trades & Waivers) pulls real-time 24h/48h/7d Sleeper nationwide add/drop spikes, filters down to available Free Agents in your league, overlays Boris Chen weekly tiers, and flags any player on your roster being mass-dropped.',
     ],

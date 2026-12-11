@@ -2542,6 +2542,53 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(flex_recap["bench_blunder"]["points_wasted"], 20.0)
         self.assertEqual(flex_recap["bench_blunder"]["worst_swap"]["benched_name"], "Bench Boom RB")
 
+    def test_advisor_bye_and_out_zero_projections_and_schedule_detection(self):
+        import sleeper_client
+
+        # 1. Verify schedule + BYE team parsing from Sleeper projections response
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.json.return_value = [
+            {"player_id": "5001", "team": "HOU", "opponent": "WAS", "game_id": "g1", "stats": {"pts_ppr": 7.73}},
+            {"player_id": "8130", "team": "ARI", "opponent": None, "game_id": None, "stats": {}},
+        ]
+        sleeper_client._SCHEDULE_MEM_CACHE.clear()
+        with patch.object(sleeper_client.http_session, "get", return_value=fake_resp):
+            bundle = sleeper_client.fetch_sleeper_weekly_schedule_and_projections(2026, 14)
+        self.assertIn("ARI", bundle["bye_teams"])
+        self.assertNotIn("HOU", bundle["bye_teams"])
+        self.assertEqual(bundle["opponents"].get("HOU"), "WAS")
+        self.assertIn("5001", bundle["projections"])
+        self.assertNotIn("8130", bundle["projections"])
+        sleeper_client._SCHEDULE_MEM_CACHE.clear()
+
+        # 2. Verify Start/Sit Advisor flags BYE starter (0.0 proj) and NEVER recommends BYE bench
+        advice = self.analytics.compute_start_sit_advice(
+            roster_positions=["TE"],
+            starter_ids=["mcbride"],
+            bench_ids=["schultz", "bye_te"],
+            player_records={
+                "mcbride": {
+                    "player_id": "mcbride", "name": "Trey McBride", "position": "TE",
+                    "on_bye": True, "is_out": False, "projected_ppg": 0.0, "boris_tier": None,
+                },
+                "schultz": {
+                    "player_id": "schultz", "name": "Dalton Schultz", "position": "TE",
+                    "on_bye": False, "is_out": False, "projected_ppg": 7.73, "boris_tier": 5,
+                },
+                "bye_te": {
+                    "player_id": "bye_te", "name": "Jake Ferguson", "position": "TE",
+                    "on_bye": True, "is_out": False, "projected_ppg": 0.0, "boris_tier": None,
+                },
+            },
+        )
+        self.assertEqual(len(advice["recommendations"]), 1)
+        rec = advice["recommendations"][0]
+        self.assertEqual(rec["reason"], "bye_or_out")
+        self.assertEqual(rec["start_player"]["name"], "Dalton Schultz")
+        self.assertEqual(rec["sit_player"]["name"], "Trey McBride")
+        self.assertEqual(rec["projected_gain"], 7.73)
+
 
 if __name__ == "__main__":
     unittest.main()

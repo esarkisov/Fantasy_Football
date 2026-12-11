@@ -213,6 +213,9 @@ def compute_start_sit_advice(
         return None
 
     for bench_player in bench:
+        # Never recommend starting a bench player who is on BYE or ruled Out/IR
+        if bench_player.get("on_bye") or bench_player.get("is_out"):
+            continue
         b_proj = bench_player.get("projected_ppg") or 0.0
         b_pos = bench_player.get("position") or "OTHER"
         best_target: tuple[str, dict[str, Any], float, int | None, str, float] | None = None
@@ -223,11 +226,12 @@ def compute_start_sit_advice(
             eligible = SLOT_ELIGIBILITY.get(slot, set())
             if b_pos not in eligible:
                 continue
-            s_proj = starter.get("projected_ppg") or 0.0
+            s_unavailable = bool(starter.get("on_bye") or starter.get("is_out"))
+            s_proj = 0.0 if s_unavailable else (starter.get("projected_ppg") or 0.0)
             delta = round(b_proj - s_proj, 2)
 
             b_tier = _effective_tier(bench_player, slot)
-            s_tier = _effective_tier(starter, slot)
+            s_tier = None if s_unavailable else _effective_tier(starter, slot)
             # Lower tier number is better (Tier 1 > Tier 3); unranked starter loses to ranked bench
             tier_gain: int | None = None
             if b_tier is not None and s_tier is not None:
@@ -237,7 +241,10 @@ def compute_start_sit_advice(
 
             reason = None
             priority = 0.0
-            if tier_gain is not None and tier_gain >= 1 and delta >= 0.5:
+            if s_unavailable and (b_proj > 0.0 or b_tier is not None):
+                reason = "bye_or_out"
+                priority = 100.0 + b_proj + ((10 - b_tier) if b_tier is not None else 0)
+            elif tier_gain is not None and tier_gain >= 1 and delta >= 0.5:
                 reason = "tier_and_proj"
                 priority = tier_gain * 5.0 + delta
             elif tier_gain is not None and tier_gain >= 1:
@@ -264,7 +271,10 @@ def compute_start_sit_advice(
             })
 
     recommendations.sort(
-        key=lambda r: ((r.get("tier_gain") or 0) * 4.0 + (r.get("projected_gain") or 0.0)),
+        key=lambda r: (
+            1 if r.get("reason") == "bye_or_out" else 0,
+            (r.get("tier_gain") or 0) * 4.0 + (r.get("projected_gain") or 0.0),
+        ),
         reverse=True,
     )
 

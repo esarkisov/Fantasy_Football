@@ -52,6 +52,7 @@ def build_root_and_boo_hub(
     league_bundles: dict[str, dict[str, Any]],
     players_map: dict[str, dict[str, Any]] | None = None,
     requested_week: int | None = None,
+    bye_teams_by_week: dict[int, set[str]] | None = None,
 ) -> dict[str, Any]:
     """Assemble multi-league scoreboard, starter alerts, Root For, Boo, and Conflict lists."""
     players_map = players_map or {}
@@ -166,7 +167,8 @@ def build_root_and_boo_hub(
         else:
             status = "losing"
 
-        # Detect starter health alerts (empty slot, Out/IR/Doubtful/Questionable)
+        # Detect starter health alerts (empty slot, BYE week, Out/IR/Doubtful/Questionable)
+        week_byes = (bye_teams_by_week or {}).get(week_used, set())
         starter_alerts: list[dict[str, Any]] = []
         for spid in my_starters:
             if spid == "0" or spid == "":
@@ -178,8 +180,17 @@ def build_root_and_boo_hub(
                 })
                 continue
             pinfo = _player_meta(spid, players_map)
+            nfl_t = str(pinfo.get("nfl_team") or "").upper()
             inj = pinfo.get("injury_status")
-            if inj in SEVERE_INJURY_STATUSES:
+            if nfl_t and nfl_t in week_byes:
+                starter_alerts.append({
+                    "player_id": spid,
+                    "name": pinfo["name"],
+                    "position": pinfo["position"],
+                    "severity": "critical",
+                    "status": "BYE",
+                })
+            elif inj in SEVERE_INJURY_STATUSES:
                 starter_alerts.append({
                     "player_id": spid,
                     "name": pinfo["name"],

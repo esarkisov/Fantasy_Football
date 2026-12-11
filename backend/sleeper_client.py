@@ -299,15 +299,25 @@ SLEEPER_PROJECTIONS_URL = (
 )
 _PROJECTIONS_LOCK = threading.Lock()
 _PROJECTIONS_MEM_CACHE: dict[tuple[int, int], tuple[float, dict[str, dict[str, float]]]] = {}
+_SCHEDULE_MEM_CACHE: dict[tuple[int, int], tuple[float, dict[str, object]]] = {}
 _PROJECTIONS_CACHE_TTL_SECONDS = 1800  # 30 minutes
 
 
-def fetch_sleeper_weekly_projections(season: int, week: int) -> dict[str, dict[str, float]]:
-    """Fetch weekly player stat projections from Sleeper's public projections endpoint (cached)."""
+def fetch_sleeper_weekly_schedule_and_projections(
+    season: int, week: int
+) -> dict[str, object]:
+    """Fetch weekly Sleeper projections plus NFL team opponents and BYE-week teams (cached 30m).
+
+    Returns dict with:
+      - projections: dict[player_id, stats_dict] (active playing players only)
+      - opponents: dict[nfl_team, opponent_nfl_team]
+      - bye_teams: set[str] (NFL teams with no scheduled game / opponent=None this week)
+      - bye_player_ids: set[str] (specific player_ids marked opponent=None, game_id=None)
+    """
     cache_key = (int(season), int(week))
     now = time.time()
     with _PROJECTIONS_LOCK:
-        cached = _PROJECTIONS_MEM_CACHE.get(cache_key)
+        cached = _SCHEDULE_MEM_CACHE.get(cache_key)
         if cached and (now - cached[0]) < _PROJECTIONS_CACHE_TTL_SECONDS:
             return cached[1]
 
@@ -321,29 +331,71 @@ def fetch_sleeper_weekly_projections(season: int, week: int) -> dict[str, dict[s
                 season,
                 week,
             )
-            return {}
+            return {"projections": {}, "opponents": {}, "bye_teams": set(), "bye_player_ids": set()}
         raw = resp.json()
     except (requests.RequestException, ValueError) as exc:
         logger.warning("Failed to fetch Sleeper projections for %s week %s: %s", season, week, exc)
-        return {}
+        return {"projections": {}, "opponents": {}, "bye_teams": set(), "bye_player_ids": set()}
 
     projections: dict[str, dict[str, float]] = {}
+    opponents: dict[str, str] = {}
+    all_teams_seen: set[str] = set()
+    playing_teams: set[str] = set()
+    bye_player_ids: set[str] = set()
+
     if isinstance(raw, list):
         for item in raw:
             if not isinstance(item, dict):
                 continue
             pid = item.get("player_id")
             stats = item.get("stats")
-            if pid and isinstance(stats, dict):
-                projections[str(pid)] = stats
+            team = item.get("team")
+            opp = item.get("opponent")
+            game_id = item.get("game_id")
+
+            if team:
+                team_u = str(team).upper()
+                all_teams_seen.add(team_u)
+                if opp:
+                    opp_u = str(opp).upper()
+                    playing_teams.add(team_u)
+                    opponents[team_u] = opp_u
+
+            is_bye_entry = (opp is None and game_id is None and team is not None)
+            if pid:
+                spid = str(pid)
+                if is_bye_entry:
+                    bye_player_ids.add(spid)
+                elif isinstance(stats, dict):
+                    projections[spid] = stats
     elif isinstance(raw, dict):
         for pid, stats in raw.items():
             if isinstance(stats, dict):
                 projections[str(pid)] = stats
 
+    bye_teams = all_teams_seen - playing_teams if playing_teams else set()
+    bundle: dict[str, object] = {
+        "projections": projections,
+        "opponents": opponents,
+        "bye_teams": bye_teams,
+        "bye_player_ids": bye_player_ids,
+    }
     with _PROJECTIONS_LOCK:
+        _SCHEDULE_MEM_CACHE[cache_key] = (now, bundle)
         _PROJECTIONS_MEM_CACHE[cache_key] = (now, projections)
-    return projections
+    return bundle
+
+
+def fetch_sleeper_weekly_projections(season: int, week: int) -> dict[str, dict[str, float]]:
+    """Fetch weekly player stat projections from Sleeper's public projections endpoint (cached)."""
+    cache_key = (int(season), int(week))
+    now = time.time()
+    with _PROJECTIONS_LOCK:
+        cached = _PROJECTIONS_MEM_CACHE.get(cache_key)
+        if cached and (now - cached[0]) < _PROJECTIONS_CACHE_TTL_SECONDS:
+            return cached[1]
+    bundle = fetch_sleeper_weekly_schedule_and_projections(season, week)
+    return bundle["projections"]  # type: ignore[return-value]
 
 
 def _score_projected_stats(stats: dict[str, float], scoring_settings: dict | None) -> float | None:

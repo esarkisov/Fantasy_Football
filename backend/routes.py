@@ -41,12 +41,14 @@ from sleeper_client import (
     POSITION_ORDER,
     SleeperAPIError,
     _load_league_transactions_and_matchups,
+    _score_projected_stats,
     build_avatar_url,
     build_team_profiles,
     fetch_league_summary,
     fetch_league_weekly_matchups,
     fetch_sleeper_trending_players,
     fetch_sleeper_weekly_projections,
+    fetch_sleeper_weekly_schedule_and_projections,
     fetch_weeks_matchups,
     fetch_weeks_transactions,
     format_matchups_payload,
@@ -1437,11 +1439,29 @@ def get_lineup_advisor(roster_id: int):
     pos_tiers: dict = {}
     flex_tiers: dict = {}
     boris_updated: str | None = None
+    target_week = max(1, min(18, int(settings.get("leg") or max_week or 1)))
+    weekly_proj_map: dict = {}
+    week_opponents: dict[str, str] = {}
+    bye_teams: set[str] = set()
+    bye_player_ids: set[str] = set()
+
     if not current_app.config.get("TESTING"):
         try:
             pos_tiers, flex_tiers, boris_updated = borischen_client.lookup_player_tiers(boris_scoring)
         except Exception:
             pos_tiers, flex_tiers, boris_updated = {}, {}, None
+        try:
+            season_int = int(current_season_str) if current_season_str.isdigit() else 2026
+            sched_bundle = fetch_sleeper_weekly_schedule_and_projections(season_int, target_week)
+            weekly_proj_map = sched_bundle.get("projections") or {}
+            week_opponents = sched_bundle.get("opponents") or {}
+            bye_teams = sched_bundle.get("bye_teams") or set()
+            bye_player_ids = sched_bundle.get("bye_player_ids") or set()
+        except Exception:
+            weekly_proj_map, week_opponents, bye_teams, bye_player_ids = {}, {}, set(), set()
+
+    out_statuses = {"Out", "IR", "Injured Reserve", "PUP", "Suspended", "Sus", "COV"}
+    scoring_settings = league.get("scoring_settings") or {}
 
     player_records: dict[str, dict] = {}
     for pid in starter_ids + bench_ids:
@@ -1449,6 +1469,16 @@ def get_lineup_advisor(roster_id: int):
             continue
         meta = players_map.get(pid, {})
         pos = meta.get("position") or ("DEF" if pid.isalpha() else "OTHER")
+        nfl_team = (meta.get("team") or (pid if pos == "DEF" else None))
+        nfl_team_u = str(nfl_team).upper() if nfl_team else None
+        injury_status = meta.get("injury_status")
+
+        on_bye = bool(
+            (nfl_team_u and nfl_team_u in bye_teams)
+            or (pid in bye_player_ids)
+        )
+        is_out = bool(injury_status in out_statuses)
+
         career = analytics.compute_player_career_projection(
             multi_season_stats.get(pid, {}),
             current_season=current_season_str,
@@ -1465,23 +1495,63 @@ def get_lineup_advisor(roster_id: int):
             or (pos_tiers.get((pid.lower(), "DEF")) if pos == "DEF" else None)
         )
         flex_info = flex_tiers.get(nm) if pos in ("RB", "WR", "TE") else None
+
+        ros_proj = career["projected_ppg"] or 0.0
+        live_stats = weekly_proj_map.get(pid)
+        live_pts = _score_projected_stats(live_stats, scoring_settings) if live_stats else None
+
+        if on_bye or is_out:
+            week_proj = 0.0
+            floor_val = 0.0
+            ceil_val = 0.0
+            eff_tier = None
+            eff_rank = None
+            eff_flex_tier = None
+            eff_flex_rank = None
+            proj_source = "bye" if on_bye else "out"
+        elif live_pts is not None:
+            week_proj = round(max(0.0, live_pts), 2)
+            # Keep player's empirical spread scaled cleanly around this week's live Sleeper projection
+            half_span = max(2.0, ((career["ceiling"] or 0.0) - (career["floor"] or 0.0)) / 2.0)
+            floor_val = round(max(0.0, week_proj - half_span), 2)
+            ceil_val = round(week_proj + half_span, 2)
+            eff_tier = tier_info["tier"] if tier_info else None
+            eff_rank = tier_info["rank"] if tier_info else None
+            eff_flex_tier = flex_info["tier"] if flex_info else None
+            eff_flex_rank = flex_info["rank"] if flex_info else None
+            proj_source = "sleeper_weekly"
+        else:
+            week_proj = ros_proj
+            floor_val = career["floor"] or 0.0
+            ceil_val = career["ceiling"] or 0.0
+            eff_tier = tier_info["tier"] if tier_info else None
+            eff_rank = tier_info["rank"] if tier_info else None
+            eff_flex_tier = flex_info["tier"] if flex_info else None
+            eff_flex_rank = flex_info["rank"] if flex_info else None
+            proj_source = "rolling_ppg"
+
         player_records[pid] = {
             "player_id": pid,
             "name": name,
             "position": pos,
-            "nfl_team": meta.get("team"),
-            "injury_status": meta.get("injury_status"),
-            "projected_ppg": career["projected_ppg"] or 0.0,
-            "floor": career["floor"] or 0.0,
-            "ceiling": career["ceiling"] or 0.0,
+            "nfl_team": nfl_team,
+            "opponent": "BYE" if on_bye else week_opponents.get(nfl_team_u) if nfl_team_u else None,
+            "on_bye": on_bye,
+            "is_out": is_out,
+            "injury_status": injury_status,
+            "projected_ppg": week_proj,
+            "ros_projected_ppg": ros_proj,
+            "projection_source": proj_source,
+            "floor": floor_val,
+            "ceiling": ceil_val,
             "boom_pct": career["boom_pct"],
             "bust_pct": career["bust_pct"],
             "season_points": cur_season_summary["total_points"] if cur_season_summary else 0.0,
             "season_ppg": cur_season_summary["ppg"] if cur_season_summary else 0.0,
-            "boris_tier": tier_info["tier"] if tier_info else None,
-            "boris_rank": tier_info["rank"] if tier_info else None,
-            "boris_flex_tier": flex_info["tier"] if flex_info else None,
-            "boris_flex_rank": flex_info["rank"] if flex_info else None,
+            "boris_tier": eff_tier,
+            "boris_rank": eff_rank,
+            "boris_flex_tier": eff_flex_tier,
+            "boris_flex_rank": eff_flex_rank,
         }
 
     advice = analytics.compute_start_sit_advice(
@@ -1493,6 +1563,8 @@ def get_lineup_advisor(roster_id: int):
 
     return jsonify({
         "league_id": league_id,
+        "week": target_week,
+        "bye_teams": sorted(bye_teams),
         "team": team,
         "boris_scoring": boris_scoring,
         "boris_updated": boris_updated,
@@ -2241,6 +2313,17 @@ def get_root_and_boo_hub():
                 if bundle is not None:
                     league_bundles[lid] = bundle
 
+    bye_teams_by_week: dict[int, set[str]] = {}
+    if not current_app.config.get("TESTING") and league_bundles:
+        season_int = int(resolved_season) if str(resolved_season).isdigit() else 2026
+        distinct_weeks = {int(b.get("week") or 1) for b in league_bundles.values()}
+        for wk_num in distinct_weeks:
+            try:
+                sched = fetch_sleeper_weekly_schedule_and_projections(season_int, wk_num)
+                bye_teams_by_week[wk_num] = set(sched.get("bye_teams") or set())
+            except Exception:  # noqa: BLE001
+                bye_teams_by_week[wk_num] = set()
+
     user_obj = {
         "user_id": user_id,
         "username": user.get("username"),
@@ -2254,6 +2337,7 @@ def get_root_and_boo_hub():
         league_bundles=league_bundles,
         players_map=players_map,
         requested_week=requested_week,
+        bye_teams_by_week=bye_teams_by_week,
     )
     hub["total_leagues_found"] = len(leagues_raw)
     return jsonify(hub)
