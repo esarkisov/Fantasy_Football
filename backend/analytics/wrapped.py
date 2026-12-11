@@ -49,37 +49,37 @@ AWARD_CATALOG: dict[str, dict[str, str]] = {
         "short_label": "Waiver Gem",
     },
     "one_swap_loss": {
-        "badge_title": "ONE-SWAP TRAGEDY",
+        "badge_title": "COACHING MALPRACTICE",
         "polarity": "shame",
         "emoji": "🤦",
-        "short_label": "One-Swap Loss",
+        "short_label": "One-Swap Choke",
     },
     "optimal_gap_leader": {
-        "badge_title": "BENCHWARMER CROWN",
+        "badge_title": "BRAIN-DEAD BENCHING",
         "polarity": "shame",
         "emoji": "🪑",
         "short_label": "Bench Blunder",
     },
     "lowest_scorer": {
-        "badge_title": "WEEKLY TOILET TROPHY",
+        "badge_title": "WEEKLY DUMPSTER FIRE",
         "polarity": "shame",
         "emoji": "🚽",
-        "short_label": "Lowest Score",
+        "short_label": "Dumpster Fire",
     },
     "ugly_win": {
-        "badge_title": "FRAUD ALERT",
+        "badge_title": "CERTIFIED FRAUD",
         "polarity": "shame",
         "emoji": "🎭",
-        "short_label": "Ugly Win",
+        "short_label": "Fraud Win",
     },
     "asleep_at_the_wheel": {
-        "badge_title": "ASLEEP AT THE WHEEL",
+        "badge_title": "FREE BYE WEEK",
         "polarity": "shame",
         "emoji": "💤",
         "short_label": "0-Pt / Empty Start",
     },
     "faab_burn": {
-        "badge_title": "FAAB GRAVEYARD",
+        "badge_title": "DONATING TO THE LEAGUE",
         "polarity": "shame",
         "emoji": "💸",
         "short_label": "FAAB Burn",
@@ -91,7 +91,7 @@ AWARD_CATALOG: dict[str, dict[str, str]] = {
         "short_label": "Schedule Victim",
     },
     "heartbreaker": {
-        "badge_title": "HEARTBREAKER LOSS",
+        "badge_title": "CHOKED AT THE BUZZER",
         "polarity": "cursed",
         "emoji": "💔",
         "short_label": "Heartbreaker",
@@ -103,25 +103,25 @@ AWARD_CATALOG: dict[str, dict[str, str]] = {
         "short_label": "One-Man Army",
     },
     "blowout_artist": {
-        "badge_title": "MERCY RULE",
+        "badge_title": "PUBLIC EXECUTION",
         "polarity": "accolade",
         "emoji": "🥊",
-        "short_label": "Mercy Rule",
+        "short_label": "Public Execution",
     },
     "bench_explosion": {
-        "badge_title": "BENCH VOLCANO",
+        "badge_title": "GENERATIONAL FUMBLE",
         "polarity": "shame",
         "emoji": "🌋",
         "short_label": "Bench Volcano",
     },
     "bust_of_the_week": {
-        "badge_title": "LANDMINE SPECIAL",
+        "badge_title": "CERTIFIED BUM SQUAD",
         "polarity": "shame",
         "emoji": "💣",
-        "short_label": "Starter Dud",
+        "short_label": "Bum Squad",
     },
     "wasted_masterpiece": {
-        "badge_title": "WASTED MASTERPIECE",
+        "badge_title": "RUINED A MASTERCLASS",
         "polarity": "cursed",
         "emoji": "🎻",
         "short_label": "Wasted Gem",
@@ -139,7 +139,7 @@ AWARD_CATALOG: dict[str, dict[str, str]] = {
 # profiled every single week without inflating Season Ledger headline counts.
 WEEKLY_VERDICT_CATALOG: dict[str, dict[str, str]] = {
     "blowout_win": {
-        "badge_title": "CRUISE CONTROL",
+        "badge_title": "BELT TO ASS",
         "polarity": "accolade",
         "emoji": "💪",
         "short_label": "Blowout Win",
@@ -151,7 +151,7 @@ WEEKLY_VERDICT_CATALOG: dict[str, dict[str, str]] = {
         "short_label": "Shootout Win",
     },
     "star_powered_win": {
-        "badge_title": "BACKPACK CARRY",
+        "badge_title": "CARRIED LIKE A TODDLER",
         "polarity": "accolade",
         "emoji": "⚡",
         "short_label": "Star Carry",
@@ -169,28 +169,28 @@ WEEKLY_VERDICT_CATALOG: dict[str, dict[str, str]] = {
         "short_label": "Sharp Win",
     },
     "mud_fight_win": {
-        "badge_title": "MUD FIGHT SURVIVOR",
+        "badge_title": "TRASH-CAN BRAWL",
         "polarity": "accolade",
         "emoji": "🪨",
         "short_label": "Mud Fight Win",
     },
     "solid_win": {
-        "badge_title": "JOB DONE",
+        "badge_title": "BARELY COMPETENT W",
         "polarity": "accolade",
         "emoji": "✅",
         "short_label": "Solid Win",
     },
     "left_points_win": {
-        "badge_title": "WON IN SPITE OF YOURSELF",
+        "badge_title": "FAILED UPWARDS",
         "polarity": "shame",
         "emoji": "🫣",
-        "short_label": "Sloppy Win",
+        "short_label": "Failed Upwards",
     },
     "opponent_popoff": {
-        "badge_title": "CAUGHT A BUZZSAW",
+        "badge_title": "VICTIM OF A CRIME SCENE",
         "polarity": "cursed",
         "emoji": "☄️",
-        "short_label": "Caught Buzzsaw",
+        "short_label": "Crime Scene",
     },
     "tough_draw": {
         "badge_title": "WRONG PLACE, WRONG TIME",
@@ -199,34 +199,34 @@ WEEKLY_VERDICT_CATALOG: dict[str, dict[str, str]] = {
         "short_label": "Tough Draw",
     },
     "close_call_loss": {
-        "badge_title": "ONE DRIVE AWAY",
+        "badge_title": "ALMOST COUNTS FOR NOTHING",
         "polarity": "cursed",
         "emoji": "🤏",
         "short_label": "Close Loss",
     },
     "bench_regret": {
-        "badge_title": "SECOND-GUESSING SUNDAY",
+        "badge_title": "OUTCOACHED BY YOURSELF",
         "polarity": "shame",
         "emoji": "😬",
         "short_label": "Bench Regret",
     },
     "no_show_offense": {
-        "badge_title": "GHOSTED ON SUNDAY",
+        "badge_title": "CARDIO MERCHANT SQUAD",
         "polarity": "shame",
         "emoji": "👻",
-        "short_label": "Ghost Week",
+        "short_label": "Cardio Squad",
     },
     "blowout_loss": {
-        "badge_title": "STEAMROLLED",
+        "badge_title": "BODYBAGGED",
         "polarity": "shame",
         "emoji": "💥",
-        "short_label": "Blowout Loss",
+        "short_label": "Bodybagged",
     },
     "cold_week": {
-        "badge_title": "COLD SUNDAY",
+        "badge_title": "NO-SHOW CLOWN",
         "polarity": "shame",
         "emoji": "🥶",
-        "short_label": "Cold Week",
+        "short_label": "No-Show",
     },
     "bye_week_rest": {
         "badge_title": "BYE WEEK REST",
@@ -436,8 +436,8 @@ ARCHETYPE_CATALOG: list[dict[str, str]] = [
     },
     {
         "id": "lucky_fraud",
-        "title": "The Lucky Fraud",
-        "tagline": "Your schedule carried you harder than your RB1.",
+        "title": "The Shameless Fraud",
+        "tagline": "Zero skill, 100% schedule welfare. Everyone knows you don't belong here.",
         "badge_tone": "shame",
     },
     {
@@ -449,7 +449,7 @@ ARCHETYPE_CATALOG: list[dict[str, str]] = [
     {
         "id": "self_saboteur",
         "title": "The Self-Saboteur",
-        "tagline": "Your toughest opponent all year was your own bench.",
+        "tagline": "Could draft the #1 team in the league and still coach yourself out of the playoffs.",
         "badge_tone": "shame",
     },
     {
@@ -466,8 +466,8 @@ ARCHETYPE_CATALOG: list[dict[str, str]] = [
     },
     {
         "id": "bench_baron",
-        "title": "The Bench Baron",
-        "tagline": "Your bench could have made the playoffs on its own.",
+        "title": "The Bench Hoarder",
+        "tagline": "Your bench would sweep your starting lineup in a 7-game series.",
         "badge_tone": "shame",
     },
     {
@@ -484,8 +484,8 @@ ARCHETYPE_CATALOG: list[dict[str, str]] = [
     },
     {
         "id": "heartbreak_kid",
-        "title": "The Heartbreak Kid",
-        "tagline": "Always one garbage-time catch away from happiness.",
+        "title": "Born To Choke",
+        "tagline": "Always one garbage-time checkdown away from putting a fist through drywall.",
         "badge_tone": "cursed",
     },
     {
@@ -502,8 +502,8 @@ ARCHETYPE_CATALOG: list[dict[str, str]] = [
     },
     {
         "id": "tank_commander",
-        "title": "The Tank Commander",
-        "tagline": "Eyes locked firmly on next year's draft lottery.",
+        "title": "The League Donation",
+        "tagline": "Thanks for Venmoing your dues early so real managers can split the pot.",
         "badge_tone": "shame",
     },
     {
@@ -514,8 +514,8 @@ ARCHETYPE_CATALOG: list[dict[str, str]] = [
     },
     {
         "id": "paper_tiger",
-        "title": "The Paper Tiger",
-        "tagline": "Flashed huge weekly ceilings without the record to match.",
+        "title": "All Bark, Zero Rings",
+        "tagline": "Talks like a contender, folds the second a matchup actually matters.",
         "badge_tone": "shame",
     },
     {
@@ -544,26 +544,26 @@ ARCHETYPE_CATALOG: list[dict[str, str]] = [
     },
     {
         "id": "faab_arsonist",
-        "title": "The FAAB Arsonist",
-        "tagline": "Never met a waiver bid they couldn't light on fire.",
+        "title": "The FAAB Idiot",
+        "tagline": "Never met a bum on Tuesday night waivers they wouldn't blow $40 on.",
         "badge_tone": "shame",
     },
     {
         "id": "tinker_stinker",
-        "title": "The Tinker Stinker",
-        "tagline": "Swaps the lineup six times Sunday morning and picks wrong every time.",
+        "title": "The Sunday Overthinker",
+        "tagline": "Bench-swaps at 9:59 AM and picks the wrong player with surgical precision.",
         "badge_tone": "shame",
     },
     {
         "id": "ghost_manager",
-        "title": "The Ghost Manager",
-        "tagline": "Shows up to the draft, vanishes by Halloween.",
+        "title": "The Deadbeat Manager",
+        "tagline": "Drafted a team in August and went into witness protection by October.",
         "badge_tone": "shame",
     },
     {
         "id": "punching_bag",
-        "title": "The League Punching Bag",
-        "tagline": "Every opponent saves their season-high specifically for your matchup.",
+        "title": "The League Doormat",
+        "tagline": "Every opponent circles your name on the calendar for a free confidence boost.",
         "badge_tone": "cursed",
     },
     {
@@ -1093,13 +1093,13 @@ def _build_team_says_about_you(
             f"Running '{team_label}' at {eff_pct:.1f}% efficiency means you're the person who brings a spreadsheet to a casual pizza night — and somehow still wins the argument."
         ),
         "lucky_fraud": (
-            f"Riding {luck_wins:+.2f} schedule luck with '{team_label}' proves you're the friend who wins Monopoly purely off Chance cards and insists it was 'strategy.'"
+            f"Riding {luck_wins:+.2f} schedule welfare with '{team_label}' proves you're a total fraud — winning Monopoly purely off Chance cards and bragging like it took a brain."
         ),
         "cursed_contender": (
-            f"Coaching '{team_label}' through {luck_wins:+.2f} schedule luck says you're the type to wash your car right before a monsoon — doing everything right while the fantasy gods laugh."
+            f"Coaching '{team_label}' through {luck_wins:+.2f} schedule luck says you could do everything right and the fantasy gods would still find a new way to ruin your Sunday."
         ),
         "self_saboteur": (
-            f"Leaving {bench_lost:.1f} points on the bench ({one_swap_losses} one-swap loss{'es' if one_swap_losses != 1 else ''}) says you overthink Sunday at 9:58 AM and talk yourself out of every obvious start."
+            f"Pissing away {bench_lost:.1f} points on the bench ({one_swap_losses} one-swap loss{'es' if one_swap_losses != 1 else ''}) proves your biggest enemy isn't your opponents — it's your own thumbs at 9:58 AM."
         ),
         "waiver_shark": (
             f"Squeezing {waiver_pts:.1f} starter points off the waiver wire means you're refreshing Sleeper at 3 AM on Wednesday like it's a sneaker drop."
@@ -1108,7 +1108,7 @@ def _build_team_says_about_you(
             f"Posting {eff_pct:.1f}% lineup efficiency with '{team_label}' says you actually read injury reports instead of vibes — terrifying behavior in this league."
         ),
         "bench_baron": (
-            f"Stashing {bench_lost:.1f} wasted points on the bench proves '{team_label}' is basically a five-star resort for players who only pop off when you don't start them."
+            f"Stranding {bench_lost:.1f} points on the pine proves '{team_label}' has a better roster sitting on the bench than the bums you actually start."
         ),
         "rollercoaster": (
             f"'{team_label}' screams 'all gas, no brakes' — you're either texting trash talk by 1 PM or muting the league chat until Tuesday."
@@ -1117,7 +1117,7 @@ def _build_team_says_about_you(
             f"Living on razor-thin wins with '{team_label}' says you thrive on Monday Night Football stat-correction anxiety and love making opponents sweat."
         ),
         "heartbreak_kid": (
-            f"With '{team_label}', you're the league's tragic main character — always one garbage-time checkdown away from happiness."
+            f"With '{team_label}', you were literally born to choke — always one garbage-time checkdown away from throwing your phone through drywall."
         ),
         "glass_cannon": (
             f"'{team_label}' is pure fireworks with zero defense — every matchup turns into a track meet where nobody leaves with a normal heart rate."
@@ -1126,13 +1126,13 @@ def _build_team_says_about_you(
             f"Consistent week after week, '{team_label}' says you order the exact same thing at every restaurant and never get burned by a risky menu special."
         ),
         "tank_commander": (
-            f"Steering '{team_label}' at #{rank} of {total_teams} says you're already 'scouting next year's draft class' — which is code for checking out by Thanksgiving."
+            f"Steering '{team_label}' at #{rank} of {total_teams} makes you the league's favorite charity — thanks for donating your buy-in so real managers can get paid."
         ),
         "dark_horse": (
             f"Quietly stacking wins with '{team_label}' says you don't talk much in the group chat until you're suddenly ruining someone's playoff seeding."
         ),
         "paper_tiger": (
-            f"'{team_label}' has the ceiling of a contender and the floor of a bye week — pure 'trust the process' energy every single Sunday."
+            f"'{team_label}' talks like a juggernaut and folds like a lawn chair the second a matchup actually counts — all bark, zero rings."
         ),
         "chaotic_neutral": (
             f"Calling your squad '{team_label}' while cruising at {record_str} says you treat fantasy football less like chess and more like a reality TV show you refuse to miss."
@@ -1147,16 +1147,16 @@ def _build_team_says_about_you(
             f"Running '{team_label}' at {eff_pct:.1f}% efficiency ({record_str}) says you treat Sunday like a Wall Street closing bell — calm, disciplined, and quietly collecting checks."
         ),
         "faab_arsonist": (
-            f"Torching your waiver budget with '{team_label}' proves you bid on Tuesday night hype trains like FAAB expires at midnight."
+            f"Setting your waiver budget on fire with '{team_label}' proves you never met a Tuesday night bum you wouldn't blow $40 of FAAB on."
         ),
         "tinker_stinker": (
-            f"Coupling {one_swap_losses} one-swap loss{'es' if one_swap_losses != 1 else ''} with '{team_label}' says your worst enemy is refreshing start/sit rankings at 9:57 AM on Sunday."
+            f"Coupling {one_swap_losses} one-swap choke{'s' if one_swap_losses != 1 else ''} with '{team_label}' proves you swap your lineup six times Sunday morning and pick wrong with surgical precision."
         ),
         "ghost_manager": (
-            f"Piloting '{team_label}' through empty and zero-point lineup spots says your phone notifications are permanently on Do Not Disturb every Sunday morning."
+            f"Rolling out empty and zero-point spots with '{team_label}' makes you the league's official deadbeat — showed up for the draft and went into witness protection by October."
         ),
         "punching_bag": (
-            f"Absorbing everybody's season-high with '{team_label}' ({luck_wins:+.2f} luck) says opponents circle your name on the calendar just to watch their WR3 turn into prime Jerry Rice."
+            f"Getting dogwalked by everybody's season-high with '{team_label}' ({luck_wins:+.2f} luck) means opponents circle your name on the calendar for a free confidence boost."
         ),
         "almost_famous": (
             f"Living on the razor's edge with '{team_label}' ({record_str}) says you're permanently one 11-yard checkdown away from running the entire league."
@@ -1228,102 +1228,102 @@ def _format_blurb(
         if tone == "chill":
             return f"{manager} came up just short — a single bench swap would have flipped the week ({receipt}).{repeat_note}{streak_note}"
         if tone == "savage":
-            return f"{manager} coached themselves straight into an L ({receipt}).{repeat_note}{streak_note} Auto-set would have cleared this."
-        return f"{manager} threw away a win with one bad start/sit call: {receipt}.{repeat_note}{streak_note}"
+            return f"{manager} coached themselves straight into an L ({receipt}).{repeat_note}{streak_note} Auto-set would have embarrassed them."
+        return f"{manager} literally threw a free W in the trash with one brain-dead start/sit call: {receipt}.{repeat_note}{streak_note}"
 
     if award_key == "optimal_gap_leader":
         if tone == "chill":
             return f"{manager} left {metric_value:.2f} points on the bench this week — plenty of firepower waiting in reserve.{repeat_note}{streak_note}"
         if tone == "savage":
-            return f"{manager} stranded {metric_value:.2f} points on the pine ({receipt}).{repeat_note}{streak_note} Their bench out-coached them."
-        return f"{manager} wasted {metric_value:.2f} bench points ({receipt}).{repeat_note}{streak_note}"
+            return f"{manager} stranded {metric_value:.2f} points on the pine ({receipt}).{repeat_note}{streak_note} Hand the team over to a coin flip."
+        return f"{manager} pissed away {metric_value:.2f} bench points ({receipt}).{repeat_note}{streak_note} Their bench would beat their starters."
 
     if award_key == "lowest_scorer":
         if tone == "chill":
             return f"Tough week for {manager} with {metric_value:.2f} points — nowhere to go but up.{repeat_note}{streak_note}"
         if tone == "savage":
-            return f"{manager} dropped a league-worst {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note} Bye weeks put up a better fight."
-        return f"{manager} claimed the weekly basement at {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note}"
+            return f"{manager} dropped an embarrassing league-worst {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note} Request a refund on your league dues."
+        return f"{manager} put up a pathetic league-worst {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note} Even bye weeks put up a better fight."
 
     if award_key == "ugly_win":
         if tone == "chill":
             return f"{manager} grinded out a win with {metric_value:.2f} points — sometimes surviving is enough.{repeat_note}"
         if tone == "savage":
-            return f"{manager} committed daylight robbery, winning with just {metric_value:.2f} points ({receipt}).{repeat_note} Pure schedule fraud."
-        return f"{manager} escaped with an ugly W on {metric_value:.2f} points ({receipt}).{repeat_note}"
+            return f"{manager} committed daylight robbery, winning with just {metric_value:.2f} points ({receipt}).{repeat_note} Absolute Mickey Mouse win."
+        return f"{manager} stole a disgusting, undeserved W on {metric_value:.2f} points ({receipt}).{repeat_note} Pure schedule welfare."
 
     if award_key == "asleep_at_the_wheel":
         if tone == "chill":
             return f"{manager} ran into a zero-point lineup spot ({receipt}).{repeat_note}"
         if tone == "savage":
-            return f"{manager} literally left a goose egg in the starting lineup ({receipt}).{repeat_note} Check your phone on Sunday morning."
-        return f"{manager} started a zero-point spot ({receipt}).{repeat_note}"
+            return f"{manager} left a dead body in the starting lineup ({receipt}).{repeat_note} Might as well hand the league free wins."
+        return f"{manager} rolled out a literal goose egg ({receipt}).{repeat_note} Do they even know what day Sunday is?"
 
     if award_key == "faab_burn":
         if tone == "chill":
             return f"{manager} spent ${int(metric_value)} FAAB for a quiet debut ({receipt}).{repeat_note}"
         if tone == "savage":
-            return f"{manager} lit ${int(metric_value)} of FAAB on fire ({receipt}).{repeat_note} That receipt belongs in a museum."
-        return f"{manager} burned ${int(metric_value)} FAAB on {receipt}.{repeat_note}"
+            return f"{manager} flushed ${int(metric_value)} of FAAB straight down the toilet ({receipt}).{repeat_note} Hang that receipt in the Hall of Shame."
+        return f"{manager} lit ${int(metric_value)} FAAB on fire for {receipt}.{repeat_note} Financial literacy in absolute shambles."
 
     if award_key == "schedule_victim":
         if tone == "chill":
             return f"Brutal schedule draw for {manager}: {receipt} and still took the L.{repeat_note}{streak_note}"
         if tone == "savage":
             return f"Fantasy gods hate {manager} — {receipt} and somehow still walked away 0-1 on the week.{repeat_note}{streak_note}"
-        return f"Peak bad beat for {manager}: {receipt}, yet still stuck with a loss.{repeat_note}{streak_note}"
+        return f"Peak bad beat for {manager}: {receipt}, yet still walked out holding an L.{repeat_note}{streak_note}"
 
     if award_key == "heartbreaker":
         if tone == "chill":
             return f"{manager} lost by a razor-thin {metric_value:.2f} points ({receipt}).{repeat_note}"
         if tone == "savage":
-            return f"{manager} got their heart ripped out by {metric_value:.2f} points ({receipt}).{repeat_note} One stat correction away from sanity."
-        return f"{manager} suffered a {metric_value:.2f}-point heartbreaker ({receipt}).{repeat_note}"
+            return f"{manager} got their soul snatched by {metric_value:.2f} points ({receipt}).{repeat_note} One stat correction away from a meltdown."
+        return f"{manager} choked away a {metric_value:.2f}-point heartbreaker ({receipt}).{repeat_note}"
 
     if award_key == "top_scorer":
-        return f"{manager} paced the entire league with {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note}"
+        return f"{manager} dogwalked the entire league with {metric_value:.2f} points ({receipt}).{repeat_note}{streak_note}"
     if award_key == "optimal_coach":
         return f"{manager} hit {metric_value:.1f}% lineup efficiency ({receipt}).{repeat_note}{streak_note}"
     if award_key == "clutch_win":
         return f"{manager} survived by {metric_value:.2f} points in the tightest finish of the week ({receipt}).{repeat_note}"
     if award_key == "waiver_gem":
-        return f"{manager} struck waiver gold with {receipt}.{repeat_note}"
+        return f"{manager} robbed the waiver wire blind with {receipt}.{repeat_note}"
     if award_key == "one_man_army":
         if tone == "chill":
             return f"Monster carry job for {manager} — {receipt}.{repeat_note}"
         if tone == "savage":
-            return f"{manager}'s entire roster rode shotgun while one player did all the work: {receipt}.{repeat_note}"
-        return f"One player threw {manager}'s whole team on their back: {receipt}.{repeat_note}"
+            return f"{manager}'s entire bum roster rode shotgun while one player did all the work: {receipt}.{repeat_note}"
+        return f"One player dragged {manager}'s sorry roster across the finish line: {receipt}.{repeat_note}"
     if award_key == "blowout_artist":
         if tone == "chill":
             return f"Dominant week from {manager} — {receipt}.{repeat_note}{streak_note}"
         if tone == "savage":
-            return f"{manager} turned their matchup into a crime scene ({receipt}).{repeat_note}{streak_note} Someone throw in the towel."
-        return f"{manager} delivered the beatdown of the week: {receipt}.{repeat_note}{streak_note}"
+            return f"{manager} turned their matchup into a crime scene ({receipt}).{repeat_note}{streak_note} Somebody check on their opponent."
+        return f"{manager} committed a public execution: {receipt}.{repeat_note}{streak_note} Call the mercy rule."
     if award_key == "bench_explosion":
         if tone == "chill":
             return f"Painful bench call for {manager} — {receipt}.{repeat_note}"
         if tone == "savage":
-            return f"{manager} left a full-blown nuclear eruption rotting on the bench ({receipt}).{repeat_note} Unforgivable."
-        return f"{manager} watched a monster week go to waste on the bench: {receipt}.{repeat_note}"
+            return f"{manager} left a full-blown nuclear eruption rotting on the bench ({receipt}).{repeat_note} Fire the coach into the sun."
+        return f"{manager} watched a generational eruption rot on the bench: {receipt}.{repeat_note} Fire the head coach immediately."
     if award_key == "bust_of_the_week":
         if tone == "chill":
             return f"Rough Sunday across the lineup for {manager}: {receipt}.{repeat_note}"
         if tone == "savage":
-            return f"{manager}'s starting lineup stepped on every landmine on the board ({receipt}).{repeat_note}"
-        return f"Duds everywhere for {manager} this week: {receipt}.{repeat_note}"
+            return f"{manager}'s entire starting lineup pulled a disappearing act ({receipt}).{repeat_note} Pack it up until next August."
+        return f"{manager}'s starters collectively shit the bed: {receipt}.{repeat_note} Not a single pulse on that roster."
     if award_key == "wasted_masterpiece":
         if tone == "chill":
             return f"Brutal waste of a huge performance for {manager}: {receipt}.{repeat_note}"
         if tone == "savage":
-            return f"Get that player a chiropractor — {receipt}.{repeat_note} Pure roster malpractice."
-        return f"Tragic waste of a nuclear game for {manager}: {receipt}.{repeat_note}"
+            return f"{receipt}.{repeat_note} That player deserves an immediate trade request to a competent manager."
+        return f"{manager} dragged a 30+ point monster straight into an L: {receipt}.{repeat_note} Absolute roster malpractice."
     if award_key == "shootout_casualty":
         if tone == "chill":
             return f"Wild offensive track meet for {manager} — {receipt}.{repeat_note}"
         if tone == "savage":
-            return f"{manager} brought a cannon to a gunfight and still caught the L ({receipt}).{repeat_note}"
-        return f"Brutal track-meet loss for {manager}: {receipt}.{repeat_note}"
+            return f"{manager} brought a cannon to a gunfight and still got sent home in a bodybag ({receipt}).{repeat_note}"
+        return f"Brutal track-meet loss for {manager}: {receipt}.{repeat_note} All those points just to hold an L."
 
     return f"{manager}: {receipt}."
 
@@ -1394,9 +1394,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"{manager} still got the W over {opp_name} even with {bench_lost:.1f} points sitting on the bench."
             elif tone == "savage":
-                blurb = f"{manager} tried their hardest to throw this away ({eff:.1f}% eff, {bench_lost:.1f} bench pts) and still beat {opp_name}."
+                blurb = f"{manager} tried their absolute hardest to choke this away ({eff:.1f}% eff, {bench_lost:.1f} bench pts) and still beat {opp_name}."
             else:
-                blurb = f"{manager} survived their own coaching ({bench_lost:.1f} bench pts left behind) to take down {opp_name}."
+                blurb = f"{manager} failed upwards — pissed away {bench_lost:.1f} bench points and still stumbled past {opp_name}."
         elif margin >= 20.0:
             verdict_key = "blowout_win"
             receipt = f"Crushed {opp_name} {actual:.2f}–{opp_pts:.2f} (+{margin:.2f} pts, {ap_w}-{ap_l} All-Play)"
@@ -1404,9 +1404,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"{manager} rolled past {opp_name} by {margin:.1f} points — never even got sweaty."
             elif tone == "savage":
-                blurb = f"{manager} turned {opp_name}'s Sunday into a mercy-rule blowout (+{margin:.1f} pts)."
+                blurb = f"{manager} put belt to ass on {opp_name} (+{margin:.1f} pts). Not even close."
             else:
-                blurb = f"{manager} cruised past {opp_name} by {margin:.1f} points on {actual:.2f} total points."
+                blurb = f"{manager} took {opp_name} behind the woodshed by {margin:.1f} points on {actual:.2f} total."
         elif actual >= week_median and opp_pts >= week_median and margin < 15.0:
             verdict_key = "shootout_survivor"
             receipt = f"Outgunned {opp_name} {actual:.2f}–{opp_pts:.2f} in a {actual + opp_pts:.1f}-pt shootout"
@@ -1414,9 +1414,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"Entertaining track meet for {manager}, edging {opp_name} {actual:.2f}–{opp_pts:.2f}."
             elif tone == "savage":
-                blurb = f"Both teams emptied the clip, and {manager} was the last one standing over {opp_name} (+{margin:.1f})."
+                blurb = f"Both teams emptied the clip, and {manager} left {opp_name} face-down (+{margin:.1f})."
             else:
-                blurb = f"{manager} survived a high-scoring firefight against {opp_name} ({actual:.2f}–{opp_pts:.2f})."
+                blurb = f"{manager} outgunned {opp_name} in a high-scoring shootout ({actual:.2f}–{opp_pts:.2f})."
         elif top_starter and top_starter["pts"] >= 25.0 and top_starter["share"] >= 0.24:
             verdict_key = "star_powered_win"
             receipt = (
@@ -1427,9 +1427,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"{top_starter['name']} led the charge with {top_starter['pts']:.1f} points as {manager} beat {opp_name}."
             elif tone == "savage":
-                blurb = f"{manager} owes {top_starter['name']} ({top_starter['pts']:.1f} pts) a steak dinner for carrying this roster past {opp_name}."
+                blurb = f"{manager}'s whole bum roster got carried like a toddler by {top_starter['name']} ({top_starter['pts']:.1f} pts) past {opp_name}."
             else:
-                blurb = f"{top_starter['name']} put {manager} on their back ({top_starter['pts']:.1f} pts) to dispatch {opp_name}."
+                blurb = f"{top_starter['name']} ({top_starter['pts']:.1f} pts) carried {manager}'s mid roster on their back past {opp_name}."
         elif actual < week_median and opp_pts < week_median:
             verdict_key = "mud_fight_win"
             receipt = f"Won a {actual:.2f}–{opp_pts:.2f} rock fight vs {opp_name} (median {week_median:.2f})"
@@ -1437,9 +1437,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"Low-scoring grind for {manager}, pulling out a {actual:.2f}–{opp_pts:.2f} win over {opp_name}."
             elif tone == "savage":
-                blurb = f"Nobody deserved to win this {actual:.2f}–{opp_pts:.2f} eyesore, yet {manager} somehow escaped {opp_name}."
+                blurb = f"Nobody deserved to win this {actual:.2f}–{opp_pts:.2f} eyesore, yet {manager} somehow crawled over {opp_name}."
             else:
-                blurb = f"{manager} dragged {opp_name} into the mud and walked out with a {actual:.2f}–{opp_pts:.2f} W."
+                blurb = f"Two bad teams fighting in a trash can: {manager} somehow escaped {opp_name} {actual:.2f}–{opp_pts:.2f}."
         elif actual >= week_median and top_starter and top_starter["share"] <= 0.22:
             verdict_key = "balanced_attack"
             receipt = f"Beat {opp_name} {actual:.2f}–{opp_pts:.2f} with balanced scoring (top starter {top_starter['share'] * 100:.0f}%)"
@@ -1468,9 +1468,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"{manager} banked a {margin:.1f}-point win over {opp_name} — a W is a W."
             elif tone == "savage":
-                blurb = f"Nothing flashy from {manager} ({actual:.2f} pts), just enough to survive {opp_name}."
+                blurb = f"Nothing impressive from {manager} ({actual:.2f} pts), just barely less pathetic than {opp_name}."
             else:
-                blurb = f"{manager} did just enough to take down {opp_name} {actual:.2f} to {opp_pts:.2f}."
+                blurb = f"Nothing to brag about from {manager} ({actual:.2f} pts), just barely enough to put away {opp_name}."
     elif margin == 0:
         verdict_key = "tough_draw"
         receipt = f"Tied {opp_name} {actual:.2f}–{opp_pts:.2f} ({ap_w}-{ap_l} All-Play)"
@@ -1485,9 +1485,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"Not much {manager} could do — {opp_name} went nuclear for {opp_pts:.2f} points."
             elif tone == "savage":
-                blurb = f"{manager} wandered straight into a woodchipper as {opp_name} dropped {opp_pts:.2f} on their head."
+                blurb = f"{manager} wandered straight into a woodchipper as {opp_name} dropped {opp_pts:.2f} straight on their forehead."
             else:
-                blurb = f"{manager} caught an absolute buzzsaw: {opp_name} detonated for {opp_pts:.2f} points."
+                blurb = f"{manager} walked straight into a crime scene — {opp_name} detonated for {opp_pts:.2f} on their head."
         elif actual >= week_median or ap_pct >= 45.0:
             verdict_key = "tough_draw"
             receipt = f"Scored {actual:.2f} ({ap_w}-{ap_l} All-Play), ran into {opp_name}'s {opp_pts:.2f}"
@@ -1505,9 +1505,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"Close one for {manager} — just {loss_margin:.1f} points shy of catching {opp_name}."
             elif tone == "savage":
-                blurb = f"{manager} stayed just close enough to {opp_name} (-{loss_margin:.1f} pts) to make Sunday night hurt extra."
+                blurb = f"{manager} stayed just close enough to {opp_name} (-{loss_margin:.1f} pts) to make Sunday night hurt extra. Almost counts for nothing."
             else:
-                blurb = f"{manager} came up one big play short against {opp_name}, falling by {loss_margin:.1f} points."
+                blurb = f"Almost doesn't count in the standings: {manager} came up {loss_margin:.1f} points short against {opp_name}."
         elif bench_lost >= 12.0 and dud_swap:
             verdict_key = "bench_regret"
             receipt = f"{dud_swap['receipt']} in {actual:.2f}–{opp_pts:.2f} loss to {opp_name}"
@@ -1515,9 +1515,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"{manager} came up short against {opp_name} with {bench_lost:.1f} points waiting on the bench."
             elif tone == "savage":
-                blurb = f"{manager} lost by {loss_margin:.1f} while stranding {bench_lost:.1f} points on the bench ({eff:.1f}% eff)."
+                blurb = f"{manager} outcoached themselves into a {loss_margin:.1f}-point L while stranding {bench_lost:.1f} points on the pine ({eff:.1f}% eff)."
             else:
-                blurb = f"{manager} left {bench_lost:.1f} bench points behind in a {loss_margin:.1f}-point loss to {opp_name}."
+                blurb = f"{manager} left {bench_lost:.1f} points rotting on the bench and still acted surprised losing to {opp_name}."
         elif len(dud_starters) >= 2:
             verdict_key = "no_show_offense"
             dud_names = ", ".join(f"{d['name']} ({d['pts']:.1f})" for d in dud_starters[:2])
@@ -1526,9 +1526,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"Too many quiet stat lines for {manager} — {dud_names} couldn't get rolling vs {opp_name}."
             elif tone == "savage":
-                blurb = f"Half of {manager}'s starting lineup forgot there was a game Sunday ({dud_names})."
+                blurb = f"Half of {manager}'s starting lineup just went out there for light cardio ({dud_names}). Embarrassing."
             else:
-                blurb = f"{manager}'s starters ghosted against {opp_name}: {dud_names} sank the week."
+                blurb = f"{manager}'s starters ran wind sprints all Sunday against {opp_name}: {dud_names} gave them nothing."
         elif loss_margin >= 25.0:
             verdict_key = "blowout_loss"
             receipt = f"Fell {actual:.2f}–{opp_pts:.2f} to {opp_name} (-{loss_margin:.2f} pts, {ap_w}-{ap_l} All-Play)"
@@ -1536,9 +1536,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"One to flush for {manager} — {opp_name} pulled away early by {loss_margin:.1f} points."
             elif tone == "savage":
-                blurb = f"{manager} got run off the field by {opp_name} (-{loss_margin:.1f} pts). Burn the game tape."
+                blurb = f"{manager} got stuffed in a bodybag by {opp_name} (-{loss_margin:.1f} pts). Delete the app."
             else:
-                blurb = f"{manager} got steamrolled by {opp_name}, falling by {loss_margin:.1f} points on {actual:.2f}."
+                blurb = f"{manager} got stuffed in a locker by {opp_name}, losing by {loss_margin:.1f} points on a pathetic {actual:.2f}."
         else:
             verdict_key = "cold_week"
             receipt = f"Lost {actual:.2f}–{opp_pts:.2f} to {opp_name} ({ap_w}-{ap_l} All-Play, {eff:.1f}% eff)"
@@ -1546,9 +1546,9 @@ def _build_weekly_verdict_card(
             if tone == "chill":
                 blurb = f"Quiet Sunday for {manager} at {actual:.2f} points — tough to keep pace with {opp_name}."
             elif tone == "savage":
-                blurb = f"{manager}'s roster went ice cold ({actual:.2f} pts, {ap_w}-{ap_l} All-Play) in a forgettable loss to {opp_name}."
+                blurb = f"{manager}'s bum roster never got off the bus ({actual:.2f} pts, {ap_w}-{ap_l} All-Play) in a soft loss to {opp_name}."
             else:
-                blurb = f"The offense never showed up for {manager}: {actual:.2f} points in a {loss_margin:.1f}-point loss to {opp_name}."
+                blurb = f"{manager}'s offense never got off the bus: a lifeless {actual:.2f} points in a soft loss to {opp_name}."
 
     meta = WEEKLY_VERDICT_CATALOG[verdict_key]
     return {
