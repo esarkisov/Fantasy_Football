@@ -994,20 +994,20 @@ def _lookup_clown_history(
 
 
 # Weekly Shame & Accolades personalized inside jokes + absurd/rude made-up lies
-# for Clown Football for Clowns ONLY (everyone EXCEPT themightyduckman gets wild lies!).
+# for Clown Football for Clowns ONLY (all 12 managers, equal-opportunity chaos).
 CLOWN_WEEKLY_QUIPS: dict[str, dict[str, list[str]]] = {
     "themightyduckman": {
         "accolade": [
-            "Defending 2025 champ still running the league and the aux cord effortlessly.",
-            "Easily the coolest, funniest guy in the chat — and still putting up numbers like it's nothing.",
-            "Probably celebrating this W out with kAnDyBoiZ while refusing to let him touch the playlist.",
-            "Reigning 2025 champ energy: good music, good vibes, and everybody else fighting for second place.",
+            "Defending 2025 champ still running the aux cord — though rumor has it he got kicked out of a wedding for unplugging the DJ booth to play his own Spotify queue.",
+            "Allegedly carries his 2025 fantasy trophy to brunch in a baby Bjorn and insists the waitress pour mimosas directly into it.",
+            "Sources say he only won this week because he stayed up with kAnDyBoiZ until 6 AM threatening to revoke everyone's aux privileges if they beat him.",
+            "Word in the chat is he hired a guy off Craigslist to laugh at all his group-chat jokes so he keeps the 'funniest manager' title.",
         ],
         "shame": [
-            "Even on a rough Sunday, the defending 2025 champ is still the funniest guy in the chat — consider it a charity week.",
-            "Too busy actually having a life and guarding the aux cord from kAnDyBoiZ to stress over one fluke week.",
-            "A rare off week from the reigning 2025 champ — don't worry, he's still cooler than everyone else in this league.",
-            "Even when the scoreboard dips, the 2025 trophy is still sitting on his shelf while half this league is ringless.",
+            "Defending 2025 champ got cooked so bad that sources spotted him aggressively guarding the Bluetooth speaker at a house party just to feel in control again.",
+            "Allegedly tried to bribe the commissioner with a half-empty bottle of tequila and three 'actually good' playlists to erase this week from SQLite.",
+            "Rumor has it he got banned from a local karaoke bar for fighting kAnDyBoiZ over the mic after his RB1 fumbled.",
+            "Word is he stood in front of a mirror after this L whispering 'I'm still the funniest guy in the chat' for 25 straight minutes.",
         ],
     },
     "kandyboiz": {

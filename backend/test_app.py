@@ -2764,22 +2764,13 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(wk1_cards[5]["award_key"], "mud_fight_win")
         self.assertEqual(wk1_cards[6]["award_key"], "close_call_loss")
 
-    def test_clown_weekly_quips_weave_details_and_lies_except_themightyduckman(self):
+    def test_clown_weekly_quips_weave_details_and_lies_for_all_managers(self):
         from analytics.wrapped import CLOWN_WEEKLY_QUIPS, _get_clown_weekly_quip, compute_season_wrapped
 
-        # Verify all 12 managers exist and themightyduckman has ZERO rumor/lie markers
+        # Verify all 12 managers exist and every single manager (including themightyduckman) has wild lies
         self.assertEqual(len(CLOWN_WEEKLY_QUIPS), 12)
         lie_markers = ("rumor", "allegedly", "sources", "word is", "word in the chat")
-        for bucket in ("accolade", "shame"):
-            for line in CLOWN_WEEKLY_QUIPS["themightyduckman"][bucket]:
-                lower = line.lower()
-                for marker in lie_markers:
-                    self.assertNotIn(marker, lower)
-
-        # Every other manager has at least one absurd/rude lie marker in their pool
         for mgr, pools in CLOWN_WEEKLY_QUIPS.items():
-            if mgr == "themightyduckman":
-                continue
             combined = " ".join(pools["accolade"] + pools["shame"]).lower()
             self.assertTrue(any(m in combined for m in lie_markers), f"{mgr} missing lie quip")
 
