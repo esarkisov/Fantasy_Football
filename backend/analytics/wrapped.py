@@ -1005,7 +1005,7 @@ CLOWN_WEEKLY_QUIPS: dict[str, dict[str, list[str]]] = {
         ],
         "shame": [
             "Defending 2025 champ got cooked so bad that sources spotted him aggressively guarding the Bluetooth speaker at a house party just to feel in control again.",
-            "Allegedly tried to bribe the commissioner with a half-empty bottle of tequila and three 'actually good' playlists to erase this week from SQLite.",
+            "As commissioner, he allegedly spent 45 minutes at 2 AM trying to delete this loss out of the SQLite database before accidentally locking himself out of his own admin panel.",
             "Rumor has it he got banned from a local karaoke bar for fighting kAnDyBoiZ over the mic after his RB1 fumbled.",
             "Word is he stood in front of a mirror after this L whispering 'I'm still the funniest guy in the chat' for 25 straight minutes.",
         ],
