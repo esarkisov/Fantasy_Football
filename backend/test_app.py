@@ -2764,6 +2764,59 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(wk1_cards[5]["award_key"], "mud_fight_win")
         self.assertEqual(wk1_cards[6]["award_key"], "close_call_loss")
 
+    def test_clown_weekly_quips_weave_details_and_lies_except_themightyduckman(self):
+        from analytics.wrapped import CLOWN_WEEKLY_QUIPS, _get_clown_weekly_quip, compute_season_wrapped
+
+        # Verify all 12 managers exist and themightyduckman has ZERO rumor/lie markers
+        self.assertEqual(len(CLOWN_WEEKLY_QUIPS), 12)
+        lie_markers = ("rumor", "allegedly", "sources", "word is", "word in the chat")
+        for bucket in ("accolade", "shame"):
+            for line in CLOWN_WEEKLY_QUIPS["themightyduckman"][bucket]:
+                lower = line.lower()
+                for marker in lie_markers:
+                    self.assertNotIn(marker, lower)
+
+        # Every other manager has at least one absurd/rude lie marker in their pool
+        for mgr, pools in CLOWN_WEEKLY_QUIPS.items():
+            if mgr == "themightyduckman":
+                continue
+            combined = " ".join(pools["accolade"] + pools["shame"]).lower()
+            self.assertTrue(any(m in combined for m in lie_markers), f"{mgr} missing lie quip")
+
+        # Non-Clown league gets NO Clown quips
+        self.assertEqual(
+            _get_clown_weekly_quip("999999", "Regular League", "kAnDyBoiZ", "kAnDyBoiZ", "shame", 1, 1, "roast"),
+            "",
+        )
+
+        # Clown league weaves quips into weekly_feed blurbs for both accolade & shame cards
+        standings = [
+            {"roster_id": 1, "team_name": "We are Christian Kirk", "display_name": "themightyduckman", "avatar_url": None, "rank": 1, "wins": 1, "losses": 0, "ties": 0},
+            {"roster_id": 2, "team_name": "kAnDyBoiZ", "display_name": "kAnDyBoiZ", "avatar_url": None, "rank": 2, "wins": 0, "losses": 1, "ties": 0},
+        ]
+        wrapped = compute_season_wrapped(
+            league_summary={"league_id": "1389533742569127936", "name": "Clown football for clowns", "season": "2026", "playoff_week_start": 15},
+            standings=standings,
+            weekly_data={
+                1: [
+                    {"roster_id": 1, "matchup_id": 1, "starters": ["p1"], "players_points": {"p1": 120.0}},
+                    {"roster_id": 2, "matchup_id": 1, "starters": ["p2"], "players_points": {"p2": 80.0}},
+                ]
+            },
+            roster_positions=["QB"],
+            players_map={"p1": {"name": "QB1", "position": "QB"}, "p2": {"name": "QB2", "position": "QB"}},
+            teams_by_roster={1: standings[0], 2: standings[1]},
+            completed_weeks=1,
+            tone="roast",
+        )
+        wk1_by_rid = {c["roster_id"]: c for c in wrapped["weekly_feed"][0]["cards"]}
+        self.assertTrue(
+            any(q in wk1_by_rid[1]["blurb"] for q in CLOWN_WEEKLY_QUIPS["themightyduckman"]["accolade"])
+        )
+        self.assertTrue(
+            any(q in wk1_by_rid[2]["blurb"] for q in CLOWN_WEEKLY_QUIPS["kandyboiz"]["shame"])
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

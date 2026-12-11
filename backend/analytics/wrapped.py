@@ -993,6 +993,222 @@ def _lookup_clown_history(
     return {"real_name": display_name, "titles": [], "runner_ups": []}
 
 
+# Weekly Shame & Accolades personalized inside jokes + absurd/rude made-up lies
+# for Clown Football for Clowns ONLY (everyone EXCEPT themightyduckman gets wild lies!).
+CLOWN_WEEKLY_QUIPS: dict[str, dict[str, list[str]]] = {
+    "themightyduckman": {
+        "accolade": [
+            "Defending 2025 champ still running the league and the aux cord effortlessly.",
+            "Easily the coolest, funniest guy in the chat — and still putting up numbers like it's nothing.",
+            "Probably celebrating this W out with kAnDyBoiZ while refusing to let him touch the playlist.",
+            "Reigning 2025 champ energy: good music, good vibes, and everybody else fighting for second place.",
+        ],
+        "shame": [
+            "Even on a rough Sunday, the defending 2025 champ is still the funniest guy in the chat — consider it a charity week.",
+            "Too busy actually having a life and guarding the aux cord from kAnDyBoiZ to stress over one fluke week.",
+            "A rare off week from the reigning 2025 champ — don't worry, he's still cooler than everyone else in this league.",
+            "Even when the scoreboard dips, the 2025 trophy is still sitting on his shelf while half this league is ringless.",
+        ],
+    },
+    "kandyboiz": {
+        "shame": [
+            "Definitely set this lineup at 4:30 AM while blasting horrific 174 BPM drum & bass so loud his neighbors called the Coast Guard.",
+            "Rumor has it he got permanently banned from a local Chuck E. Cheese for trying to DJ a waiver claim over the birthday intercom.",
+            "Sources confirm he tried to pay this year's league dues in expired festival wristbands, two loose AA batteries, and a warm Monster Energy.",
+            "Word in the chat is he once got kicked out of an Uber for unplugging the driver's GPS to play a 14-minute jungle remix he made on GarageBand.",
+        ],
+        "accolade": [
+            "Miraculously stole a win despite listening to the worst drum & bass known to mankind at 3 AM in a dimly lit parking garage.",
+            "Allegedly celebrates every fantasy W by standing on a coffee table with glowsticks and screaming 'DROP THE BASS' at his dog.",
+            "Sources say he still thinks 'BYE week' is an invite-only warehouse rave he wasn't cool enough to get into.",
+            "Word is he only won because he kept his opponent awake until 5 AM texting them terrible SoundCloud links.",
+        ],
+    },
+    "tbarber628": {
+        "shame": [
+            "Popped four unflavored tobacco pouches at once and still couldn't underwrite a policy against this total dumpster fire.",
+            "Sources confirm he wears swim goggles and a nose clip in the shower so he stays 'hydrodynamic' while checking Sleeper.",
+            "Allegedly got asked to leave a Chili's for trying to sell the host a 30-year term life policy while complaining about his tight end.",
+            "Word in the chat is he eats plain dry toast with lukewarm tap water because anything with flavor 'throws off his deductible.'",
+        ],
+        "accolade": [
+            "Won the week with all the raw charisma of an unflavored nicotine pouch and a 47-page homeowners deductible.",
+            "Rumor has it he only won because he bored his opponent into a coma pitching umbrella insurance before kickoff.",
+            "Sources say he still introduces himself to waiters as 'basically an Olympian' whenever his fantasy team breaks 100.",
+            "Allegedly celebrates every win by dipping an unflavored pouch in mayonnaise and reading the fine print on a rental car agreement.",
+        ],
+    },
+    "jaredtc33": {
+        "shame": [
+            "Sank straight to the bottom of the deep end faster than he brings up his 2009 high school swim splits at a wedding.",
+            "Sources confirm he got banned from a municipal YMCA lap pool for screaming at a 12-year-old over his fantasy FLEX spot.",
+            "Allegedly still sleeps in a Speedo and his varsity letterman jacket while mumbling about his 2019 championship.",
+            "Word is he tried to fight a mall Santa last December after being told his 2019 ring 'doesn't count as a real athletic achievement.'",
+        ],
+        "accolade": [
+            "Celebrated this W by doing an aggressive butterfly stroke in a Holiday Inn hot tub while yelling about his 2019 title.",
+            "Rumor has it he shaves his forearms and eyebrows every Sunday morning because he thinks it cuts drag on his waiver claims.",
+            "Sources say he still lists 'Former High School Swimmer & 2019 Fantasy Champ' at the very top of his LinkedIn headline.",
+            "Allegedly demanded a lifeguard blow a whistle every time his quarterback threw a touchdown.",
+        ],
+    },
+    "molbork": {
+        "shame": [
+            "Completely forgot to check the injury report because his World of Warcraft guild wiped on a digital dragon at 9:56 AM.",
+            "Allegedly tried to trade his RB2 for 60,000 World of Warcraft gold, a rare spectral horse, and a half-eaten bag of Doritos.",
+            "Sources confirm he hasn't seen direct sunlight since 2018 and his smoke detector battery has been chirping on Discord for four years.",
+            "Word is he tried to cast a 'healing spell' on his injured wide receiver by whispering into his gaming headset.",
+        ],
+        "accolade": [
+            "Pulled off a win without ever standing up from his dual-monitor World of Warcraft throne or blinking once.",
+            "Rumor has it he runs his fantasy roster like a raid guild and screams 'MINUS 50 DKP' at his TV whenever someone drops a screen pass.",
+            "Sources say he once skipped his own cousin's wedding to farm virtual mushrooms and set his Sunday FLEX spot.",
+            "Allegedly celebrated this W by buying himself a $90 glowing sword for his Level 80 elf and muting human society until Tuesday.",
+        ],
+    },
+    "acthecoolest": {
+        "shame": [
+            "Acts effortlessly cool in the chat, yet sources caught him weeping in a Panera Bread parking lot listening to Coldplay after this L.",
+            "Allegedly got kicked out of an Applebee's for trying to pay his $34 tab with 'pure vibes' and two dusty rings from the 2010s.",
+            "Word is he rehearses his 'unbothered cool guy' smirk in the bathroom mirror for 40 minutes every Sunday morning and still got cooked.",
+            "Sources say he secretly runs a burner Twitter account that just replies 'he's actually really cool' under his own posts.",
+        ],
+        "accolade": [
+            "Effortlessly cool on the surface, though rumor has it he carries a laminated screenshot of his Sleeper username to show airport TSA.",
+            "Sources claim he trademarked 'acthecoolest' in 2015 and once sent a cease-and-desist letter to a 9-year-old on Roblox.",
+            "Cruised to a W — allegedly celebrates every win by wearing indoor sunglasses at Costco and refusing to take a free sample.",
+            "Word is he tips his fedora at his own reflection in the microwave every time he cracks 120 points.",
+        ],
+    },
+    "glienke": {
+        "shame": [
+            "Usually good at fantasy, except this lineup clearly got set while cranking Baby Shark at full volume in traffic.",
+            "Sources confirm he was in the top 0.001% of Wiggles listeners on Spotify Wrapped and fought a barista who tried to change the song.",
+            "Allegedly dropped a joke in the group chat about this loss — landed dead center in the painfully unfunny 60%.",
+            "Word is he got politely escorted out of a Target after singing 'Wheels on the Bus' aggressively in the electronics aisle.",
+        ],
+        "accolade": [
+            "Actually knows ball, even if he celebrated this win by blasting Kidz Bop Volume 19 with all four car windows rolled down.",
+            "Rumor has it he left a 1-star Yelp review on a local daycare because their nap-time playlist 'lacked bangers.'",
+            "Another sharp week — sources confirm he only tells funny jokes on Tuesdays and Thursdays (roughly 40% of the calendar).",
+            "Allegedly rewards himself for every fantasy win with a Capri Sun, dino nuggets, and three hours of Cocomelon.",
+        ],
+    },
+    "berkeleyfc": {
+        "shame": [
+            "Chain-smoked half a carton of bootleg gas-station cigarettes and left a proud 3% tip on a $14 bar tab.",
+            "Allegedly asked a waitress to split a $5 basket of curly fries six ways and left three lint-covered pennies as a tip.",
+            "Sources say he buys loose cigarettes from a raccoon behind a bowling alley and writes 'GET A REAL JOB' on the tip line.",
+            "Word is he got banned from three diners in one weekend for trying to pay with expired Burger King coupons and pocket ash.",
+        ],
+        "accolade": [
+            "Scored big this week — too bad he celebrated by tipping 6% at the bar and bumming a lighter off a stranger.",
+            "Rumor has it he bought himself a $3.50 pack of mystery-brand smokes after this W and argued with the clerk over two cents of sales tax.",
+            "Sources confirm he tried to negotiate a 20% discount on league dues because he 'doesn't use all the tabs on the website.'",
+            "Allegedly puts up big fantasy numbers solely because he refuses to spend a single dollar on anything in real life.",
+        ],
+    },
+    "itsscottinhere": {
+        "shame": [
+            "Plunged straight into the 'sad' half of his sometimes-funny, sometimes-sad personality — currently staring dramatically at rain on a window.",
+            "Allegedly locked himself in a dark closet listening to Adele on repeat for four hours after his WR2 dropped a slant route.",
+            "Sources confirm he left a 1-star review on the Weather Channel app calling Sunday 'emotionally abusive.'",
+            "Word in the chat is he got kicked out of a Petco for trauma-dumping about his fantasy lineup to a parakeet.",
+        ],
+        "accolade": [
+            "Actually landed on the 'funny' side of the emotional roller coaster this week — soak it in before Tuesday's existential spiral.",
+            "Rumor has it he wept openly at an Applebee's after this W and forced the busboy to look at his 2013 championship screenshot.",
+            "Sources say he drafts two texts every Sunday morning: one stand-up comedy set and one bleak Victorian goodbye letter.",
+            "Allegedly celebrated this win by laughing maniacally for 90 seconds and then immediately getting sad about a commercial.",
+        ],
+    },
+    "teamchatfield": {
+        "shame": [
+            "Seven cold ones deep and nine hours into a video game binge — didn't even realize his starters were getting cooked.",
+            "Allegedly spiked two Xbox controllers into the drywall and emailed Sleeper support blaming this loss on 'controller drift.'",
+            "Sources confirm he tried to pause a live CBS broadcast with his TV remote so he could grab another beer and swap his FLEX.",
+            "Word is he got muted in a Call of Duty lobby by a 10-year-old while arguing about which song to put on the queue.",
+        ],
+        "accolade": [
+            "Controller in one hand, cold drink in the other, actually picked a good song for once — stumbled straight into a W.",
+            "Rumor has it he celebrates every fantasy win by drinking warm IPAs out of his 2024 trophy and yelling at teenagers on Xbox Live.",
+            "Sources say he skipped a family reunion claiming he was 'breaking down All-22 film' (he was playing Madden on Rookie with a 12-pack).",
+            "Allegedly tried to tip his bartender with a 'sick Spotify playlist' — only half the songs were actually good.",
+        ],
+    },
+    "reggielives": {
+        "shame": [
+            "Collecting historic L's on both the console and the Sleeper app — genuinely hopeless at anything with a score attached.",
+            "Sources confirm he has a 0.09 K/D ratio in every shooter and once lost a 1-on-1 match to the tutorial dummy on Easy.",
+            "Allegedly texted the commissioner asking where the 'beginner difficulty' slider is hidden in the Sleeper settings.",
+            "Word is his PlayStation automatically dims the screen whenever he picks up the controller out of secondhand embarrassment.",
+        ],
+        "accolade": [
+            "Shocked the entire league by winning something on a screen for once — even a blindfolded toddler eventually beats Level 1.",
+            "Rumor has it he printed and framed this box score right next to the one time he finished 6th in Mario Kart on 50cc.",
+            "Sources say he thought he lost this week until three people patiently explained that the bigger number wins.",
+            "Allegedly celebrated this rare W by immediately jumping into an online lobby and going 0-for-24 to restore balance to the universe.",
+        ],
+    },
+    "illsauce": {
+        "shame": [
+            "Waving both hands aggressively with peak East Coast Italian confidence while running a roster that belongs in a landfill.",
+            "Allegedly told a joke in the group chat in 2019 that was so painfully unfunny two people threw their phones into the ocean.",
+            "Sources confirm he yelled at a referee in broken Italian for 25 minutes at a sports bar before realizing it was a recorded 2017 game.",
+            "Word is he got banned from a New Jersey Olive Garden for claiming the breadsticks were 'disrespecting his family' after a fantasy L.",
+        ],
+        "accolade": [
+            "Miraculously won a fantasy game — still holds the unbroken league record of 0 funny jokes told in his entire East Coast Italian life.",
+            "Rumor has it he celebrated this fluke W by telling a pizzeria cashier he's 'the Vince Lombardi of Sleeper' (dead silence).",
+            "Sources say he tried to argue his nonna invented PPR scoring in Hoboken in 1973 to explain how this terrible roster won.",
+            "Allegedly waved his hands so violently celebrating this win that he knocked his own marinara off the table.",
+        ],
+    },
+}
+
+_CLOWN_WEEKLY_ALIASES: dict[str, str] = {
+    "emil sarkisov": "themightyduckman",
+    "lucid truth": "teamchatfield",
+    "bart gasiewski": "molbork",
+    "ac money": "acthecoolest",
+    "scottyblunt": "itsscottinhere",
+    "jcamp3782": "jaredtc33",
+}
+
+
+def _get_clown_weekly_quip(
+    league_id: str,
+    league_name: str,
+    display_name: str,
+    team_name: str,
+    polarity: str,
+    week: int,
+    roster_id: int,
+    tone: str,
+) -> str:
+    """Return a deterministic weekly inside-joke / absurd-lie quip for Clown Football managers."""
+    if tone == "chill":
+        return ""
+    is_clown = str(league_id or "") in CLOWN_LEAGUE_IDS or "clown" in (league_name or "").lower()
+    if not is_clown:
+        return ""
+    d_key = (display_name or "").strip().lower()
+    t_key = (team_name or "").strip().lower()
+    canonical = (
+        d_key if d_key in CLOWN_WEEKLY_QUIPS
+        else _CLOWN_WEEKLY_ALIASES.get(d_key)
+        or (t_key if t_key in CLOWN_WEEKLY_QUIPS else _CLOWN_WEEKLY_ALIASES.get(t_key))
+    )
+    if not canonical:
+        return ""
+    bucket = "accolade" if polarity == "accolade" else "shame"
+    pool = CLOWN_WEEKLY_QUIPS[canonical].get(bucket) or []
+    if not pool:
+        return ""
+    idx = (int(week) * 7 + int(roster_id) * 3) % len(pool)
+    return pool[idx]
+
+
 def _build_team_says_about_you(
     *,
     roster_id: int = 0,
@@ -1220,7 +1436,7 @@ def _format_blurb(
 ) -> str:
     """Generate a concise, strictly grounded 1–2 sentence blurb in the requested tone."""
     repeat_note = (
-        f" That's {season_count}x on the season" if season_count >= 2 else ""
+        f" That's {season_count}x on the season." if season_count >= 2 else ""
     )
     streak_note = f" ({streak} weeks straight!)" if streak >= 2 else ""
 
@@ -2400,6 +2616,7 @@ def compute_season_wrapped(
                 running_streaks[pair] = 0
 
         cards: list[dict[str, Any]] = []
+        league_id_str = str(league_summary.get("league_id") or "")
         for rid, team_info in team_acc.items():
             earned = hydrated_by_rid.get(rid)
             if earned:
@@ -2424,19 +2641,34 @@ def compute_season_wrapped(
                 primary["also_earned"] = also_earned
                 primary.pop("short_label", None)
                 primary.pop("metric_value", None)
-                cards.append(primary)
+                card_obj = primary
             else:
-                cards.append(
-                    _build_weekly_verdict_card(
-                        rid=rid,
-                        team_info=team_info,
-                        row=week_rows.get(rid),
-                        week_rows=week_rows,
-                        team_acc=team_acc,
-                        week_median=week_median,
-                        tone=safe_tone,
-                    )
+                card_obj = _build_weekly_verdict_card(
+                    rid=rid,
+                    team_info=team_info,
+                    row=week_rows.get(rid),
+                    week_rows=week_rows,
+                    team_acc=team_acc,
+                    week_median=week_median,
+                    tone=safe_tone,
                 )
+
+            clown_quip = _get_clown_weekly_quip(
+                league_id=league_id_str,
+                league_name=league_name,
+                display_name=card_obj["display_name"],
+                team_name=card_obj["team_name"],
+                polarity=card_obj["polarity"],
+                week=week,
+                roster_id=rid,
+                tone=safe_tone,
+            )
+            if clown_quip:
+                base_blurb = card_obj["blurb"].rstrip()
+                if base_blurb and base_blurb[-1] not in ".!?":
+                    base_blurb += "."
+                card_obj["blurb"] = f"{base_blurb} {clown_quip}"
+            cards.append(card_obj)
 
         # Headline awards first (in dramatic priority order), then remaining managers by weekly score
         cards.sort(
