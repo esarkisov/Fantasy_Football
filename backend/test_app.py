@@ -2668,6 +2668,102 @@ class AdvancedAnalyticsTests(unittest.TestCase):
             self.assertFalse(r5_card["is_headline_award"])
             self.assertIn("Manager 6", r5_card["receipt"])
 
+    def test_expanded_wrapped_label_catalogs_and_new_triggers(self):
+        from analytics.wrapped import (
+            ARCHETYPE_CATALOG,
+            AWARD_CATALOG,
+            HEADLINE_AWARD_PRIORITY,
+            WEEKLY_VERDICT_CATALOG,
+            assign_unique_manager_archetypes,
+            compute_season_wrapped,
+        )
+
+        # Verify expanded catalog sizes and priority coverage
+        self.assertEqual(len(AWARD_CATALOG), 18)
+        self.assertEqual(len(WEEKLY_VERDICT_CATALOG), 16)
+        self.assertEqual(len(ARCHETYPE_CATALOG), 24)
+        self.assertEqual(set(AWARD_CATALOG.keys()), set(HEADLINE_AWARD_PRIORITY.keys()))
+
+        # Verify 24 unique archetypes can be assigned cleanly across 24 distinct teams
+        mock_24 = {
+            rid: {
+                "actual_win_pct": (rid * 4) % 100,
+                "all_play_win_pct": ((rid * 7) % 95) + 5,
+                "efficiency_pct": 75.0 + (rid % 25),
+                "shame_count": rid % 6,
+                "waiver_starter_points": float((rid * 13) % 150),
+                "bench_points_lost": float((rid * 19) % 240),
+                "one_swap_losses": rid % 4,
+                "schedule_victims": rid % 3,
+                "best_week_points": 110.0 + (rid * 3),
+                "score_swing": 20.0 + (rid * 2),
+                "has_clutch_win": rid % 2 == 0,
+                "has_heartbreaker": rid % 3 == 0,
+                "clutch_losses": rid % 4,
+                "faab_burned_total": float((rid * 7) % 60),
+                "zero_starts": rid % 4,
+                "fpts": 1100.0 + rid * 25,
+                "fpts_against": 1050.0 + ((25 - rid) * 22),
+            }
+            for rid in range(1, 25)
+        }
+        assigned_24 = assign_unique_manager_archetypes(mock_24)
+        self.assertEqual(len({a["id"] for a in assigned_24.values()}), 24)
+
+        # Verify new weekly headline triggers: one_man_army, blowout_artist, bench_explosion,
+        # bust_of_the_week, wasted_masterpiece, shootout_casualty
+        players_map = {
+            "qb_nuke": {"name": "Nuclear QB", "position": "QB"},
+            "rb_solid": {"name": "Solid RB", "position": "RB"},
+            "wr_solid": {"name": "Solid WR", "position": "WR"},
+            "wr_dud1": {"name": "Dud WR1", "position": "WR"},
+            "wr_dud2": {"name": "Dud WR2", "position": "WR"},
+            "rb_dud": {"name": "Dud RB", "position": "RB"},
+            "wr_volcano": {"name": "Bench Volcano WR", "position": "WR"},
+        }
+        standings = [
+            {"roster_id": rid, "team_name": f"T{rid}", "display_name": f"M{rid}", "avatar_url": None, "rank": rid, "wins": 1 if rid % 2 else 0, "losses": 0 if rid % 2 else 1, "ties": 0}
+            for rid in range(1, 7)
+        ]
+        weekly_data = {
+            1: [
+                # M1 wins shootout 140 vs M2 132 (M2 has 34-pt Nuclear QB -> wasted_masterpiece + shootout_casualty)
+                {"roster_id": 1, "matchup_id": 1, "starters": ["qb_nuke", "rb_solid", "wr_solid", "wr_dud1"], "players_points": {"qb_nuke": 50.0, "rb_solid": 35.0, "wr_solid": 30.0, "wr_dud1": 25.0}},
+                {"roster_id": 2, "matchup_id": 1, "starters": ["qb_nuke", "rb_solid", "wr_solid", "wr_dud1"], "players_points": {"qb_nuke": 34.0, "rb_solid": 34.0, "wr_solid": 34.0, "wr_dud1": 30.0}},
+                # M3 crushes M4 115 vs 35 (+80 blowout_artist); M4 has 3 dud skill starters <6pt (bust_of_the_week) + 28pt bench WR (bench_explosion)
+                {"roster_id": 3, "matchup_id": 2, "starters": ["qb_nuke", "rb_solid", "wr_solid", "wr_dud1"], "players_points": {"qb_nuke": 45.0, "rb_solid": 25.0, "wr_solid": 25.0, "wr_dud1": 20.0}},
+                {"roster_id": 4, "matchup_id": 2, "starters": ["qb_nuke", "rb_dud", "wr_dud1", "wr_dud2"], "players_points": {"qb_nuke": 25.0, "rb_dud": 3.0, "wr_dud1": 4.0, "wr_dud2": 3.0, "wr_volcano": 28.0}},
+                # M5 wins mud fight 75 vs M6 69 (both below median, neither headline)
+                {"roster_id": 5, "matchup_id": 3, "starters": ["qb_nuke", "rb_solid", "wr_solid", "wr_dud1"], "players_points": {"qb_nuke": 22.0, "rb_solid": 18.0, "wr_solid": 18.0, "wr_dud1": 17.0}},
+                {"roster_id": 6, "matchup_id": 3, "starters": ["qb_nuke", "rb_solid", "wr_solid", "wr_dud1"], "players_points": {"qb_nuke": 20.0, "rb_solid": 17.0, "wr_solid": 16.0, "wr_dud1": 16.0}},
+            ]
+        }
+        wrapped = compute_season_wrapped(
+            league_summary={"league_id": "exp", "name": "Expanded", "season": "2026", "playoff_week_start": 15},
+            standings=standings,
+            weekly_data=weekly_data,
+            roster_positions=["QB", "RB", "WR", "WR"],
+            players_map=players_map,
+            teams_by_roster={t["roster_id"]: t for t in standings},
+            completed_weeks=1,
+            tone="roast",
+        )
+        ledger_keys = {e["award_key"] for e in wrapped["ledger_entries"]}
+        for expected_key in (
+            "one_man_army",
+            "blowout_artist",
+            "bench_explosion",
+            "bust_of_the_week",
+            "wasted_masterpiece",
+            "shootout_casualty",
+        ):
+            self.assertIn(expected_key, ledger_keys)
+        # All 6 managers profiled in Week 1, including mud_fight_win & close_call_loss verdicts
+        wk1_cards = {c["roster_id"]: c for c in wrapped["weekly_feed"][0]["cards"]}
+        self.assertEqual(len(wk1_cards), 6)
+        self.assertEqual(wk1_cards[5]["award_key"], "mud_fight_win")
+        self.assertEqual(wk1_cards[6]["award_key"], "close_call_loss")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,10 +4,12 @@
 # FILE OVERVIEW: backend/analytics/wrapped.py
 # =============================================================================
 # Compiles the full Season Wrapped experience from weekly matchup & roster data:
-#   - Weekly Awards Ledger: detects One-Swap Losses (slot-eligible bench swaps),
-#     Bench Blunders, Schedule Victims, Heartbreakers, Clutch Wins, Nuclear Weeks,
-#     Waiver Gems, and FAAB Burns.
-#   - 16 Unique Manager Archetypes (assign_unique_manager_archetypes): scores
+#   - Weekly Awards Ledger: detects 18 headline awards (One-Swap Losses, Bench
+#     Blunders, Bench Volcanoes, One-Man Armies, Mercy-Rule Blowouts, Wasted
+#     Masterpieces, Shootout Casualties, Landmine Specials, Schedule Victims,
+#     Heartbreakers, Clutch Wins, Waiver Gems, FAAB Burns) + 16 contextual
+#     weekly verdicts so every manager in the league is profiled every week.
+#   - 24 Unique Manager Archetypes (assign_unique_manager_archetypes): scores
 #     every (manager, archetype) pair across the league so no label repeats.
 #   - "What Your Fantasy Team Says About You": blends Clown Football trophy
 #     history + personal inside jokes with each manager's live season stats.
@@ -94,10 +96,46 @@ AWARD_CATALOG: dict[str, dict[str, str]] = {
         "emoji": "💔",
         "short_label": "Heartbreaker",
     },
+    "one_man_army": {
+        "badge_title": "ONE-MAN ARMY",
+        "polarity": "accolade",
+        "emoji": "🦸",
+        "short_label": "One-Man Army",
+    },
+    "blowout_artist": {
+        "badge_title": "MERCY RULE",
+        "polarity": "accolade",
+        "emoji": "🥊",
+        "short_label": "Mercy Rule",
+    },
+    "bench_explosion": {
+        "badge_title": "BENCH VOLCANO",
+        "polarity": "shame",
+        "emoji": "🌋",
+        "short_label": "Bench Volcano",
+    },
+    "bust_of_the_week": {
+        "badge_title": "LANDMINE SPECIAL",
+        "polarity": "shame",
+        "emoji": "💣",
+        "short_label": "Starter Dud",
+    },
+    "wasted_masterpiece": {
+        "badge_title": "WASTED MASTERPIECE",
+        "polarity": "cursed",
+        "emoji": "🎻",
+        "short_label": "Wasted Gem",
+    },
+    "shootout_casualty": {
+        "badge_title": "SHOOTOUT CASUALTY",
+        "polarity": "cursed",
+        "emoji": "🔫",
+        "short_label": "Shootout Loss",
+    },
 }
 
 # Contextual weekly verdict badges for managers who didn't trigger one of the
-# 12 headline awards in a given week, ensuring every manager in the league is
+# 18 headline awards in a given week, ensuring every manager in the league is
 # profiled every single week without inflating Season Ledger headline counts.
 WEEKLY_VERDICT_CATALOG: dict[str, dict[str, str]] = {
     "blowout_win": {
@@ -106,11 +144,35 @@ WEEKLY_VERDICT_CATALOG: dict[str, dict[str, str]] = {
         "emoji": "💪",
         "short_label": "Blowout Win",
     },
+    "shootout_survivor": {
+        "badge_title": "SHOOTOUT SURVIVOR",
+        "polarity": "accolade",
+        "emoji": "🤠",
+        "short_label": "Shootout Win",
+    },
+    "star_powered_win": {
+        "badge_title": "BACKPACK CARRY",
+        "polarity": "accolade",
+        "emoji": "⚡",
+        "short_label": "Star Carry",
+    },
+    "balanced_attack": {
+        "badge_title": "WELL-OILED MACHINE",
+        "polarity": "accolade",
+        "emoji": "⚙️",
+        "short_label": "Balanced Win",
+    },
     "sharp_win": {
         "badge_title": "CLINICAL WIN",
         "polarity": "accolade",
         "emoji": "🎯",
         "short_label": "Sharp Win",
+    },
+    "mud_fight_win": {
+        "badge_title": "MUD FIGHT SURVIVOR",
+        "polarity": "accolade",
+        "emoji": "🪨",
+        "short_label": "Mud Fight Win",
     },
     "solid_win": {
         "badge_title": "JOB DONE",
@@ -118,17 +180,41 @@ WEEKLY_VERDICT_CATALOG: dict[str, dict[str, str]] = {
         "emoji": "✅",
         "short_label": "Solid Win",
     },
+    "left_points_win": {
+        "badge_title": "WON IN SPITE OF YOURSELF",
+        "polarity": "shame",
+        "emoji": "🫣",
+        "short_label": "Sloppy Win",
+    },
+    "opponent_popoff": {
+        "badge_title": "CAUGHT A BUZZSAW",
+        "polarity": "cursed",
+        "emoji": "☄️",
+        "short_label": "Caught Buzzsaw",
+    },
     "tough_draw": {
         "badge_title": "WRONG PLACE, WRONG TIME",
         "polarity": "cursed",
         "emoji": "😤",
         "short_label": "Tough Draw",
     },
+    "close_call_loss": {
+        "badge_title": "ONE DRIVE AWAY",
+        "polarity": "cursed",
+        "emoji": "🤏",
+        "short_label": "Close Loss",
+    },
     "bench_regret": {
         "badge_title": "SECOND-GUESSING SUNDAY",
         "polarity": "shame",
         "emoji": "😬",
         "short_label": "Bench Regret",
+    },
+    "no_show_offense": {
+        "badge_title": "GHOSTED ON SUNDAY",
+        "polarity": "shame",
+        "emoji": "👻",
+        "short_label": "Ghost Week",
     },
     "blowout_loss": {
         "badge_title": "STEAMROLLED",
@@ -157,14 +243,20 @@ HEADLINE_AWARD_PRIORITY: dict[str, int] = {
     "top_scorer": 1,
     "lowest_scorer": 2,
     "schedule_victim": 3,
-    "heartbreaker": 4,
-    "clutch_win": 5,
-    "ugly_win": 6,
-    "asleep_at_the_wheel": 7,
-    "optimal_gap_leader": 8,
-    "optimal_coach": 9,
-    "waiver_gem": 10,
-    "faab_burn": 11,
+    "wasted_masterpiece": 4,
+    "heartbreaker": 5,
+    "shootout_casualty": 6,
+    "clutch_win": 7,
+    "blowout_artist": 8,
+    "one_man_army": 9,
+    "ugly_win": 10,
+    "bench_explosion": 11,
+    "asleep_at_the_wheel": 12,
+    "bust_of_the_week": 13,
+    "optimal_gap_leader": 14,
+    "optimal_coach": 15,
+    "waiver_gem": 16,
+    "faab_burn": 17,
 }
 
 SKILL_POSITIONS = {"QB", "RB", "WR", "TE"}
@@ -432,6 +524,54 @@ ARCHETYPE_CATALOG: list[dict[str, str]] = [
         "tagline": "Zero predictability, maximum group-chat entertainment.",
         "badge_tone": "accolade",
     },
+    {
+        "id": "sunday_sniper",
+        "title": "The Sunday Sniper",
+        "tagline": "Always peaks on the exact week it matters most.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "trench_warlord",
+        "title": "The Trench Warlord",
+        "tagline": "Wins ugly rock fights nobody else wants to watch.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "closing_bell",
+        "title": "The Closing Bell",
+        "tagline": "Never panics — just quietly stacks wins and cashes checks.",
+        "badge_tone": "accolade",
+    },
+    {
+        "id": "faab_arsonist",
+        "title": "The FAAB Arsonist",
+        "tagline": "Never met a waiver bid they couldn't light on fire.",
+        "badge_tone": "shame",
+    },
+    {
+        "id": "tinker_stinker",
+        "title": "The Tinker Stinker",
+        "tagline": "Swaps the lineup six times Sunday morning and picks wrong every time.",
+        "badge_tone": "shame",
+    },
+    {
+        "id": "ghost_manager",
+        "title": "The Ghost Manager",
+        "tagline": "Shows up to the draft, vanishes by Halloween.",
+        "badge_tone": "shame",
+    },
+    {
+        "id": "punching_bag",
+        "title": "The League Punching Bag",
+        "tagline": "Every opponent saves their season-high specifically for your matchup.",
+        "badge_tone": "cursed",
+    },
+    {
+        "id": "almost_famous",
+        "title": "Almost Famous",
+        "tagline": "Always a top-half roster stuck two points outside glory.",
+        "badge_tone": "cursed",
+    },
 ]
 _ARCHETYPE_BY_ID: dict[str, dict[str, str]] = {a["id"]: a for a in ARCHETYPE_CATALOG}
 
@@ -492,6 +632,9 @@ def assign_unique_manager_archetypes(
         has_heartbreaker = 1.0 if s.get("has_heartbreaker") else 0.0
         pf = float(s.get("fpts") or 0.0)
         pa = float(s.get("fpts_against") or 0.0)
+        faab_burned = float(s.get("faab_burned_total") or 0.0)
+        zero_starts = float(s.get("zero_starts") or 0.0)
+        clutch_losses = float(s.get("clutch_losses") or 0.0)
         luck_delta = actual_pct - ap_pct
 
         affinities: dict[str, float] = {
@@ -572,6 +715,48 @@ def assign_unique_manager_archetypes(
                 0.50 * _norm("score_swing", swing)
                 + 0.25 * (1.0 - abs(actual_pct - 50.0) / 50.0)
                 + 0.25 * _norm("shame_count", shame_cnt)
+            ),
+            "sunday_sniper": (
+                0.55 * _norm("best_week_points", best_wk)
+                + 0.45 * _norm("actual_win_pct", actual_pct)
+                + (0.20 if actual_pct >= 55.0 else -0.25 if actual_pct < 40.0 else 0.0)
+            ),
+            "trench_warlord": (
+                0.50 * _norm("actual_win_pct", actual_pct)
+                + 0.35 * _norm("fpts_against", pa, invert=True)
+                + 0.15 * _norm("fpts", pf, invert=True)
+                + (0.15 if actual_pct >= 50.0 and pa > 0 else -0.35)
+            ),
+            "closing_bell": (
+                0.45 * _norm("efficiency_pct", eff_pct)
+                + 0.35 * _norm("actual_win_pct", actual_pct)
+                + 0.20 * _norm("shame_count", shame_cnt, invert=True)
+            ),
+            "faab_arsonist": (
+                0.75 * _norm("faab_burned_total", faab_burned)
+                + 0.25 * _norm("shame_count", shame_cnt)
+                + (0.35 if faab_burned >= 20.0 else -0.45 if faab_burned <= 0 else 0.0)
+            ),
+            "tinker_stinker": (
+                0.65 * _norm("one_swap_losses", one_swap)
+                + 0.35 * _norm("efficiency_pct", eff_pct, invert=True)
+                + (0.30 if one_swap >= 2.0 else -0.35 if one_swap <= 0 else 0.0)
+            ),
+            "ghost_manager": (
+                0.65 * _norm("zero_starts", zero_starts)
+                + 0.35 * _norm("actual_win_pct", actual_pct, invert=True)
+                + (0.35 if zero_starts >= 2.0 else -0.45 if zero_starts <= 0 else 0.0)
+            ),
+            "punching_bag": (
+                0.70 * _norm("fpts_against", pa)
+                + 0.30 * _norm("luck_delta", luck_delta, invert=True)
+                + (0.25 if pa > 0 and luck_delta < 0 else -0.30 if pa <= 0 else 0.0)
+            ),
+            "almost_famous": (
+                0.45 * _norm("all_play_win_pct", ap_pct)
+                + 0.35 * _norm("clutch_losses", clutch_losses)
+                + 0.20 * _norm("luck_delta", luck_delta, invert=True)
+                + (0.25 if clutch_losses >= 2.0 else -0.25 if clutch_losses <= 0 else 0.0)
             ),
         }
 
@@ -952,6 +1137,30 @@ def _build_team_says_about_you(
         "chaotic_neutral": (
             f"Calling your squad '{team_label}' while cruising at {record_str} says you treat fantasy football less like chess and more like a reality TV show you refuse to miss."
         ),
+        "sunday_sniper": (
+            f"Timing monster ceiling weeks with '{team_label}' ({record_str}) says you don't waste ammo — you save your biggest fireworks for the exact Sundays that break someone's spirit."
+        ),
+        "trench_warlord": (
+            f"Dragging opponents into low-scoring mud fights with '{team_label}' ({record_str}) says you'd rather win ugly 92–89 than lose pretty 145–150."
+        ),
+        "closing_bell": (
+            f"Running '{team_label}' at {eff_pct:.1f}% efficiency ({record_str}) says you treat Sunday like a Wall Street closing bell — calm, disciplined, and quietly collecting checks."
+        ),
+        "faab_arsonist": (
+            f"Torching your waiver budget with '{team_label}' proves you bid on Tuesday night hype trains like FAAB expires at midnight."
+        ),
+        "tinker_stinker": (
+            f"Coupling {one_swap_losses} one-swap loss{'es' if one_swap_losses != 1 else ''} with '{team_label}' says your worst enemy is refreshing start/sit rankings at 9:57 AM on Sunday."
+        ),
+        "ghost_manager": (
+            f"Piloting '{team_label}' through empty and zero-point lineup spots says your phone notifications are permanently on Do Not Disturb every Sunday morning."
+        ),
+        "punching_bag": (
+            f"Absorbing everybody's season-high with '{team_label}' ({luck_wins:+.2f} luck) says opponents circle your name on the calendar just to watch their WR3 turn into prime Jerry Rice."
+        ),
+        "almost_famous": (
+            f"Living on the razor's edge with '{team_label}' ({record_str}) says you're permanently one 11-yard checkdown away from running the entire league."
+        ),
     }
     punchline = punchlines.get(arch_id, punchlines["chaotic_neutral"])
 
@@ -1079,6 +1288,42 @@ def _format_blurb(
         return f"{manager} survived by {metric_value:.2f} points in the tightest finish of the week ({receipt}).{repeat_note}"
     if award_key == "waiver_gem":
         return f"{manager} struck waiver gold with {receipt}.{repeat_note}"
+    if award_key == "one_man_army":
+        if tone == "chill":
+            return f"Monster carry job for {manager} — {receipt}.{repeat_note}"
+        if tone == "savage":
+            return f"{manager}'s entire roster rode shotgun while one player did all the work: {receipt}.{repeat_note}"
+        return f"One player threw {manager}'s whole team on their back: {receipt}.{repeat_note}"
+    if award_key == "blowout_artist":
+        if tone == "chill":
+            return f"Dominant week from {manager} — {receipt}.{repeat_note}{streak_note}"
+        if tone == "savage":
+            return f"{manager} turned their matchup into a crime scene ({receipt}).{repeat_note}{streak_note} Someone throw in the towel."
+        return f"{manager} delivered the beatdown of the week: {receipt}.{repeat_note}{streak_note}"
+    if award_key == "bench_explosion":
+        if tone == "chill":
+            return f"Painful bench call for {manager} — {receipt}.{repeat_note}"
+        if tone == "savage":
+            return f"{manager} left a full-blown nuclear eruption rotting on the bench ({receipt}).{repeat_note} Unforgivable."
+        return f"{manager} watched a monster week go to waste on the bench: {receipt}.{repeat_note}"
+    if award_key == "bust_of_the_week":
+        if tone == "chill":
+            return f"Rough Sunday across the lineup for {manager}: {receipt}.{repeat_note}"
+        if tone == "savage":
+            return f"{manager}'s starting lineup stepped on every landmine on the board ({receipt}).{repeat_note}"
+        return f"Duds everywhere for {manager} this week: {receipt}.{repeat_note}"
+    if award_key == "wasted_masterpiece":
+        if tone == "chill":
+            return f"Brutal waste of a huge performance for {manager}: {receipt}.{repeat_note}"
+        if tone == "savage":
+            return f"Get that player a chiropractor — {receipt}.{repeat_note} Pure roster malpractice."
+        return f"Tragic waste of a nuclear game for {manager}: {receipt}.{repeat_note}"
+    if award_key == "shootout_casualty":
+        if tone == "chill":
+            return f"Wild offensive track meet for {manager} — {receipt}.{repeat_note}"
+        if tone == "savage":
+            return f"{manager} brought a cannon to a gunfight and still caught the L ({receipt}).{repeat_note}"
+        return f"Brutal track-meet loss for {manager}: {receipt}.{repeat_note}"
 
     return f"{manager}: {receipt}."
 
@@ -1132,6 +1377,8 @@ def _build_weekly_verdict_card(
     opp_name = team_acc[opp_rid]["display_name"] if opp_rid in team_acc else "Opponent"
     opp_pts = float(week_rows[opp_rid]["actual"]) if opp_rid in week_rows else 0.0
     dud_swap = row.get("dud_swap")
+    top_starter = row.get("top_starter")
+    dud_starters = row.get("dud_starters") or []
 
     if margin is None:
         verdict_key = "bye_week_rest"
@@ -1139,7 +1386,18 @@ def _build_weekly_verdict_card(
         stat_pills = [f"{actual:.2f} pts", f"{ap_w}-{ap_l} All-Play", f"{eff:.1f}% eff"]
         blurb = f"{manager} put up {actual:.2f} points while resting on a bye week ({eff:.1f}% lineup efficiency)."
     elif margin > 0:
-        if margin >= 20.0:
+        if bench_lost >= 18.0 and eff < 85.0:
+            verdict_key = "left_points_win"
+            swap_txt = f" ({dud_swap['receipt']})" if dud_swap else ""
+            receipt = f"Beat {opp_name} {actual:.2f}–{opp_pts:.2f} despite leaving {bench_lost:.1f} pts on the bench{swap_txt}"
+            stat_pills = [f"{actual:.2f} pts", f"W by +{margin:.1f}", f"-{bench_lost:.1f} bench pts"]
+            if tone == "chill":
+                blurb = f"{manager} still got the W over {opp_name} even with {bench_lost:.1f} points sitting on the bench."
+            elif tone == "savage":
+                blurb = f"{manager} tried their hardest to throw this away ({eff:.1f}% eff, {bench_lost:.1f} bench pts) and still beat {opp_name}."
+            else:
+                blurb = f"{manager} survived their own coaching ({bench_lost:.1f} bench pts left behind) to take down {opp_name}."
+        elif margin >= 20.0:
             verdict_key = "blowout_win"
             receipt = f"Crushed {opp_name} {actual:.2f}–{opp_pts:.2f} (+{margin:.2f} pts, {ap_w}-{ap_l} All-Play)"
             stat_pills = [f"{actual:.2f} pts", f"W by +{margin:.1f}", f"{ap_w}-{ap_l} All-Play"]
@@ -1149,6 +1407,49 @@ def _build_weekly_verdict_card(
                 blurb = f"{manager} turned {opp_name}'s Sunday into a mercy-rule blowout (+{margin:.1f} pts)."
             else:
                 blurb = f"{manager} cruised past {opp_name} by {margin:.1f} points on {actual:.2f} total points."
+        elif actual >= week_median and opp_pts >= week_median and margin < 15.0:
+            verdict_key = "shootout_survivor"
+            receipt = f"Outgunned {opp_name} {actual:.2f}–{opp_pts:.2f} in a {actual + opp_pts:.1f}-pt shootout"
+            stat_pills = [f"{actual:.2f} pts", f"W by +{margin:.1f}", f"{actual + opp_pts:.1f} combined"]
+            if tone == "chill":
+                blurb = f"Entertaining track meet for {manager}, edging {opp_name} {actual:.2f}–{opp_pts:.2f}."
+            elif tone == "savage":
+                blurb = f"Both teams emptied the clip, and {manager} was the last one standing over {opp_name} (+{margin:.1f})."
+            else:
+                blurb = f"{manager} survived a high-scoring firefight against {opp_name} ({actual:.2f}–{opp_pts:.2f})."
+        elif top_starter and top_starter["pts"] >= 25.0 and top_starter["share"] >= 0.24:
+            verdict_key = "star_powered_win"
+            receipt = (
+                f"{top_starter['name']} ({top_starter['pts']:.2f} pts, {top_starter['share'] * 100:.0f}%) "
+                f"powered {actual:.2f}–{opp_pts:.2f} win over {opp_name}"
+            )
+            stat_pills = [f"{actual:.2f} pts", f"{top_starter['name']} {top_starter['pts']:.1f}", f"W by +{margin:.1f}"]
+            if tone == "chill":
+                blurb = f"{top_starter['name']} led the charge with {top_starter['pts']:.1f} points as {manager} beat {opp_name}."
+            elif tone == "savage":
+                blurb = f"{manager} owes {top_starter['name']} ({top_starter['pts']:.1f} pts) a steak dinner for carrying this roster past {opp_name}."
+            else:
+                blurb = f"{top_starter['name']} put {manager} on their back ({top_starter['pts']:.1f} pts) to dispatch {opp_name}."
+        elif actual < week_median and opp_pts < week_median:
+            verdict_key = "mud_fight_win"
+            receipt = f"Won a {actual:.2f}–{opp_pts:.2f} rock fight vs {opp_name} (median {week_median:.2f})"
+            stat_pills = [f"{actual:.2f} pts", f"W by +{margin:.1f}", f"{ap_w}-{ap_l} All-Play"]
+            if tone == "chill":
+                blurb = f"Low-scoring grind for {manager}, pulling out a {actual:.2f}–{opp_pts:.2f} win over {opp_name}."
+            elif tone == "savage":
+                blurb = f"Nobody deserved to win this {actual:.2f}–{opp_pts:.2f} eyesore, yet {manager} somehow escaped {opp_name}."
+            else:
+                blurb = f"{manager} dragged {opp_name} into the mud and walked out with a {actual:.2f}–{opp_pts:.2f} W."
+        elif actual >= week_median and top_starter and top_starter["share"] <= 0.22:
+            verdict_key = "balanced_attack"
+            receipt = f"Beat {opp_name} {actual:.2f}–{opp_pts:.2f} with balanced scoring (top starter {top_starter['share'] * 100:.0f}%)"
+            stat_pills = [f"{actual:.2f} pts", f"W by +{margin:.1f}", f"{eff:.1f}% eff"]
+            if tone == "chill":
+                blurb = f"Total team effort from {manager} — every slot pitched in to beat {opp_name} ({actual:.2f} pts)."
+            elif tone == "savage":
+                blurb = f"Zero hero ball needed: {manager}'s entire starting lineup calmly dismantled {opp_name}."
+            else:
+                blurb = f"{manager} rode balanced depth across the board to handle {opp_name} {actual:.2f}–{opp_pts:.2f}."
         elif eff >= 90.0 or actual >= week_median:
             verdict_key = "sharp_win"
             receipt = f"Beat {opp_name} {actual:.2f}–{opp_pts:.2f} at {eff:.1f}% efficiency ({ap_w}-{ap_l} All-Play)"
@@ -1177,7 +1478,17 @@ def _build_weekly_verdict_card(
         blurb = f"{manager} deadlocked with {opp_name} at {actual:.2f} points apiece."
     else:
         loss_margin = abs(margin)
-        if actual >= week_median or ap_pct >= 45.0:
+        if opp_pts >= week_median + 20.0:
+            verdict_key = "opponent_popoff"
+            receipt = f"Ran straight into {opp_name}'s {opp_pts:.2f} (+{opp_pts - week_median:.1f} above median) with {actual:.2f}"
+            stat_pills = [f"{actual:.2f} pts", f"Opp {opp_pts:.1f}", f"L by {loss_margin:.1f}"]
+            if tone == "chill":
+                blurb = f"Not much {manager} could do — {opp_name} went nuclear for {opp_pts:.2f} points."
+            elif tone == "savage":
+                blurb = f"{manager} wandered straight into a woodchipper as {opp_name} dropped {opp_pts:.2f} on their head."
+            else:
+                blurb = f"{manager} caught an absolute buzzsaw: {opp_name} detonated for {opp_pts:.2f} points."
+        elif actual >= week_median or ap_pct >= 45.0:
             verdict_key = "tough_draw"
             receipt = f"Scored {actual:.2f} ({ap_w}-{ap_l} All-Play), ran into {opp_name}'s {opp_pts:.2f}"
             stat_pills = [f"{actual:.2f} pts", f"L by {loss_margin:.1f}", f"{ap_w}-{ap_l} All-Play"]
@@ -1187,6 +1498,16 @@ def _build_weekly_verdict_card(
                 blurb = f"{manager} dropped a solid {actual:.2f} and still got mugged by {opp_name}'s {opp_pts:.2f}."
             else:
                 blurb = f"Wrong week to face {opp_name}: {manager} posted {actual:.2f} ({ap_w}-{ap_l} All-Play) and still took the L."
+        elif loss_margin <= 12.0:
+            verdict_key = "close_call_loss"
+            receipt = f"Fell just short {actual:.2f}–{opp_pts:.2f} to {opp_name} (-{loss_margin:.2f} pts, {eff:.1f}% eff)"
+            stat_pills = [f"{actual:.2f} pts", f"L by {loss_margin:.1f}", f"{eff:.1f}% eff"]
+            if tone == "chill":
+                blurb = f"Close one for {manager} — just {loss_margin:.1f} points shy of catching {opp_name}."
+            elif tone == "savage":
+                blurb = f"{manager} stayed just close enough to {opp_name} (-{loss_margin:.1f} pts) to make Sunday night hurt extra."
+            else:
+                blurb = f"{manager} came up one big play short against {opp_name}, falling by {loss_margin:.1f} points."
         elif bench_lost >= 12.0 and dud_swap:
             verdict_key = "bench_regret"
             receipt = f"{dud_swap['receipt']} in {actual:.2f}–{opp_pts:.2f} loss to {opp_name}"
@@ -1197,6 +1518,17 @@ def _build_weekly_verdict_card(
                 blurb = f"{manager} lost by {loss_margin:.1f} while stranding {bench_lost:.1f} points on the bench ({eff:.1f}% eff)."
             else:
                 blurb = f"{manager} left {bench_lost:.1f} bench points behind in a {loss_margin:.1f}-point loss to {opp_name}."
+        elif len(dud_starters) >= 2:
+            verdict_key = "no_show_offense"
+            dud_names = ", ".join(f"{d['name']} ({d['pts']:.1f})" for d in dud_starters[:2])
+            receipt = f"{len(dud_starters)} skill starters under 6 pts ({dud_names}) in loss to {opp_name}"
+            stat_pills = [f"{actual:.2f} pts", f"{len(dud_starters)} dud starters", f"L by {loss_margin:.1f}"]
+            if tone == "chill":
+                blurb = f"Too many quiet stat lines for {manager} — {dud_names} couldn't get rolling vs {opp_name}."
+            elif tone == "savage":
+                blurb = f"Half of {manager}'s starting lineup forgot there was a game Sunday ({dud_names})."
+            else:
+                blurb = f"{manager}'s starters ghosted against {opp_name}: {dud_names} sank the week."
         elif loss_margin >= 25.0:
             verdict_key = "blowout_loss"
             receipt = f"Fell {actual:.2f}–{opp_pts:.2f} to {opp_name} (-{loss_margin:.2f} pts, {ap_w}-{ap_l} All-Play)"
@@ -1327,6 +1659,7 @@ def compute_season_wrapped(
             "ties": int(t.get("ties") or 0),
             "actual_win_pct": round(actual_win_pct, 1),
             "actual_points": 0.0,
+            "fpts_against": 0.0,
             "optimal_points": 0.0,
             "bench_points_lost": 0.0,
             "all_play_wins": 0.0,
@@ -1401,6 +1734,24 @@ def compute_season_wrapped(
             dud_swap = _find_best_dud_swap(roster_positions, entry, players_map)
             zeros = _find_zero_point_starters(entry, players_map) if actual_wk > 0 else []
 
+            # Inspect top starter & sub-6pt skill duds for weekly awards and verdicts
+            top_starter: dict[str, Any] | None = None
+            dud_starters: list[dict[str, Any]] = []
+            for spid in starters:
+                s_name, s_pos = _player_meta(players_map, spid)
+                s_pts = round(float(players_points.get(spid) or 0.0), 2)
+                if top_starter is None or s_pts > top_starter["pts"]:
+                    top_starter = {
+                        "player_id": spid,
+                        "name": s_name,
+                        "pos": s_pos,
+                        "pts": s_pts,
+                        "share": round(s_pts / actual_wk, 3) if actual_wk > 0 else 0.0,
+                    }
+                if s_pos in SKILL_POSITIONS and s_pts < 6.0:
+                    dud_starters.append({"player_id": spid, "name": s_name, "pos": s_pos, "pts": s_pts})
+            dud_starters.sort(key=lambda d: d["pts"])
+
             week_rows[rid] = {
                 "rid": rid,
                 "entry": entry,
@@ -1410,6 +1761,8 @@ def compute_season_wrapped(
                 "eff": eff_wk,
                 "dud_swap": dud_swap,
                 "zeros": zeros,
+                "top_starter": top_starter,
+                "dud_starters": dud_starters,
                 "margin": None,
                 "opp_rid": None,
                 "ap_wins": 0,
@@ -1462,7 +1815,7 @@ def compute_season_wrapped(
             acc["all_play_losses"] += ap_l
             acc["all_play_ties"] += ap_t
 
-        # Compute matchup margins
+        # Compute matchup margins & accumulate points against
         for pair in by_matchup.values():
             if len(pair) != 2:
                 continue
@@ -1472,6 +1825,8 @@ def compute_season_wrapped(
             week_rows[r_a]["opp_rid"] = r_b
             week_rows[r_b]["margin"] = -margin_a
             week_rows[r_b]["opp_rid"] = r_a
+            team_acc[r_a]["fpts_against"] = round(team_acc[r_a]["fpts_against"] + week_rows[r_b]["actual"], 2)
+            team_acc[r_b]["fpts_against"] = round(team_acc[r_b]["fpts_against"] + week_rows[r_a]["actual"], 2)
 
         week_items: list[dict[str, Any]] = []
         week_median = round(median([r["actual"] for r in week_rows.values()]), 2)
@@ -1689,6 +2044,112 @@ def compute_season_wrapped(
                 [f"${worst_burn['bid']} burned", status_txt],
             )
 
+        # 7. Extended Weekly Headline Awards (One-Man Army, Mercy Rule, Bench Volcano,
+        #    Landmine Special, Wasted Masterpiece, Shootout Casualty)
+        army_pool = [
+            r for r in winners
+            if r.get("top_starter")
+            and r["top_starter"]["pts"] >= 32.0
+            and r["top_starter"]["share"] >= 0.30
+        ]
+        if army_pool:
+            hero = max(army_pool, key=lambda r: (r["top_starter"]["pts"], r["top_starter"]["share"]))
+            ts = hero["top_starter"]
+            add_award(
+                hero["rid"],
+                "one_man_army",
+                ts["pts"],
+                f"{ts['name']} ({ts['pos']}) exploded for {ts['pts']:.2f} pts ({ts['share'] * 100:.0f}% of team total)",
+                [f"{ts['pts']:.2f} pts", f"{ts['share'] * 100:.0f}% of team"],
+            )
+
+        blowout_pool = [r for r in winners if r["margin"] >= 35.0]
+        if blowout_pool:
+            bo = max(blowout_pool, key=lambda r: r["margin"])
+            opp_name = team_acc[bo["opp_rid"]]["display_name"] if bo["opp_rid"] in team_acc else "Opponent"
+            opp_pts = week_rows[bo["opp_rid"]]["actual"] if bo["opp_rid"] in week_rows else 0.0
+            add_award(
+                bo["rid"],
+                "blowout_artist",
+                bo["margin"],
+                f"Demolished {opp_name} {bo['actual']:.2f}–{opp_pts:.2f} (+{bo['margin']:.2f} pts)",
+                [f"+{bo['margin']:.2f} margin", f"{bo['actual']:.2f} pts"],
+            )
+
+        volcano_pool = [
+            r for r in week_rows.values()
+            if r.get("dud_swap")
+            and r["dud_swap"]["bench_points"] >= 25.0
+            and r["dud_swap"]["swing"] >= 15.0
+        ]
+        if volcano_pool:
+            volc = max(volcano_pool, key=lambda r: (r["dud_swap"]["bench_points"], r["dud_swap"]["swing"]))
+            ds = volc["dud_swap"]
+            add_award(
+                volc["rid"],
+                "bench_explosion",
+                ds["bench_points"],
+                f"Benched {ds['bench_name']} ({ds['bench_points']:.2f} pts) while starting {ds['starter_name']} ({ds['starter_points']:.2f})",
+                [f"{ds['bench_points']:.2f} on bench", f"+{ds['swing']:.1f} missed"],
+            )
+
+        landmine_pool = [
+            r for r in week_rows.values()
+            if r["actual"] > 0 and len(r.get("dud_starters") or []) >= 3
+        ]
+        if landmine_pool:
+            lm = max(
+                landmine_pool,
+                key=lambda r: (
+                    len(r["dud_starters"]),
+                    -sum(d["pts"] for d in r["dud_starters"]),
+                ),
+            )
+            duds = lm["dud_starters"]
+            names = ", ".join(f"{d['name']} ({d['pts']:.1f})" for d in duds[:3])
+            add_award(
+                lm["rid"],
+                "bust_of_the_week",
+                float(len(duds)),
+                f"{len(duds)} skill starters under 6 pts: {names}",
+                [f"{len(duds)} dud starters", f"{lm['actual']:.2f} team pts"],
+            )
+
+        wasted_pool = [
+            r for r in losers
+            if r.get("top_starter") and r["top_starter"]["pts"] >= 30.0
+        ]
+        if wasted_pool:
+            wp = max(wasted_pool, key=lambda r: r["top_starter"]["pts"])
+            ts = wp["top_starter"]
+            opp_name = team_acc[wp["opp_rid"]]["display_name"] if wp["opp_rid"] in team_acc else "Opponent"
+            add_award(
+                wp["rid"],
+                "wasted_masterpiece",
+                ts["pts"],
+                f"{ts['name']} ({ts['pos']}) dropped {ts['pts']:.2f} pts and still lost to {opp_name}",
+                [f"{ts['pts']:.2f} pts wasted", f"L by {abs(wp['margin']):.1f}"],
+            )
+
+        shootout_pool = [
+            r for r in losers
+            if r["actual"] >= 120.0
+            and r["opp_rid"] in week_rows
+            and week_rows[r["opp_rid"]]["actual"] >= 125.0
+        ]
+        if shootout_pool:
+            so = max(shootout_pool, key=lambda r: r["actual"] + week_rows[r["opp_rid"]]["actual"])
+            opp_name = team_acc[so["opp_rid"]]["display_name"] if so["opp_rid"] in team_acc else "Opponent"
+            opp_pts = week_rows[so["opp_rid"]]["actual"]
+            combined = round(so["actual"] + opp_pts, 2)
+            add_award(
+                so["rid"],
+                "shootout_casualty",
+                combined,
+                f"Lost a {combined:.1f}-pt barnburner {so['actual']:.2f}–{opp_pts:.2f} to {opp_name}",
+                [f"{so['actual']:.2f} pts", f"{combined:.1f} combined"],
+            )
+
         weekly_raw_items[week] = week_items
         weekly_rows_by_week[week] = week_rows
         weekly_medians[week] = week_median
@@ -1726,6 +2187,9 @@ def compute_season_wrapped(
             "score_swing": max(0.0, best_wk_pts - worst_wk_pts),
             "has_clutch_win": bool(acc.get("best_clutch_win")),
             "has_heartbreaker": bool(acc.get("worst_heartbreaker")),
+            "clutch_losses": acc.get("clutch_losses") or 0,
+            "faab_burned_total": acc.get("faab_burned_total") or 0,
+            "zero_starts": acc.get("zero_starts") or 0,
             "fpts": acc.get("fpts") or acc["actual_points"],
             "fpts_against": acc.get("fpts_against") or 0.0,
         }
