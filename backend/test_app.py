@@ -2589,6 +2589,85 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(rec["sit_player"]["name"], "Trey McBride")
         self.assertEqual(rec["projected_gain"], 7.73)
 
+    def test_weekly_feed_profiles_all_twelve_managers_every_week(self):
+        from analytics import compute_season_wrapped
+
+        summary = {"league_id": "12team", "name": "Twelve Team League", "season": "2026", "playoff_week_start": 15}
+        standings = [
+            {
+                "roster_id": rid,
+                "team_name": f"Squad {rid}",
+                "display_name": f"Manager {rid}",
+                "avatar_url": None,
+                "rank": rid,
+                "wins": 1 if rid % 2 == 1 else 0,
+                "losses": 0 if rid % 2 == 1 else 1,
+                "ties": 0,
+            }
+            for rid in range(1, 13)
+        ]
+        teams_by_roster = {t["roster_id"]: t for t in standings}
+        players_map = {
+            "qb": {"name": "Starter QB", "position": "QB"},
+            "wr": {"name": "Starter WR", "position": "WR"},
+            "bn_wr": {"name": "Bench WR", "position": "WR"},
+        }
+        # 6 head-to-head matchups across 12 teams:
+        # Roster 1 wins big + 100% optimal (triggers top_scorer + optimal_coach -> consolidated into 1 card)
+        # Roster 2 scores lowest + 0-pt WR (triggers lowest_scorer + asleep_at_the_wheel -> consolidated into 1 card)
+        # Rosters 3..12 play normal mid-pack games where many trigger 0 headline awards
+        scores_by_rid = {
+            1: (30.0, 28.0, 4.0),   # 58.0 (top + optimal) vs Roster 2
+            2: (10.0, 0.0, 2.0),    # 10.0 (lowest + zero-pt starter)
+            3: (24.0, 20.0, 12.0),  # 44.0 W vs Roster 4 (30.0)
+            4: (18.0, 12.0, 14.0),  # 30.0 L
+            5: (22.0, 18.0, 10.0),  # 40.0 W vs Roster 6 (32.0)
+            6: (19.0, 13.0, 15.0),  # 32.0 L
+            7: (21.0, 17.0, 9.0),   # 38.0 W vs Roster 8 (28.0)
+            8: (16.0, 12.0, 11.0),  # 28.0 L
+            9: (23.0, 19.0, 11.0),  # 42.0 W vs Roster 10 (31.0)
+            10: (17.0, 14.0, 12.0), # 31.0 L
+            11: (25.0, 21.0, 10.0), # 46.0 W vs Roster 12 (29.0)
+            12: (15.0, 14.0, 13.0), # 29.0 L
+        }
+        week_entries = []
+        for rid, (qb_pts, wr_pts, bn_pts) in scores_by_rid.items():
+            week_entries.append({
+                "roster_id": rid,
+                "matchup_id": (rid + 1) // 2,
+                "starters": ["qb", "wr"],
+                "players_points": {"qb": qb_pts, "wr": wr_pts, "bn_wr": bn_pts},
+            })
+
+        wrapped = compute_season_wrapped(
+            league_summary=summary,
+            standings=standings,
+            weekly_data={1: week_entries, 2: week_entries},
+            roster_positions=["QB", "WR"],
+            players_map=players_map,
+            teams_by_roster=teams_by_roster,
+            completed_weeks=2,
+            tone="roast",
+        )
+
+        self.assertEqual(len(wrapped["weekly_feed"]), 2)
+        for wk_obj in wrapped["weekly_feed"]:
+            cards = wk_obj["cards"]
+            self.assertEqual(len(cards), 12)
+            rids = [c["roster_id"] for c in cards]
+            self.assertEqual(set(rids), set(range(1, 13)))
+            # Multi-award managers get consolidated into 1 card with also_earned populated
+            r1_card = next(c for c in cards if c["roster_id"] == 1)
+            self.assertEqual(r1_card["award_key"], "top_scorer")
+            self.assertTrue(any(a["award_key"] == "optimal_coach" for a in r1_card["also_earned"]))
+            r2_card = next(c for c in cards if c["roster_id"] == 2)
+            self.assertEqual(r2_card["award_key"], "lowest_scorer")
+            self.assertTrue(any(a["award_key"] == "asleep_at_the_wheel" for a in r2_card["also_earned"]))
+            # Non-headline managers receive grounded contextual weekly verdicts (not in ledger)
+            r5_card = next(c for c in cards if c["roster_id"] == 5)
+            self.assertFalse(r5_card["is_headline_award"])
+            self.assertIn("Manager 6", r5_card["receipt"])
+
 
 if __name__ == "__main__":
     unittest.main()

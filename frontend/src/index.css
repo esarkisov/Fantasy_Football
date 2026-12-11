@@ -2576,6 +2576,51 @@ tr:last-child td {
   color: var(--muted);
 }
 
+.wrapped-also-earned {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wrapped-also-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wrapped-also-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.wrapped-also-tag {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.wrapped-also-item.polarity-accolade .wrapped-also-tag {
+  color: var(--accent);
+}
+
+.wrapped-also-item.polarity-shame .wrapped-also-tag {
+  color: var(--danger);
+}
+
+.wrapped-also-item.polarity-cursed .wrapped-also-tag {
+  color: var(--secondary);
+}
+
+.wrapped-also-receipt {
+  color: var(--muted);
+}
+
 .wrapped-card-actions {
   display: flex;
   gap: 8px;

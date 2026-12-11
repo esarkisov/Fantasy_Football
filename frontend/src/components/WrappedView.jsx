@@ -369,6 +369,12 @@ export default function WrappedView({
             <div>
               <h2>Weekly Shame &amp; Accolades Feed</h2>
               <div className="manager-name">
+                {activeWeekObj ? (
+                  <>
+                    Week {activeWeekObj.week} · All{' '}
+                    <strong>{activeWeekObj.cards.length}</strong> managers profiled ·{' '}
+                  </>
+                ) : null}
                 Tone: <strong>{tone.toUpperCase()}</strong> · Copy the 1-click digest straight into
                 Discord, Sleeper chat, or iMessage
               </div>
@@ -458,6 +464,27 @@ export default function WrappedView({
                   </div>
 
                   <p className="wrapped-blurb">&ldquo;{card.blurb}&rdquo;</p>
+
+                  {card.also_earned?.length > 0 && (
+                    <div className="wrapped-also-earned">
+                      <div className="wrapped-receipt-label">ALSO THIS WEEK</div>
+                      <div className="wrapped-also-list">
+                        {card.also_earned.map((extra, eIdx) => (
+                          <div
+                            key={`${extra.award_key}-${eIdx}`}
+                            className={`wrapped-also-item polarity-${extra.polarity}`}
+                          >
+                            <span className="wrapped-also-tag">
+                              {extra.emoji} {extra.short_label}
+                            </span>
+                            {extra.receipt && (
+                              <span className="wrapped-also-receipt">{extra.receipt}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </article>
               ))}
             </div>

@@ -96,6 +96,77 @@ AWARD_CATALOG: dict[str, dict[str, str]] = {
     },
 }
 
+# Contextual weekly verdict badges for managers who didn't trigger one of the
+# 12 headline awards in a given week, ensuring every manager in the league is
+# profiled every single week without inflating Season Ledger headline counts.
+WEEKLY_VERDICT_CATALOG: dict[str, dict[str, str]] = {
+    "blowout_win": {
+        "badge_title": "CRUISE CONTROL",
+        "polarity": "accolade",
+        "emoji": "💪",
+        "short_label": "Blowout Win",
+    },
+    "sharp_win": {
+        "badge_title": "CLINICAL WIN",
+        "polarity": "accolade",
+        "emoji": "🎯",
+        "short_label": "Sharp Win",
+    },
+    "solid_win": {
+        "badge_title": "JOB DONE",
+        "polarity": "accolade",
+        "emoji": "✅",
+        "short_label": "Solid Win",
+    },
+    "tough_draw": {
+        "badge_title": "WRONG PLACE, WRONG TIME",
+        "polarity": "cursed",
+        "emoji": "😤",
+        "short_label": "Tough Draw",
+    },
+    "bench_regret": {
+        "badge_title": "SECOND-GUESSING SUNDAY",
+        "polarity": "shame",
+        "emoji": "😬",
+        "short_label": "Bench Regret",
+    },
+    "blowout_loss": {
+        "badge_title": "STEAMROLLED",
+        "polarity": "shame",
+        "emoji": "💥",
+        "short_label": "Blowout Loss",
+    },
+    "cold_week": {
+        "badge_title": "COLD SUNDAY",
+        "polarity": "shame",
+        "emoji": "🥶",
+        "short_label": "Cold Week",
+    },
+    "bye_week_rest": {
+        "badge_title": "BYE WEEK REST",
+        "polarity": "accolade",
+        "emoji": "🛋️",
+        "short_label": "Bye Week",
+    },
+}
+
+# Priority order when a manager earns 2+ headline awards in the same week;
+# the top-ranked award becomes the primary card and others appear under also_earned.
+HEADLINE_AWARD_PRIORITY: dict[str, int] = {
+    "one_swap_loss": 0,
+    "top_scorer": 1,
+    "lowest_scorer": 2,
+    "schedule_victim": 3,
+    "heartbreaker": 4,
+    "clutch_win": 5,
+    "ugly_win": 6,
+    "asleep_at_the_wheel": 7,
+    "optimal_gap_leader": 8,
+    "optimal_coach": 9,
+    "waiver_gem": 10,
+    "faab_burn": 11,
+}
+
 SKILL_POSITIONS = {"QB", "RB", "WR", "TE"}
 VALID_TONES = {"chill", "roast", "savage"}
 
@@ -1012,6 +1083,161 @@ def _format_blurb(
     return f"{manager}: {receipt}."
 
 
+def _build_weekly_verdict_card(
+    rid: int,
+    team_info: dict[str, Any],
+    row: dict[str, Any] | None,
+    week_rows: dict[int, dict[str, Any]],
+    team_acc: dict[int, dict[str, Any]],
+    week_median: float,
+    tone: str,
+) -> dict[str, Any]:
+    """Build a grounded weekly profile card for a manager who earned no headline award that week."""
+    manager = team_info["display_name"]
+
+    if row is None or (row.get("margin") is None and float(row.get("actual") or 0.0) == 0.0):
+        meta = WEEKLY_VERDICT_CATALOG["bye_week_rest"]
+        receipt = "No active matchup scheduled this week (bye / bracket off-week)"
+        blurb = (
+            f"{manager} enjoyed a stress-free Sunday on the couch with no matchup on the slate."
+            if tone != "savage"
+            else f"{manager} spent Sunday watching RedZone stress-free — the only way to avoid a coaching blunder."
+        )
+        return {
+            "award_key": "bye_week_rest",
+            "polarity": meta["polarity"],
+            "badge_title": meta["badge_title"],
+            "emoji": meta["emoji"],
+            "roster_id": rid,
+            "team_name": team_info["team_name"],
+            "display_name": manager,
+            "avatar_url": team_info["avatar_url"],
+            "badges": [],
+            "stat_pills": ["Bye / Off-Week"],
+            "receipt": receipt,
+            "blurb": blurb,
+            "also_earned": [],
+            "is_headline_award": False,
+            "weekly_points": 0.0,
+        }
+
+    actual = float(row.get("actual") or 0.0)
+    eff = float(row.get("eff") or 0.0)
+    bench_lost = float(row.get("bench_lost") or 0.0)
+    ap_w = int(row.get("ap_wins") or 0)
+    ap_l = int(row.get("ap_losses") or 0)
+    ap_pct = float(row.get("ap_pct") or 0.0)
+    margin = row.get("margin")
+    opp_rid = row.get("opp_rid")
+    opp_name = team_acc[opp_rid]["display_name"] if opp_rid in team_acc else "Opponent"
+    opp_pts = float(week_rows[opp_rid]["actual"]) if opp_rid in week_rows else 0.0
+    dud_swap = row.get("dud_swap")
+
+    if margin is None:
+        verdict_key = "bye_week_rest"
+        receipt = f"Posted {actual:.2f} pts on a playoff bye ({eff:.1f}% efficiency, {ap_w}-{ap_l} All-Play)"
+        stat_pills = [f"{actual:.2f} pts", f"{ap_w}-{ap_l} All-Play", f"{eff:.1f}% eff"]
+        blurb = f"{manager} put up {actual:.2f} points while resting on a bye week ({eff:.1f}% lineup efficiency)."
+    elif margin > 0:
+        if margin >= 20.0:
+            verdict_key = "blowout_win"
+            receipt = f"Crushed {opp_name} {actual:.2f}–{opp_pts:.2f} (+{margin:.2f} pts, {ap_w}-{ap_l} All-Play)"
+            stat_pills = [f"{actual:.2f} pts", f"W by +{margin:.1f}", f"{ap_w}-{ap_l} All-Play"]
+            if tone == "chill":
+                blurb = f"{manager} rolled past {opp_name} by {margin:.1f} points — never even got sweaty."
+            elif tone == "savage":
+                blurb = f"{manager} turned {opp_name}'s Sunday into a mercy-rule blowout (+{margin:.1f} pts)."
+            else:
+                blurb = f"{manager} cruised past {opp_name} by {margin:.1f} points on {actual:.2f} total points."
+        elif eff >= 90.0 or actual >= week_median:
+            verdict_key = "sharp_win"
+            receipt = f"Beat {opp_name} {actual:.2f}–{opp_pts:.2f} at {eff:.1f}% efficiency ({ap_w}-{ap_l} All-Play)"
+            stat_pills = [f"{actual:.2f} pts", f"W by +{margin:.1f}", f"{eff:.1f}% eff"]
+            if tone == "chill":
+                blurb = f"Clean, businesslike win for {manager} — {actual:.2f} points at {eff:.1f}% efficiency."
+            elif tone == "savage":
+                blurb = f"{manager} actually set a competent lineup ({eff:.1f}% eff) and sent {opp_name} packing."
+            else:
+                blurb = f"{manager} handled business against {opp_name} ({actual:.2f} pts, {eff:.1f}% efficiency)."
+        else:
+            verdict_key = "solid_win"
+            extra = f", left {bench_lost:.1f} on bench" if bench_lost >= 10.0 else ""
+            receipt = f"Defeated {opp_name} {actual:.2f}–{opp_pts:.2f} ({ap_w}-{ap_l} All-Play{extra})"
+            stat_pills = [f"{actual:.2f} pts", f"W by +{margin:.1f}", f"{ap_w}-{ap_l} All-Play"]
+            if tone == "chill":
+                blurb = f"{manager} banked a {margin:.1f}-point win over {opp_name} — a W is a W."
+            elif tone == "savage":
+                blurb = f"Nothing flashy from {manager} ({actual:.2f} pts), just enough to survive {opp_name}."
+            else:
+                blurb = f"{manager} did just enough to take down {opp_name} {actual:.2f} to {opp_pts:.2f}."
+    elif margin == 0:
+        verdict_key = "tough_draw"
+        receipt = f"Tied {opp_name} {actual:.2f}–{opp_pts:.2f} ({ap_w}-{ap_l} All-Play)"
+        stat_pills = [f"{actual:.2f} pts", "Tie", f"{ap_w}-{ap_l} All-Play"]
+        blurb = f"{manager} deadlocked with {opp_name} at {actual:.2f} points apiece."
+    else:
+        loss_margin = abs(margin)
+        if actual >= week_median or ap_pct >= 45.0:
+            verdict_key = "tough_draw"
+            receipt = f"Scored {actual:.2f} ({ap_w}-{ap_l} All-Play), ran into {opp_name}'s {opp_pts:.2f}"
+            stat_pills = [f"{actual:.2f} pts", f"L by {loss_margin:.1f}", f"{ap_w}-{ap_l} All-Play"]
+            if tone == "chill":
+                blurb = f"Tough luck for {manager} — {actual:.2f} points beats plenty of teams, just not {opp_name} this week."
+            elif tone == "savage":
+                blurb = f"{manager} dropped a solid {actual:.2f} and still got mugged by {opp_name}'s {opp_pts:.2f}."
+            else:
+                blurb = f"Wrong week to face {opp_name}: {manager} posted {actual:.2f} ({ap_w}-{ap_l} All-Play) and still took the L."
+        elif bench_lost >= 12.0 and dud_swap:
+            verdict_key = "bench_regret"
+            receipt = f"{dud_swap['receipt']} in {actual:.2f}–{opp_pts:.2f} loss to {opp_name}"
+            stat_pills = [f"{actual:.2f} pts", f"-{bench_lost:.1f} bench pts", f"{eff:.1f}% eff"]
+            if tone == "chill":
+                blurb = f"{manager} came up short against {opp_name} with {bench_lost:.1f} points waiting on the bench."
+            elif tone == "savage":
+                blurb = f"{manager} lost by {loss_margin:.1f} while stranding {bench_lost:.1f} points on the bench ({eff:.1f}% eff)."
+            else:
+                blurb = f"{manager} left {bench_lost:.1f} bench points behind in a {loss_margin:.1f}-point loss to {opp_name}."
+        elif loss_margin >= 25.0:
+            verdict_key = "blowout_loss"
+            receipt = f"Fell {actual:.2f}–{opp_pts:.2f} to {opp_name} (-{loss_margin:.2f} pts, {ap_w}-{ap_l} All-Play)"
+            stat_pills = [f"{actual:.2f} pts", f"L by {loss_margin:.1f}", f"{ap_w}-{ap_l} All-Play"]
+            if tone == "chill":
+                blurb = f"One to flush for {manager} — {opp_name} pulled away early by {loss_margin:.1f} points."
+            elif tone == "savage":
+                blurb = f"{manager} got run off the field by {opp_name} (-{loss_margin:.1f} pts). Burn the game tape."
+            else:
+                blurb = f"{manager} got steamrolled by {opp_name}, falling by {loss_margin:.1f} points on {actual:.2f}."
+        else:
+            verdict_key = "cold_week"
+            receipt = f"Lost {actual:.2f}–{opp_pts:.2f} to {opp_name} ({ap_w}-{ap_l} All-Play, {eff:.1f}% eff)"
+            stat_pills = [f"{actual:.2f} pts", f"L by {loss_margin:.1f}", f"{eff:.1f}% eff"]
+            if tone == "chill":
+                blurb = f"Quiet Sunday for {manager} at {actual:.2f} points — tough to keep pace with {opp_name}."
+            elif tone == "savage":
+                blurb = f"{manager}'s roster went ice cold ({actual:.2f} pts, {ap_w}-{ap_l} All-Play) in a forgettable loss to {opp_name}."
+            else:
+                blurb = f"The offense never showed up for {manager}: {actual:.2f} points in a {loss_margin:.1f}-point loss to {opp_name}."
+
+    meta = WEEKLY_VERDICT_CATALOG[verdict_key]
+    return {
+        "award_key": verdict_key,
+        "polarity": meta["polarity"],
+        "badge_title": meta["badge_title"],
+        "emoji": meta["emoji"],
+        "roster_id": rid,
+        "team_name": team_info["team_name"],
+        "display_name": manager,
+        "avatar_url": team_info["avatar_url"],
+        "badges": [],
+        "stat_pills": stat_pills,
+        "receipt": receipt,
+        "blurb": blurb,
+        "also_earned": [],
+        "is_headline_award": False,
+        "weekly_points": round(actual, 2),
+    }
+
+
 def _build_group_chat_digest(
     league_name: str,
     week: int,
@@ -1020,11 +1246,17 @@ def _build_group_chat_digest(
 ) -> str:
     b = "**" if markdown else ""
     it = "*" if markdown else ""
-    lines = [f"📰 {b}{league_name} — WEEK {week} SHAME & ACCOLADES{b}", ""]
+    lines = [f"📰 {b}{league_name} — WEEK {week} SHAME & ACCOLADES ({len(cards)} MANAGERS){b}", ""]
     for card in cards:
         tags = f" [{' • '.join(card['badges'])}]" if card.get("badges") else ""
+        also_list = card.get("also_earned") or []
+        also_txt = (
+            " + " + ", ".join(f"{a['emoji']} {a['short_label']}" for a in also_list)
+            if also_list
+            else ""
+        )
         lines.append(
-            f"{card['emoji']} {b}{card['badge_title']}{b} — {b}{card['display_name']}{b} ({it}{card['team_name']}{it}){tags}"
+            f"{card['emoji']} {b}{card['badge_title']}{b} — {b}{card['display_name']}{b} ({it}{card['team_name']}{it}){tags}{also_txt}"
         )
         if card.get("stat_pills"):
             lines.append(f"📊 {' | '.join(card['stat_pills'])}")
@@ -1139,6 +1371,8 @@ def compute_season_wrapped(
 
     ledger_entries: list[dict[str, Any]] = []
     weekly_raw_items: dict[int, list[dict[str, Any]]] = {}
+    weekly_rows_by_week: dict[int, dict[int, dict[str, Any]]] = {}
+    weekly_medians: dict[int, float] = {}
 
     for week in range(1, completed_weeks + 1):
         entries = weekly_data.get(week, [])
@@ -1456,6 +1690,8 @@ def compute_season_wrapped(
             )
 
         weekly_raw_items[week] = week_items
+        weekly_rows_by_week[week] = week_rows
+        weekly_medians[week] = week_median
 
     # Finalize per-team season aggregates + archetypes
     counts_by_team_award: dict[tuple[int, str], int] = defaultdict(int)
@@ -1630,15 +1866,24 @@ def compute_season_wrapped(
     # Build 6 mirrored League-Wide Wrapped Slides (Accolade vs Shame)
     league_slides = _build_league_slides(manager_cards, team_acc, ledger_entries)
 
-    # Hydrate weekly feed cards with running season counts, streaks, and tone-matched blurbs
+    # Hydrate weekly feed cards with running season counts, streaks, and tone-matched blurbs.
+    # Guarantee EVERY manager in the league gets exactly one profile card per played week:
+    # managers who earned 1+ headline awards get their highest-priority award as the primary
+    # card (with any additional awards attached under also_earned), and managers who triggered
+    # no headline awards receive a grounded contextual weekly verdict card.
     running_counts: dict[tuple[int, str], int] = defaultdict(int)
     running_streaks: dict[tuple[int, str], int] = defaultdict(int)
     weekly_feed: list[dict[str, Any]] = []
 
     for week in range(1, completed_weeks + 1):
+        week_rows = weekly_rows_by_week.get(week)
+        if not week_rows:
+            continue
+        week_median = weekly_medians.get(week, 0.0)
         items = weekly_raw_items.get(week, [])
-        cards: list[dict[str, Any]] = []
         seen_this_week: set[tuple[int, str]] = set()
+        hydrated_by_rid: dict[int, list[dict[str, Any]]] = defaultdict(list)
+
         for item in items:
             pair = (item["roster_id"], item["award_key"])
             running_counts[pair] += 1
@@ -1664,12 +1909,15 @@ def compute_season_wrapped(
                 season_count=cnt,
                 streak=cur_streak,
             )
-            cards.append({
+            rid = int(item["roster_id"])
+            row_pts = round(float(week_rows[rid]["actual"]), 2) if rid in week_rows else 0.0
+            hydrated_by_rid[rid].append({
                 "award_key": item["award_key"],
                 "polarity": item["polarity"],
                 "badge_title": item["badge_title"],
+                "short_label": item["short_label"],
                 "emoji": item["emoji"],
-                "roster_id": item["roster_id"],
+                "roster_id": rid,
                 "team_name": item["team_name"],
                 "display_name": item["display_name"],
                 "avatar_url": item["avatar_url"],
@@ -1677,12 +1925,64 @@ def compute_season_wrapped(
                 "stat_pills": item["stat_pills"],
                 "receipt": item["receipt"],
                 "blurb": blurb,
+                "metric_value": item["metric_value"],
+                "is_headline_award": True,
+                "weekly_points": row_pts,
             })
 
         # Reset streak for pairs not seen this week
         for pair in list(running_streaks.keys()):
             if pair not in seen_this_week:
                 running_streaks[pair] = 0
+
+        cards: list[dict[str, Any]] = []
+        for rid, team_info in team_acc.items():
+            earned = hydrated_by_rid.get(rid)
+            if earned:
+                earned.sort(key=lambda c: HEADLINE_AWARD_PRIORITY.get(c["award_key"], 99))
+                primary = dict(earned[0])
+                primary_receipt = primary["receipt"]
+                also_earned: list[dict[str, Any]] = []
+                for extra in earned[1:]:
+                    extra_receipt = extra["receipt"]
+                    # Avoid duplicating the exact same player-swap string if Bench Blunder matches One-Swap Loss
+                    if extra_receipt and extra_receipt in primary_receipt and extra.get("stat_pills"):
+                        extra_receipt = " · ".join(extra["stat_pills"])
+                    also_earned.append({
+                        "award_key": extra["award_key"],
+                        "polarity": extra["polarity"],
+                        "badge_title": extra["badge_title"],
+                        "short_label": extra["short_label"],
+                        "emoji": extra["emoji"],
+                        "receipt": extra_receipt,
+                        "badges": extra["badges"],
+                    })
+                primary["also_earned"] = also_earned
+                primary.pop("short_label", None)
+                primary.pop("metric_value", None)
+                cards.append(primary)
+            else:
+                cards.append(
+                    _build_weekly_verdict_card(
+                        rid=rid,
+                        team_info=team_info,
+                        row=week_rows.get(rid),
+                        week_rows=week_rows,
+                        team_acc=team_acc,
+                        week_median=week_median,
+                        tone=safe_tone,
+                    )
+                )
+
+        # Headline awards first (in dramatic priority order), then remaining managers by weekly score
+        cards.sort(
+            key=lambda c: (
+                0 if c.get("is_headline_award") else 1,
+                HEADLINE_AWARD_PRIORITY.get(c["award_key"], 99) if c.get("is_headline_award") else 99,
+                -float(c.get("weekly_points") or 0.0),
+                c["display_name"].lower(),
+            )
+        )
 
         if cards:
             weekly_feed.append({
