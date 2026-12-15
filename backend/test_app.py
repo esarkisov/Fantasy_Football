@@ -2901,6 +2901,29 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(res["source"], "deterministic_fallback")
         self.assertTrue(any("429 quota exceeded" in msg for msg in cm.output))
 
+    @patch("analytics.commish.resolve_llm_config", return_value=None)
+    def test_commish_external_archive_source_and_auth_forwarding(self, _mock_cfg):
+        import app as app_mod
+
+        app_mod.app.config["TESTING"] = True
+        client = app_mod.app.test_client()
+
+        resp = client.post(
+            "/api/commish",
+            json={
+                "message": "Summarize the 2023 standings",
+                "source": "archive",
+                "league_id": "384444",
+                "season": 2023,
+            },
+            headers={"X-ESPN-S2": "test-s2", "X-ESPN-SWID": "{TEST}"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()
+        self.assertEqual(body["source"], "deterministic")
+        self.assertIn("reply", body)
+        self.assertTrue(len(body["reply"]) > 10)
+
 
 if __name__ == "__main__":
     unittest.main()

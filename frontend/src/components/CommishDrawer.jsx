@@ -77,6 +77,7 @@ export default function CommishDrawer({
   leagueId,
   leagueName,
   season,
+  sourceHeaders,
   myRosterId,
   myTeamName,
   week,
@@ -158,7 +159,10 @@ export default function CommishDrawer({
     try {
       const resp = await fetch('/api/commish', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(sourceHeaders || {}),
+        },
         body: JSON.stringify({
           message: question,
           source,

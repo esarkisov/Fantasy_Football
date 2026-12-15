@@ -2,18 +2,15 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import {
   Avatar,
   InfoTip,
-  PlayerAvatar,
-  PositionBadge,
   SkeletonCard,
   formatRecord,
-  winPct,
 } from './components/SharedUI.jsx';
+import StandingsView from './components/StandingsView.jsx';
 import SourceBar, {
   FANTASY_SOURCES,
   SOURCE_MAP,
   buildSourceHeaders,
 } from './components/SourceBar.jsx';
-import { downloadCsv } from './utils/csv.js';
 
 const AdvisorView = lazy(() => import('./components/AdvisorView.jsx'));
 const AnalyticsView = lazy(() => import('./components/AnalyticsView.jsx'));
@@ -23,11 +20,13 @@ const DashboardModals = lazy(() => import('./components/DashboardModals.jsx'));
 const DraftBracketsView = lazy(() => import('./components/DraftBracketsView.jsx'));
 const DynastyView = lazy(() => import('./components/DynastyView.jsx'));
 const FaqView = lazy(() => import('./components/FaqView.jsx'));
+const MatchupsView = lazy(() => import('./components/MatchupsView.jsx'));
 const PlayoffsView = lazy(() => import('./components/PlayoffsView.jsx'));
 const RivalriesAwardsView = lazy(() => import('./components/RivalriesAwardsView.jsx'));
 const RootAndBooView = lazy(() => import('./components/RootAndBooView.jsx'));
 const SleeperLookupModal = lazy(() => import('./components/SleeperLookupModal.jsx'));
 const TiersView = lazy(() => import('./components/TiersView.jsx'));
+const TopPlayersView = lazy(() => import('./components/TopPlayersView.jsx'));
 const TradeCalculatorView = lazy(() => import('./components/TradeCalculatorView.jsx'));
 const TradesWaiversView = lazy(() => import('./components/TradesWaiversView.jsx'));
 const TuesdayRecapModal = lazy(() => import('./components/TuesdayRecapModal.jsx'));
@@ -117,17 +116,6 @@ function findHubForTab(tabId) {
     if (hub.tabs.some((t) => t.id === tabId)) return hub.id;
   }
   return 'league';
-}
-
-function normalCdf(z) {
-  const sign = z < 0 ? -1 : 1;
-  const x = Math.abs(z) / Math.SQRT2;
-  const t = 1 / (1 + 0.3275911 * x);
-  const poly =
-    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
-    t;
-  const erf = 1 - poly * Math.exp(-x * x);
-  return 0.5 * (1 + sign * erf);
 }
 
 function readUrlState() {
@@ -1545,330 +1533,34 @@ export default function App() {
       ) : loading ? (
         <SkeletonCard title={`Loading ${activeSourceCfg.label} league data...`} rows={8} />
       ) : activeTab === 'standings' ? (
-        <div className="dashboard-grid">
-          <section className="card">
-            <div className="card-header">
-              <h2>League Standings</h2>
-              {standings.length > 0 && (
-                <div className="controls">
-                  <button
-                    type="button"
-                    className="btn modal-close"
-                    onClick={() => setRecapModalOpen(true)}
-                  >
-                    Tuesday Recap
-                  </button>
-                  {activeSourceCfg.supportedTabs.has('players') && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary modal-close"
-                      onClick={() => setActiveTab('players')}
-                    >
-                      Player Totals by Position &rarr;
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-secondary modal-close"
-                    onClick={() =>
-                      downloadCsv(
-                        `standings-${league?.season || 'league'}-${leagueId}.csv`,
-                        ['Rank', 'Team', 'Manager', 'Wins', 'Losses', 'Ties', 'PF', 'PA', 'Playoff %'],
-                        sortedStandings.map((t) => [
-                          t.rank,
-                          t.team_name,
-                          t.display_name,
-                          t.wins,
-                          t.losses,
-                          t.ties,
-                          t.fpts.toFixed(2),
-                          t.fpts_against.toFixed(2),
-                          playoffByRosterId[t.roster_id]?.playoff_pct ?? '',
-                        ])
-                      )
-                    }
-                  >
-                    Export CSV
-                  </button>
-                </div>
-              )}
-            </div>
-            {standings.length === 0 ? (
-              <div className="empty-state">No rosters found for this league.</div>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th><button type="button" onClick={() => handleSort('rank')}>#</button></th>
-                      <th>Team</th>
-                      <th className="num"><button type="button" onClick={() => handleSort('wins')}>Record</button></th>
-                      <th className="num">
-                        Win %
-                        <InfoTip
-                          label="About Win %"
-                          text="Actual winning percentage: (Wins + 0.5 × Ties) ÷ Games Played."
-                        />
-                      </th>
-                      <th className="num"><button type="button" onClick={() => handleSort('fpts')}>PF</button></th>
-                      <th className="num"><button type="button" onClick={() => handleSort('fpts_against')}>PA</button></th>
-                      <th className="num"><button type="button" onClick={() => handleSort('diff')}>Diff</button></th>
-                      <th className="num">
-                        <button type="button" onClick={() => handleSort('playoff_pct')}>Playoff %</button>
-                        <InfoTip
-                          label="About Playoff %"
-                          text="Share of 2,000 Monte Carlo simulations of the remaining regular season where this team finishes in a playoff spot."
-                        />
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedStandings.map((team) => {
-                      const diff = team.fpts - team.fpts_against;
-                      const odds = playoffByRosterId[team.roster_id];
-                      const pct = odds?.playoff_pct;
-                      const oddsClass =
-                        pct == null
-                          ? ''
-                          : pct >= 75
-                          ? 'odds-high'
-                          : pct >= 25
-                          ? 'odds-mid'
-                          : 'odds-low';
-                      const isMine = myRosterId != null && team.roster_id === myRosterId;
-                      return (
-                        <tr key={team.roster_id} className={isMine ? 'row-my-team' : ''}>
-                          <td>
-                            <span className={`rank-pill ${team.rank === 1 ? 'rank-1' : ''}`}>
-                              {team.rank}
-                            </span>
-                          </td>
-                          <td>
-                            <div className="team-cell">
-                              <Avatar src={team.avatar_url} name={team.team_name} />
-                              <div>
-                                <button
-                                  type="button"
-                                  className="player-link-btn"
-                                  onClick={() => setSelectedTeam(team)}
-                                >
-                                  {team.team_name}
-                                </button>
-                                {isMine && <span className="you-pill">YOU</span>}
-                                <div className="manager-name">{team.display_name}</div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="num">{formatRecord(team)}</td>
-                          <td className="num">{winPct(team)}</td>
-                          <td className="num">{team.fpts.toFixed(2)}</td>
-                          <td className="num">{team.fpts_against.toFixed(2)}</td>
-                          <td className={`num ${diff >= 0 ? 'positive' : 'negative'}`}>
-                            {diff >= 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)}
-                          </td>
-                          <td className="num">
-                            {playoffsLoading && pct == null ? (
-                              <span className="manager-name">...</span>
-                            ) : pct == null ? (
-                              <span className="manager-name">—</span>
-                            ) : (
-                              <span className={`odds-pill ${oddsClass}`}>{pct.toFixed(1)}%</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          <section className="card">
-            <div className="card-header">
-              <h2>Points For vs. Against</h2>
-              <div className="chart-legend">
-                <span><i className="legend-dot" style={{ background: 'var(--accent)' }} />PF</span>
-                <span><i className="legend-dot" style={{ background: 'var(--secondary)' }} />PA</span>
-              </div>
-            </div>
-            <div className="bar-list">
-              {standings.map((team) => (
-                <div key={team.roster_id}>
-                  <div className="bar-row-header">
-                    <span>{team.team_name}</span>
-                    <span>{team.fpts.toFixed(1)} / {team.fpts_against.toFixed(1)}</span>
-                  </div>
-                  <div className="bar-track">
-                    <div
-                      className="bar-fill-pf"
-                      style={{ width: `${(team.fpts / maxPoints) * 100}%` }}
-                    />
-                  </div>
-                  <div className="bar-track">
-                    <div
-                      className="bar-fill-pa"
-                      style={{ width: `${(team.fpts_against / maxPoints) * 100}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
+        <StandingsView
+          standings={standings}
+          sortedStandings={sortedStandings}
+          league={league}
+          leagueId={leagueId}
+          activeSourceCfg={activeSourceCfg}
+          playoffByRosterId={playoffByRosterId}
+          playoffsLoading={playoffsLoading}
+          myRosterId={myRosterId}
+          maxPoints={maxPoints}
+          onSort={handleSort}
+          onSelectTeam={setSelectedTeam}
+          onOpenRecap={() => setRecapModalOpen(true)}
+          onOpenPlayers={() => setActiveTab('players')}
+        />
       ) : activeTab === 'matchups' ? (
-        <section className="card">
-          <div className="card-header">
-            <h2>Week {selectedWeek} Matchups</h2>
-            <div className="controls" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn modal-close"
-                onClick={() => setRecapModalOpen(true)}
-              >
-                Tuesday Recap
-              </button>
-              <select
-                value={selectedWeek}
-                onChange={(e) => setSelectedWeek(Number(e.target.value))}
-                aria-label="Select Week"
-              >
-                {Array.from({ length: 18 }, (_, idx) => idx + 1).map((week) => (
-                  <option key={week} value={week}>
-                    Week {week}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {matchupsLoading ? (
-            <SkeletonCard title={`Loading Week ${selectedWeek} matchups...`} rows={6} />
-          ) : !matchupsData?.matchups?.length ? (
-            <div className="empty-state">No matchups scheduled for Week {selectedWeek}.</div>
-          ) : (
-            <div className="matchups-grid">
-              {matchupsData.matchups.map((matchup) => {
-                const topScore = matchup.teams[0]?.points ?? 0;
-                const secondScore = matchup.teams[1]?.points ?? 0;
-                const hasActualScores = matchup.teams.some((t) => (t.points ?? 0) > 0);
-                const hasWinner = hasActualScores && matchup.teams.length > 1 && topScore > secondScore;
-
-                let winProbA = null;
-                let winProbB = null;
-                if (
-                  !hasActualScores &&
-                  matchup.teams.length === 2 &&
-                  matchup.teams[0]?.projected_points != null &&
-                  matchup.teams[1]?.projected_points != null
-                ) {
-                  const tA = matchup.teams[0];
-                  const tB = matchup.teams[1];
-                  const sdA = playoffByRosterId[tA.roster_id]?.weekly_stdev || 22;
-                  const sdB = playoffByRosterId[tB.roster_id]?.weekly_stdev || 22;
-                  const sigma = Math.hypot(sdA, sdB) || 31.1;
-                  const z = (tA.projected_points - tB.projected_points) / sigma;
-                  winProbA = Math.max(5, Math.min(95, Math.round(normalCdf(z) * 100)));
-                  winProbB = 100 - winProbA;
-                }
-
-                return (
-                  <div className="matchup-card" key={matchup.matchup_id}>
-                    <div className="matchup-header">
-                      <span>Matchup #{matchup.matchup_id}</span>
-                      {hasWinner ? (
-                        <span>
-                          Margin: {(topScore - secondScore).toFixed(2)} pts
-                          {matchup.projected_total != null
-                            ? ` · Proj O/U: ${matchup.projected_total.toFixed(1)}`
-                            : ''}
-                        </span>
-                      ) : matchup.projected_total != null ? (
-                        <span>
-                          Proj Total: {matchup.projected_total.toFixed(1)} pts
-                          {matchup.projected_margin != null
-                            ? ` · Spread: ${matchup.projected_margin.toFixed(1)}`
-                            : ''}
-                        </span>
-                      ) : null}
-                    </div>
-                    {matchup.teams.map((team, idx) => (
-                      <div
-                        className={`matchup-team ${hasWinner && idx === 0 ? 'winner' : ''} ${
-                          myRosterId != null && team.roster_id === myRosterId ? 'is-my-team' : ''
-                        }`}
-                        key={team.roster_id}
-                      >
-                        <div className="team-cell">
-                          <Avatar src={team.avatar_url} name={team.team_name} />
-                          <div>
-                            <button
-                              type="button"
-                              className="player-link-btn"
-                              onClick={() => openTeamModal(team)}
-                            >
-                              {team.team_name}
-                            </button>
-                            {myRosterId != null && team.roster_id === myRosterId && (
-                              <span className="you-pill">YOU</span>
-                            )}
-                            <div className="manager-name">
-                              {team.display_name}
-                              {team.wins != null ? ` (${team.wins}-${team.losses})` : ''}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="matchup-score-col">
-                          {hasActualScores ? (
-                            <>
-                              <div className="matchup-score">{team.points.toFixed(2)}</div>
-                              {team.projected_points != null && (
-                                <div className="matchup-proj-sub">
-                                  Proj {team.projected_points.toFixed(1)}
-                                </div>
-                              )}
-                            </>
-                          ) : team.projected_points != null ? (
-                            <>
-                              <div className="matchup-score matchup-score-proj">
-                                {team.projected_points.toFixed(2)}
-                              </div>
-                              <div className="matchup-proj-sub">Proj Total</div>
-                            </>
-                          ) : (
-                            <div className="matchup-score">{team.points.toFixed(2)}</div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                    {winProbA != null && winProbB != null && (
-                      <div className="matchup-prob-wrap" title="Pre-game win probability from projected totals and team scoring volatility">
-                        <div className="matchup-prob-labels">
-                          <span className={winProbA >= winProbB ? 'positive' : 'manager-name'}>
-                            {matchup.teams[0].team_name}: <strong>{winProbA}%</strong>
-                          </span>
-                          <span className={winProbB > winProbA ? 'positive' : 'manager-name'}>
-                            <strong>{winProbB}%</strong> · {matchup.teams[1].team_name}
-                          </span>
-                        </div>
-                        <div className="matchup-prob-track">
-                          <div
-                            className="matchup-prob-fill-a"
-                            style={{ width: `${winProbA}%` }}
-                          />
-                          <div
-                            className="matchup-prob-fill-b"
-                            style={{ width: `${winProbB}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <Suspense fallback={<SkeletonCard title="Loading Weekly Matchups..." rows={6} />}>
+          <MatchupsView
+            selectedWeek={selectedWeek}
+            onChangeWeek={setSelectedWeek}
+            matchupsLoading={matchupsLoading}
+            matchupsData={matchupsData}
+            playoffByRosterId={playoffByRosterId}
+            myRosterId={myRosterId}
+            onOpenTeam={openTeamModal}
+            onOpenRecap={() => setRecapModalOpen(true)}
+          />
+        </Suspense>
       ) : activeTab === 'playoffs' ? (
         <Suspense fallback={<SkeletonCard title="Loading Playoff Odds & Machine..." rows={6} />}>
           <PlayoffsView
@@ -2089,324 +1781,29 @@ export default function App() {
           <FaqView />
         </Suspense>
       ) : (
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2>Highest Scoring Players by Position</h2>
-              <div className="manager-name">
-                {topPlayersData
-                  ? playerScope === 'season'
-                    ? `League scoring leaders across ${topPlayersData.weeks_evaluated} scored week(s)${
-                        topPlayersData.synced_seasons?.length > 1
-                          ? ` · ${topPlayersData.synced_seasons.length} seasons stored`
-                          : ''
-                      }`
-                    : `Week ${topPlayersData.week ?? playerWeek} positional leaders`
-                  : 'Calculated from your league scoring rules'}
-              </div>
-            </div>
-            <div className="controls">
-              {topPlayersData?.positions?.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary modal-close"
-                  onClick={() => {
-                    const groups = topPlayersData.positions.filter(
-                      (group) => selectedPosition === 'ALL' || group.position === selectedPosition
-                    );
-                    const scopeTag =
-                      playerScope === 'season'
-                        ? 'season'
-                        : `week-${topPlayersData.week ?? playerWeek}`;
-                    const headers =
-                      playerScope === 'season'
-                        ? [
-                            'Position',
-                            'Rank',
-                            'Player',
-                            'NFL Team',
-                            'Fantasy Team',
-                            'Games',
-                            'Avg PPG',
-                            'Proj PPG',
-                            'Total Points',
-                            'YoY %',
-                          ]
-                        : [
-                            'Position',
-                            'Rank',
-                            'Player',
-                            'NFL Team',
-                            'Fantasy Team',
-                            'Role',
-                            'Proj PPG',
-                            'Week Points',
-                          ];
-                    const rows = groups.flatMap((group) =>
-                      group.players.map((p) =>
-                        playerScope === 'season'
-                          ? [
-                              group.position,
-                              p.rank,
-                              p.name,
-                              p.nfl_team || '',
-                              p.fantasy_team || '',
-                              p.games ?? '',
-                              p.avg_points != null ? p.avg_points.toFixed(2) : '',
-                              p.projected_ppg != null ? p.projected_ppg.toFixed(2) : '',
-                              p.total_points.toFixed(2),
-                              p.yoy_delta_pct != null ? `${p.yoy_delta_pct.toFixed(1)}%` : '',
-                            ]
-                          : [
-                              group.position,
-                              p.rank,
-                              p.name,
-                              p.nfl_team || '',
-                              p.fantasy_team || '',
-                              p.starter_weeks > 0 ? 'Starter' : 'Bench',
-                              p.projected_ppg != null ? p.projected_ppg.toFixed(2) : '',
-                              p.total_points.toFixed(2),
-                            ]
-                      )
-                    );
-                    downloadCsv(
-                      `top-players-${league?.season || leagueId}-${scopeTag}-${selectedPosition.toLowerCase()}.csv`,
-                      headers,
-                      rows
-                    );
-                  }}
-                >
-                  Export CSV
-                </button>
-              )}
-              {isSleeper && (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-secondary modal-close"
-                    onClick={handleSyncPastSeasons}
-                    disabled={syncingSeasons || topPlayersLoading}
-                  >
-                    {syncingSeasons ? 'Syncing...' : 'Sync Past Seasons'}
-                  </button>
-                  <div className="scope-toggle">
-                    <button
-                      type="button"
-                      className={`tab ${playerScope === 'season' ? 'active' : ''}`}
-                      onClick={() => setPlayerScope('season')}
-                    >
-                      Season
-                    </button>
-                    <button
-                      type="button"
-                      className={`tab ${playerScope === 'week' ? 'active' : ''}`}
-                      onClick={() => setPlayerScope('week')}
-                    >
-                      Single Week
-                    </button>
-                  </div>
-                  {playerScope === 'week' && (
-                    <select
-                      value={playerWeek}
-                      onChange={(e) => setPlayerWeek(Number(e.target.value))}
-                      aria-label="Select Player Stats Week"
-                    >
-                      {Array.from({ length: 18 }, (_, idx) => idx + 1).map((wk) => (
-                        <option key={wk} value={wk}>
-                          Week {wk}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-
-          {topPlayersData?.positions?.length > 0 && (
-            <div className="position-filters">
-              <button
-                type="button"
-                className={`badge filter-pill ${selectedPosition === 'ALL' ? 'active' : ''}`}
-                onClick={() => setSelectedPosition('ALL')}
-              >
-                All Positions
-              </button>
-              {topPlayersData.positions.map((group) => (
-                <button
-                  type="button"
-                  key={group.position}
-                  className={`badge filter-pill ${selectedPosition === group.position ? 'active' : ''}`}
-                  onClick={() => setSelectedPosition(group.position)}
-                >
-                  {group.position}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {topPlayersError ? (
-            <div className="error-banner">{topPlayersError}</div>
-          ) : topPlayersLoading && !topPlayersData ? (
-            <div className="empty-state">Loading positional player leaders...</div>
-          ) : !topPlayersData?.positions?.length ? (
-            <div className="empty-state">No player scoring data found for this selection.</div>
-          ) : (
-            <div className="positions-grid">
-              {topPlayersData.positions
-                .filter((group) => selectedPosition === 'ALL' || group.position === selectedPosition)
-                .map((group) => {
-                  const pageSize = 10;
-                  const totalPlayers = group.players.length;
-                  const totalPages = Math.max(1, Math.ceil(totalPlayers / pageSize));
-                  const currentPage = Math.min(playerPages[group.position] || 1, totalPages);
-                  const startIdx = (currentPage - 1) * pageSize;
-                  const visiblePlayers = group.players.slice(startIdx, startIdx + pageSize);
-                  const rangeLabel = `${startIdx + 1}–${startIdx + visiblePlayers.length} of ${totalPlayers}`;
-
-                  return (
-                    <div className="position-card" key={group.position}>
-                      <div className="position-card-header">
-                        <PositionBadge position={group.position} />
-                        <span className="manager-name">{rangeLabel}</span>
-                      </div>
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>#</th>
-                              <th>Player</th>
-                              <th className="num">{playerScope === 'season' ? 'Avg' : 'Role'}</th>
-                              <th className="num">
-                                Proj
-                                <InfoTip
-                                  label="About Projected PPG"
-                                  text="Weighted rolling projection: 20% prior season + 30% current season + 50% last 4 active games (40%/60% if no prior season)."
-                                />
-                              </th>
-                              <th className="num">Pts</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {visiblePlayers.map((player) => (
-                              <tr key={player.player_id}>
-                                <td>
-                                  <span className={`rank-pill ${player.rank === 1 ? 'rank-1' : ''}`}>
-                                    {player.rank}
-                                  </span>
-                                </td>
-                                <td>
-                                  <div className="player-name-cell">
-                                    <PlayerAvatar
-                                      playerId={player.player_id}
-                                      name={player.name}
-                                      position={group.position}
-                                      nflTeam={player.nfl_team}
-                                      size="sm"
-                                    />
-                                    <div>
-                                      <div className="team-name">
-                                        {isSleeper ? (
-                                          <button
-                                            type="button"
-                                            className="player-link-btn"
-                                            onClick={() => setSelectedPlayer(player)}
-                                          >
-                                            {player.name}
-                                          </button>
-                                        ) : (
-                                          <span>{player.name}</span>
-                                        )}
-                                        {player.nfl_team ? (
-                                          <span className="nfl-team-tag"> · {player.nfl_team}</span>
-                                        ) : null}
-                                      </div>
-                                      <div className="manager-name">
-                                        {player.fantasy_team}
-                                        {playerScope === 'season' && player.games > 0
-                                          ? ` · ${player.games} gm`
-                                          : ''}
-                                        {player.yoy_delta_pct != null && (
-                                          <span className={player.yoy_delta_pct >= 0 ? ' positive' : ' negative'}>
-                                            {' '}
-                                            · {player.yoy_delta_pct >= 0 ? '▲' : '▼'}
-                                            {Math.abs(player.yoy_delta_pct).toFixed(0)}% YoY
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="num">
-                                  {playerScope === 'season'
-                                    ? player.avg_points.toFixed(1)
-                                    : player.starter_weeks > 0
-                                    ? 'Starter'
-                                    : 'Bench'}
-                                </td>
-                                <td className="num">
-                                  {player.projected_ppg != null ? player.projected_ppg.toFixed(1) : '—'}
-                                </td>
-                                <td className="num player-pts">{player.total_points.toFixed(2)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      {totalPages > 1 && (
-                        <div className="pagination-bar">
-                          <button
-                            type="button"
-                            className="page-btn"
-                            disabled={currentPage <= 1}
-                            onClick={() =>
-                              setPlayerPages((prev) => ({
-                                ...prev,
-                                [group.position]: currentPage - 1,
-                              }))
-                            }
-                          >
-                            Prev
-                          </button>
-                          <div className="page-numbers">
-                            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
-                              <button
-                                type="button"
-                                key={pageNum}
-                                className={`page-btn ${pageNum === currentPage ? 'active' : ''}`}
-                                onClick={() =>
-                                  setPlayerPages((prev) => ({
-                                    ...prev,
-                                    [group.position]: pageNum,
-                                  }))
-                                }
-                              >
-                                {pageNum}
-                              </button>
-                            ))}
-                          </div>
-                          <button
-                            type="button"
-                            className="page-btn"
-                            disabled={currentPage >= totalPages}
-                            onClick={() =>
-                              setPlayerPages((prev) => ({
-                                ...prev,
-                                [group.position]: currentPage + 1,
-                              }))
-                            }
-                          >
-                            Next
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-        </section>
+        <Suspense fallback={<SkeletonCard title="Loading Top Players..." rows={6} />}>
+          <TopPlayersView
+            topPlayersData={topPlayersData}
+            topPlayersLoading={topPlayersLoading}
+            topPlayersError={topPlayersError}
+            playerScope={playerScope}
+            onChangeScope={setPlayerScope}
+            playerWeek={playerWeek}
+            onChangeWeek={setPlayerWeek}
+            selectedPosition={selectedPosition}
+            onChangePosition={setSelectedPosition}
+            playerPages={playerPages}
+            onChangePage={(pos, pageNum) =>
+              setPlayerPages((prev) => ({ ...prev, [pos]: pageNum }))
+            }
+            isSleeper={isSleeper}
+            syncingSeasons={syncingSeasons}
+            onSyncPastSeasons={handleSyncPastSeasons}
+            league={league}
+            leagueId={leagueId}
+            onSelectPlayer={setSelectedPlayer}
+          />
+        </Suspense>
       )}
 
       <Suspense fallback={null}>
@@ -2468,6 +1865,7 @@ export default function App() {
           leagueId={leagueId}
           leagueName={league?.name || ''}
           season={league?.season || externalSeason || ''}
+          sourceHeaders={isSleeper ? {} : buildSourceHeaders(source, sourceAuth)}
           myRosterId={myRosterId}
           myTeamName={
             standings.find((t) => t.roster_id === myRosterId)?.team_name || ''
