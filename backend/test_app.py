@@ -2808,6 +2808,69 @@ class AdvancedAnalyticsTests(unittest.TestCase):
             any(q in wk1_by_rid[2]["blurb"] for q in CLOWN_WEEKLY_QUIPS["kandyboiz"]["shame"])
         )
 
+    @patch("analytics.commish.resolve_llm_config", return_value=None)
+    @patch("app.http_session.get")
+    def test_commish_endpoint_validation_and_deterministic_fallback(self, mock_get, _mock_cfg):
+        import app as app_mod
+
+        app_mod.app.config["TESTING"] = True
+        client = app_mod.app.test_client()
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/players/nfl"):
+                return make_mock_response({
+                    "p1": {"full_name": "Star QB", "position": "QB", "team": "BUF"},
+                    "p2": {"full_name": "Bench RB", "position": "RB", "team": "KC"},
+                })
+            if url.endswith("/rosters"):
+                return make_mock_response(SAMPLE_ROSTERS)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response([
+                    {"roster_id": 1, "matchup_id": 1, "points": 118.4, "starters": ["p1"], "players": ["p1", "p2"]},
+                    {"roster_id": 2, "matchup_id": 1, "points": 96.2, "starters": ["p2"], "players": ["p2"]},
+                ])
+            return make_mock_response(SAMPLE_LEAGUE)
+
+        mock_get.side_effect = side_effect
+
+        # Empty message rejected cleanly
+        bad_resp = client.post("/api/commish", json={"message": "   "})
+        self.assertEqual(bad_resp.status_code, 400)
+
+        # Standings query falls back cleanly when no LLM API key is set
+        ok_resp = client.post(
+            "/api/commish",
+            json={"message": "Who is leading the standings?", "league_id": "123456", "roster_id": 1},
+        )
+        self.assertEqual(ok_resp.status_code, 200)
+        body = ok_resp.get_json()
+        self.assertEqual(body["source"], "deterministic")
+        self.assertIn("Gridiron Legends", body["reply"])
+        self.assertIn("Alice", body["reply"])
+
+    @patch("analytics.commish.requests.post")
+    @patch("analytics.commish.resolve_llm_config", return_value={"provider": "gemini", "api_key": "fake-key", "model": "gemini-2.5-flash"})
+    def test_ask_the_commish_uses_configured_llm(self, _mock_cfg, mock_post):
+        from analytics import ask_the_commish
+
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": "Start **Dalton Schultz** over Trey McBride (BYE)."}]}}]
+        }
+        mock_post.return_value = fake_resp
+
+        res = ask_the_commish(
+            question="Should I start Schultz or McBride?",
+            league_context={"league_name": "Clown League", "week": 14, "bye_teams": ["ARI"]},
+            history=[{"role": "user", "content": "Hey Commish"}],
+        )
+        self.assertEqual(res["source"], "gemini")
+        self.assertEqual(res["model"], "gemini-2.5-flash")
+        self.assertIn("Dalton Schultz", res["reply"])
+
 
 if __name__ == "__main__":
     unittest.main()

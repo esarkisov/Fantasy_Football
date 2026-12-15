@@ -18,6 +18,7 @@ import { downloadCsv } from './utils/csv.js';
 const AdvisorView = lazy(() => import('./components/AdvisorView.jsx'));
 const AnalyticsView = lazy(() => import('./components/AnalyticsView.jsx'));
 const ChampionsView = lazy(() => import('./components/ChampionsView.jsx'));
+const CommishDrawer = lazy(() => import('./components/CommishDrawer.jsx'));
 const DashboardModals = lazy(() => import('./components/DashboardModals.jsx'));
 const DraftBracketsView = lazy(() => import('./components/DraftBracketsView.jsx'));
 const DynastyView = lazy(() => import('./components/DynastyView.jsx'));
@@ -2461,6 +2462,18 @@ export default function App() {
             initialWeek=""
           />
         )}
+
+        <CommishDrawer
+          source={source}
+          leagueId={leagueId}
+          leagueName={league?.name || ''}
+          season={league?.season || externalSeason || ''}
+          myRosterId={myRosterId}
+          myTeamName={
+            standings.find((t) => t.roster_id === myRosterId)?.team_name || ''
+          }
+          week={league?.current_week || selectedWeek}
+        />
       </Suspense>
     </div>
   );

@@ -8,6 +8,7 @@ from .advanced import (
     draw_locked_matchup_scores,
     estimate_team_scoring_distributions,
 )
+from .commish import ask_the_commish
 from .drafts import compute_draft_report, format_bracket_rounds, score_to_letter_grade
 from .dynasty import compute_dynasty_overview
 from .history import (
@@ -36,6 +37,7 @@ from .wrapped import (
 __all__ = [
     "NON_STARTER_SLOTS",
     "SLOT_ELIGIBILITY",
+    "ask_the_commish",
     "build_root_and_boo_hub",
     "build_tuesday_recap",
     "classify_manager_archetype",

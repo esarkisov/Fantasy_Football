@@ -205,7 +205,11 @@ def enforce_rate_limits():
             return jsonify({"error": "AI refresh rate limit reached; please wait a few minutes."}), 429, {"Retry-After": str(retry_after)}
 
     if request.method == "POST":
-        if request.path in READ_ONLY_POST_PATHS:
+        if request.path == "/api/commish":
+            allowed, retry_after = rate_limiter.check(f"commish:{ip}", limit=15, window_seconds=300)
+            if not allowed:
+                return jsonify({"error": "The Commish needs a breather — rate limit reached, try again in a few minutes."}), 429, {"Retry-After": str(retry_after)}
+        elif request.path in READ_ONLY_POST_PATHS:
             allowed, retry_after = rate_limiter.check(f"sim:{ip}", limit=60, window_seconds=60)
             if not allowed:
                 return jsonify({"error": "Too many simulation requests; please wait a moment."}), 429, {"Retry-After": str(retry_after)}

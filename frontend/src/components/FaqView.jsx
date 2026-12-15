@@ -237,6 +237,16 @@ const FAQ_ITEMS = [
       'Live Trending Waiver Radar (top of Trades & Waivers) pulls real-time 24h/48h/7d Sleeper nationwide add/drop spikes, filters down to available Free Agents in your league, overlays Boris Chen weekly tiers, and flags any player on your roster being mass-dropped.',
     ],
   },
+  {
+    id: 'the-commish-chat',
+    category: 'Trades & Lineup Tools',
+    question: 'What can I ask The Commish?',
+    summary: 'Floating war-room chat grounded strictly in your live league standings, rosters, BYE weeks, Boris Chen tiers, waivers, trades, and Shame receipts.',
+    details: [
+      'Click "The Commish" button in the bottom-right corner from any tab to ask natural-language questions about your lineup, BYE/Out traps, available free agents, FantasyCalc trade ideas, playoff clinching scenarios, or group-chat roasts.',
+      'Automatically reads your pinned "My Team" roster (or any manager you mention by name) and includes 1-click Copy on every reply so you can paste roasts or trade pitches straight into Sleeper chat.',
+    ],
+  },
 ];
 
 export default function FaqView() {
