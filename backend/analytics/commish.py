@@ -14,12 +14,15 @@
 # =============================================================================
 
 import json
+import logging
 import os
 from typing import Any
 
 import requests
 
 from .llm_wrapped import resolve_llm_config
+
+logger = logging.getLogger(__name__)
 
 COMMISH_TIMEOUT_SECONDS = 25
 MAX_MESSAGE_CHARS = 600
@@ -438,7 +441,13 @@ def ask_the_commish(
             "source": cfg["provider"],
             "model": cfg["model"],
         }
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Commish LLM call failed (provider=%s, model=%s): %s",
+            cfg.get("provider"),
+            cfg.get("model"),
+            exc,
+        )
         return {
             "reply": _deterministic_commish_reply(clean_q, league_context),
             "source": "deterministic_fallback",

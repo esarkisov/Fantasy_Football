@@ -179,8 +179,17 @@ def _has_private_auth() -> bool:
 
 
 def _client_ip() -> str:
-    forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-    return forwarded or (request.remote_addr or "unknown")
+    """Resolve client IP from the rightmost trusted proxy hop (prevents X-Forwarded-For spoofing)."""
+    raw_xff = request.headers.get("X-Forwarded-For") or ""
+    parts = [p.strip() for p in raw_xff.split(",") if p.strip()]
+    if parts:
+        try:
+            hops = max(1, int(os.getenv("TRUSTED_PROXY_HOPS", "1")))
+        except ValueError:
+            hops = 1
+        idx = max(0, len(parts) - hops)
+        return parts[idx]
+    return request.remote_addr or "unknown"
 
 
 def _rate_limit_enabled() -> bool:
@@ -189,7 +198,7 @@ def _rate_limit_enabled() -> bool:
     return True
 
 
-READ_ONLY_POST_PATHS = ("/api/playoffs/machine",)
+READ_ONLY_POST_PATHS = ("/api/playoffs/machine", "/api/commish")
 
 
 # Guard against abuse on AI regeneration, POST writes, and forced cache refreshes.

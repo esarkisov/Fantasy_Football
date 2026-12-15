@@ -2875,6 +2875,32 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(res["model"], "gemini-2.5-flash")
         self.assertIn("Dalton Schultz", res["reply"])
 
+    @patch("analytics.commish.requests.post", side_effect=RuntimeError("429 quota exceeded"))
+    @patch("analytics.commish.resolve_llm_config", return_value={"provider": "gemini", "api_key": "fake-key", "model": "gemini-3.5-flash-lite"})
+    def test_commish_cache_preservation_xff_hardening_and_error_logging(self, _mock_cfg, _mock_post):
+        import app as app_mod
+        from analytics import ask_the_commish
+
+        # 1. /api/commish is read-only and must NOT clear response_cache
+        self.assertIn("/api/commish", app_mod.READ_ONLY_POST_PATHS)
+
+        # 2. _client_ip uses the rightmost proxy-appended IP so spoofed leading XFF cannot bypass rate limits
+        with app_mod.app.test_request_context(
+            "/api/commish",
+            headers={"X-Forwarded-For": "1.2.3.4, 198.51.100.42"},
+            environ_base={"REMOTE_ADDR": "10.0.0.1"},
+        ):
+            self.assertEqual(app_mod._client_ip(), "198.51.100.42")
+
+        # 3. Upstream LLM failures log a warning and still fall back cleanly
+        with self.assertLogs("analytics.commish", level="WARNING") as cm:
+            res = ask_the_commish(
+                question="Who is leading?",
+                league_context={"league_name": "Clown League", "week": 14, "standings": []},
+            )
+        self.assertEqual(res["source"], "deterministic_fallback")
+        self.assertTrue(any("429 quota exceeded" in msg for msg in cm.output))
+
 
 if __name__ == "__main__":
     unittest.main()
