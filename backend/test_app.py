@@ -1696,11 +1696,15 @@ class SeasonWrappedTests(unittest.TestCase):
             self.assertFalse(b3["ai_status"]["active"])
             self.assertIn("failed", b3["ai_status"]["error"].lower())
 
-        # AQ. keys automatically route to Vertex AI Express Mode endpoint
+        # AQ. keys route to AI Studio by default, and to Vertex AI when GEMINI_USE_VERTEX=1
         mock_post.side_effect = None
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "AQ.test-express-key"}, clear=False):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "AQ.test-key", "GEMINI_USE_VERTEX": "0"}, clear=False):
             r4 = self.client.get("/api/wrapped?source=archive&league_id=384444&season=2023&tone=chill")
             self.assertEqual(r4.status_code, 200)
+            self.assertIn("generativelanguage.googleapis.com/v1beta/models/", mock_post.call_args[0][0])
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "AQ.test-express-key", "GEMINI_USE_VERTEX": "1"}, clear=False):
+            r5 = self.client.get("/api/wrapped?source=archive&league_id=384444&season=2023&tone=chill&refresh_ai=1")
+            self.assertEqual(r5.status_code, 200)
             self.assertIn("aiplatform.googleapis.com/v1/publishers/google/models/", mock_post.call_args[0][0])
 
     def test_security_headers_input_validation_and_rate_limiting(self):

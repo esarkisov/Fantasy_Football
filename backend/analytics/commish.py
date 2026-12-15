@@ -14,6 +14,7 @@
 # =============================================================================
 
 import json
+import os
 from typing import Any
 
 import requests
@@ -77,7 +78,7 @@ def _call_gemini_chat(
     system_prompt: str,
     messages: list[dict[str, str]],
 ) -> str:
-    if cfg["api_key"].startswith("AQ."):
+    if os.getenv("GEMINI_USE_VERTEX", "").strip().lower() in ("1", "true", "yes"):
         url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{cfg['model']}:generateContent"
     else:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{cfg['model']}:generateContent"
@@ -109,7 +110,11 @@ def _call_gemini_chat(
     data = resp.json()
     candidates = data.get("candidates") or []
     parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-    text = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
+    text = "".join(
+        str(p.get("text") or "")
+        for p in parts
+        if isinstance(p, dict) and not p.get("thought")
+    ).strip()
     if not text:
         raise ValueError("Empty response from Gemini API")
     return text

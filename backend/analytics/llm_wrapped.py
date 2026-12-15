@@ -21,7 +21,7 @@ from typing import Any
 
 import requests
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_ANTHROPIC_MODEL = "claude-3-5-haiku-latest"
@@ -149,7 +149,7 @@ def _extract_json_payload(raw_text: str) -> dict[int, str]:
 
 
 def _call_gemini(cfg: dict[str, str], system_prompt: str, user_prompt: str) -> str:
-    if cfg["api_key"].startswith("AQ."):
+    if os.getenv("GEMINI_USE_VERTEX", "").strip().lower() in ("1", "true", "yes"):
         url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{cfg['model']}:generateContent"
     else:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{cfg['model']}:generateContent"
@@ -174,9 +174,14 @@ def _call_gemini(cfg: dict[str, str], system_prompt: str, user_prompt: str) -> s
     data = resp.json()
     candidates = data.get("candidates") or []
     parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-    if not parts:
+    text_parts = [
+        str(p.get("text") or "")
+        for p in parts
+        if isinstance(p, dict) and not p.get("thought") and p.get("text")
+    ]
+    if not text_parts:
         raise ValueError("Empty candidates returned by Gemini API")
-    return str(parts[0].get("text") or "")
+    return "".join(text_parts)
 
 
 def _call_openai(cfg: dict[str, str], system_prompt: str, user_prompt: str) -> str:
