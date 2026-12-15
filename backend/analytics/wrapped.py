@@ -979,34 +979,176 @@ def _build_manager_fallback_blurb(
     luck_wins: float,
     archetype: dict[str, str],
     tone: str,
+    *,
+    rank: int = 0,
+    waiver_pts: float = 0.0,
+    faab_burned: int = 0,
+    zero_starts: int = 0,
+    best_week: dict[str, Any] | None = None,
+    worst_week: dict[str, Any] | None = None,
+    worst_start_mistake: dict[str, Any] | None = None,
+    best_waiver_pickup: dict[str, Any] | None = None,
+    best_clutch_win: dict[str, Any] | None = None,
+    worst_heartbreaker: dict[str, Any] | None = None,
+    worst_faab_burn: dict[str, Any] | None = None,
 ) -> str:
-    """Deterministic personalized summary for Manager Wrapped Cards when no chat model key is set."""
-    if tone == "chill":
-        return (
-            f"{display_name} finished {record_str} ({ap_str} All-Play) with {eff_pct:.1f}% lineup efficiency. "
-            f"Left {bench_lost:.1f} points on the bench across the season ({luck_wins:+.2f} schedule luck)."
-        )
-    if tone == "savage":
-        swap_word = "One-Swap Loss" if one_swap_losses == 1 else "One-Swap Losses"
-        swap_line = (
-            f" Somehow coughed up {one_swap_losses} {swap_word} too."
-            if one_swap_losses > 0
-            else ""
-        )
-        return (
-            f"{display_name} earned \"{archetype['title']}\" after going {record_str} ({ap_str} All-Play, {luck_wins:+.2f} luck). "
-            f"Stranded {bench_lost:.1f} points on the bench at {eff_pct:.1f}% efficiency.{swap_line}"
-        )
-    swap_word = "One-Swap Loss" if one_swap_losses == 1 else "One-Swap Losses"
-    swap_line = (
-        f" Including {one_swap_losses} {swap_word} left on the table."
-        if one_swap_losses > 0
-        else ""
+    """Archetype-tailored deterministic summary so every manager card reads distinctly."""
+    arch_id = archetype.get("id") or "chaotic_neutral"
+    rank_txt = f"#{rank}" if rank else "the standings"
+    osl_word = "one-swap loss" if one_swap_losses == 1 else "one-swap losses"
+    zero_word = "zero-point starter" if zero_starts == 1 else "zero-point starters"
+
+    # Sentence 1: Unique opener keyed by the manager's unique season archetype
+    openers: dict[str, str] = {
+        "juggernaut": (
+            f"{display_name} bulldozed the league to {rank_txt} ({record_str}), backing it up with a "
+            f"{ap_str} All-Play mark and {eff_pct:.1f}% coaching efficiency."
+        ),
+        "lucky_fraud": (
+            f"{display_name} somehow conned the standings into {record_str} despite a {ap_str} All-Play clip — "
+            f"riding {luck_wins:+.2f} wins of pure schedule welfare."
+        ),
+        "cursed_contender": (
+            f"Nobody got robbed harder than {display_name}: a legit {ap_str} All-Play roster trapped at "
+            f"{record_str} thanks to {luck_wins:+.2f} schedule luck."
+        ),
+        "self_saboteur": (
+            f"{display_name}'s toughest opponent all year was their own lineup screen — {record_str} with "
+            f"{bench_lost:.1f} points rotting on the pine ({eff_pct:.1f}% eff)."
+        ),
+        "waiver_shark": (
+            f"{display_name} treated Tuesday night waivers like a full-time job, turning {waiver_pts:.1f} "
+            f"waiver starter points into a {record_str} campaign."
+        ),
+        "lineup_surgeon": (
+            f"Clinical stuff from {display_name}, squeezing {eff_pct:.1f}% efficiency out of every Sunday "
+            f"to finish {rank_txt} at {record_str} ({ap_str} All-Play)."
+        ),
+        "bench_baron": (
+            f"{display_name} built a five-star resort on the bench, stranding a staggering {bench_lost:.1f} "
+            f"points while grinding to {record_str}."
+        ),
+        "rollercoaster": (
+            f"Pure weekly whiplash for {display_name} ({record_str}) — ceiling like a title favorite, "
+            f"floor like a bye week ({ap_str} All-Play)."
+        ),
+        "cardiac_kid": (
+            f"{display_name} aged ten years every Monday night, stealing razor-thin wins on the way to "
+            f"{record_str} ({luck_wins:+.2f} luck)."
+        ),
+        "heartbreak_kid": (
+            f"Brutal year for {display_name} ({record_str}), living on the wrong side of every late-game "
+            f"swing despite a {ap_str} All-Play pace."
+        ),
+        "glass_cannon": (
+            f"Every {display_name} matchup turned into a 260-point track meet — finishing {record_str} "
+            f"with fireworks on both sides of the scoreboard."
+        ),
+        "metronome": (
+            f"Zero drama, pure reliability: {display_name} clocked in at {eff_pct:.1f}% efficiency week "
+            f"after week to finish {record_str}."
+        ),
+        "tank_commander": (
+            f"Rough campaign for {display_name} down at {rank_txt} ({record_str}, {ap_str} All-Play) — "
+            f"the league's most generous buy-in donor."
+        ),
+        "dark_horse": (
+            f"{display_name} quietly stacked wins to {rank_txt} ({record_str}) without making noise in the "
+            f"chat until the bracket was already in danger."
+        ),
+        "paper_tiger": (
+            f"{display_name} flashed monster boom weeks yet still wound up {record_str} ({eff_pct:.1f}% "
+            f"efficiency) — plenty of fireworks, not enough Ws."
+        ),
+        "chaotic_neutral": (
+            f"Nobody could predict which version of {display_name} would show up on Sunday — an "
+            f"unpredictable {record_str} ride ({ap_str} All-Play, {luck_wins:+.2f} luck)."
+        ),
+        "sunday_sniper": (
+            f"{display_name} saved their biggest haymakers for the exact weeks that mattered, peaking at "
+            f"the right time for a {record_str} finish."
+        ),
+        "trench_warlord": (
+            f"{display_name} dragged opponents into ugly mud fights all season, grinding out a {record_str} "
+            f"record ({ap_str} All-Play) one rock fight at a time."
+        ),
+        "closing_bell": (
+            f"Calm, disciplined, and quietly lethal: {display_name} hit {eff_pct:.1f}% efficiency on the "
+            f"way to {rank_txt} ({record_str})."
+        ),
+        "faab_arsonist": (
+            f"{display_name} lit ${faab_burned} of FAAB on fire and still somehow landed at {record_str} "
+            f"({eff_pct:.1f}% efficiency)."
+        ),
+        "tinker_stinker": (
+            f"Sunday-morning overthinking haunted {display_name} all season — {record_str} with "
+            f"{one_swap_losses} {osl_word} left on the table."
+        ),
+        "ghost_manager": (
+            f"{display_name} rolled out {zero_starts} {zero_word} en route to a {record_str} finish "
+            f"({eff_pct:.1f}% efficiency)."
+        ),
+        "punching_bag": (
+            f"Every opponent saved their season-high for {display_name}, who absorbed a relentless barrage "
+            f"({luck_wins:+.2f} luck) to finish {record_str}."
+        ),
+        "almost_famous": (
+            f"Always inches away: {display_name} posted a {ap_str} All-Play clip yet watched razor-thin "
+            f"losses hold them to {record_str}."
+        ),
+    }
+    lead = openers.get(
+        arch_id,
+        f"{display_name} finished {record_str} ({ap_str} All-Play) at {eff_pct:.1f}% efficiency.",
     )
-    return (
-        f"{display_name} posted a {record_str} record ({ap_str} All-Play) at {eff_pct:.1f}% efficiency, "
-        f"leaving {bench_lost:.1f} points on the bench ({luck_wins:+.2f} luck).{swap_line}"
-    )
+
+    # Sentence 2: Most defining actual moment of that manager's season
+    tail = ""
+    if arch_id == "faab_arsonist" and worst_faab_burn:
+        tail = (
+            f"Lowlight: torching ${worst_faab_burn['bid']} FAAB on {worst_faab_burn['name']} "
+            f"in Week {worst_faab_burn['week']}."
+        )
+    elif one_swap_losses >= 2 and worst_start_mistake:
+        tail = (
+            f"Coughing up {one_swap_losses} {osl_word} — headlined by Week {worst_start_mistake['week']} "
+            f"({worst_start_mistake['receipt']}) — will sting all offseason."
+        )
+    elif best_waiver_pickup and (best_waiver_pickup.get("starter_points") or 0) >= 60.0 and arch_id in ("waiver_shark", "dark_horse", "juggernaut"):
+        tail = (
+            f"Snagging {best_waiver_pickup['name']} for {best_waiver_pickup['starter_points']:.1f} "
+            f"starter points was the steal of their year."
+        )
+    elif best_clutch_win and arch_id in ("cardiac_kid", "lucky_fraud", "trench_warlord"):
+        tail = (
+            f"Peak heist: edging {best_clutch_win['opponent']} by just {best_clutch_win['margin']:.2f} "
+            f"points in Week {best_clutch_win['week']}."
+        )
+    elif worst_heartbreaker and arch_id in ("heartbreak_kid", "almost_famous", "cursed_contender", "punching_bag"):
+        tail = (
+            f"Nothing hurt worse than falling by {worst_heartbreaker['margin']:.2f} to "
+            f"{worst_heartbreaker['opponent']} in Week {worst_heartbreaker['week']}."
+        )
+    elif best_week and worst_week and (best_week["points"] - worst_week["points"]) >= 55.0:
+        tail = (
+            f"Peak swing: erupting for {best_week['points']:.1f} in Week {best_week['week']} and "
+            f"crashing to {worst_week['points']:.1f} in Week {worst_week['week']}."
+        )
+    elif worst_start_mistake and (worst_start_mistake.get("swing") or 0) >= 15.0:
+        tail = (
+            f"Biggest coaching regret came in Week {worst_start_mistake['week']}: "
+            f"{worst_start_mistake['receipt']}."
+        )
+    elif best_week:
+        tail = f"High-water mark was a {best_week['points']:.1f}-point eruption in Week {best_week['week']}."
+
+    if tone == "chill" and tail.startswith("Coughing up"):
+        tail = (
+            f"A couple of tough lineup calls — led by Week {worst_start_mistake['week']} "
+            f"({worst_start_mistake['receipt']}) — were the main difference."
+        )
+
+    return f"{lead} {tail}".strip()
 
 
 def _format_blurb(
@@ -2053,6 +2195,17 @@ def compute_season_wrapped(
             luck_wins=luck_wins,
             archetype=archetype,
             tone=safe_tone,
+            rank=acc["rank"],
+            waiver_pts=acc["waiver_starter_points"],
+            faab_burned=acc["faab_burned_total"],
+            zero_starts=acc["zero_starts"],
+            best_week=acc.get("best_week"),
+            worst_week=acc.get("worst_week"),
+            worst_start_mistake=acc.get("worst_start_mistake"),
+            best_waiver_pickup=acc.get("best_waiver_pickup"),
+            best_clutch_win=acc.get("best_clutch_win"),
+            worst_heartbreaker=acc.get("worst_heartbreaker"),
+            worst_faab_burn=acc.get("worst_faab_burn"),
         )
 
         clown_hist = _lookup_clown_history(

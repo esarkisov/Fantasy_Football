@@ -87,7 +87,8 @@ def _build_prompts(
         "STRICT RULES:\n"
         "1. Use ONLY facts, player names, manager names, team names, records, and exact numbers in the JSON.\n"
         "2. NEVER invent stats, draft picks, injuries, NFL opponents, or matchups not present in the input.\n"
-        "3. Write 2 to 3 punchy sentences per manager that weave together BOTH their accolades (flex) and their shame/cursed receipts.\n"
+        "3. Write 2 to 3 punchy sentences per manager that weave together BOTH their accolades (flex) and their shame/cursed receipts. "
+        "Give every manager a completely different opening hook and sentence structure — never repeat the same phrasing across two managers.\n"
         f"4. Tone: {tone_desc}\n"
         '5. Respond ONLY with valid JSON matching: {"managers": [{"roster_id": <int>, "blurb": "<string>"}]}'
     )
@@ -164,7 +165,7 @@ def _call_gemini(cfg: dict[str, str], system_prompt: str, user_prompt: str) -> s
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": 0.85,
-                "maxOutputTokens": 2048,
+                "maxOutputTokens": 4096,
                 "responseMimeType": "application/json",
             },
         },
