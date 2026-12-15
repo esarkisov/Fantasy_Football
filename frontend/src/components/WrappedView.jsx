@@ -251,12 +251,6 @@ export default function WrappedView({
                 <h2>Personal Manager Wrapped Cards</h2>
                 <div className="manager-name">
                   Split Accolades + Shame cards tailored for every manager in the league
-                  {data.ai_status?.active && (
-                    <>
-                      {' '}
-                      · <span className="wrapped-ai-pill">AI Personalized ({data.ai_status.model})</span>
-                    </>
-                  )}
                 </div>
               </div>
               <div className="controls">
@@ -267,7 +261,7 @@ export default function WrappedView({
                     disabled={loading}
                     onClick={onRegenerateAi}
                   >
-                    {loading ? 'Refreshing...' : 'Regenerate AI Copy'}
+                    {loading ? 'Refreshing...' : 'Refresh Recaps'}
                   </button>
                 )}
                 <label className="sr-only" htmlFor="wrapped-manager-filter">
@@ -316,7 +310,7 @@ export default function WrappedView({
                     {(card.ai_blurb || card.summary_blurb) && (
                       <div className="wrapped-manager-narrative">
                         <div className="wrapped-narrative-label">
-                          {card.ai_blurb ? 'AI BEAT WRITER RECAP' : 'SEASON SUMMARY'}
+                          {card.ai_blurb ? 'BEAT WRITER RECAP' : 'SEASON SUMMARY'}
                         </div>
                         <p className="wrapped-blurb">{card.ai_blurb || card.summary_blurb}</p>
                       </div>
