@@ -83,8 +83,20 @@ export default function CommishDrawer({
   myTeamName,
   onSelectMyRosterId,
   week,
+  open: controlledOpen,
+  onOpenChange,
+  onToast,
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) {
+      onOpenChange(resolved);
+    } else {
+      setInternalOpen(resolved);
+    }
+  };
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -228,6 +240,7 @@ export default function CommishDrawer({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
+      if (onToast) onToast('Copied reply to clipboard');
       setTimeout(() => setCopiedId((cur) => (cur === id ? '' : cur)), 1800);
     } catch {
       setCopiedId('');

@@ -147,7 +147,7 @@ export default function AdvisorView({
       </section>
 
       {advisorData && (
-        <div className="dashboard-grid">
+        <div className="advisor-split-grid">
           {[
             { title: 'Current Starters', list: advisorData.starters },
             { title: 'Bench Options', list: advisorData.bench },
@@ -160,7 +160,7 @@ export default function AdvisorView({
                 <div className="empty-state">No players in this group.</div>
               ) : (
                 <div className="table-wrap">
-                  <table>
+                  <table className="advisor-table">
                     <thead>
                       <tr>
                         <th>Pos</th>
@@ -179,12 +179,11 @@ export default function AdvisorView({
                             text="Projected PPG ± Career Weekly Standard Deviation across all synced active weeks."
                           />
                         </th>
-                        <th className="num">Season PPG</th>
                         <th className="num">
                           Wk Proj
                           <InfoTip
-                            label="About Weekly Projection"
-                            text="Live Sleeper weekly projection scored under your league's exact rules (automatically 0.0 for players on BYE or ruled Out/IR). Falls back to rolling PPG if weekly projections are unavailable."
+                            label="About Weekly Projection & Season Avg"
+                            text="Top number is live Sleeper weekly projection under your league's rules (0.0 on BYE or Out/IR). Sub-label shows Season PPG average."
                           />
                         </th>
                       </tr>
@@ -204,52 +203,53 @@ export default function AdvisorView({
                                 nflTeam={player.nfl_team}
                                 size="sm"
                               />
-                              <div>
-                                <button
-                                  type="button"
-                                  className="player-link-btn"
-                                  onClick={() => onSelectPlayer(player)}
-                                >
-                                  {player.name}
-                                </button>
+                              <div className="advisor-player-meta">
+                                <div className="advisor-player-title">
+                                  <button
+                                    type="button"
+                                    className="player-link-btn"
+                                    onClick={() => onSelectPlayer(player)}
+                                  >
+                                    {player.name}
+                                  </button>
+                                  {player.on_bye && (
+                                    <span
+                                      className="badge"
+                                      style={{
+                                        marginLeft: 6,
+                                        padding: '1px 6px',
+                                        fontSize: '0.68rem',
+                                        fontWeight: 800,
+                                        color: 'var(--gold)',
+                                        borderColor: 'rgba(250, 204, 21, 0.5)',
+                                        background: 'var(--gold-soft)',
+                                      }}
+                                    >
+                                      BYE
+                                    </span>
+                                  )}
+                                  {player.injury_status && (
+                                    <span
+                                      className="badge"
+                                      style={{
+                                        marginLeft: 6,
+                                        padding: '1px 5px',
+                                        fontSize: '0.7rem',
+                                        color: 'var(--danger)',
+                                        borderColor: 'var(--danger)',
+                                      }}
+                                    >
+                                      {player.injury_status}
+                                    </span>
+                                  )}
+                                </div>
                                 {player.nfl_team && (
-                                  <span className="nfl-team-tag">
-                                    {' '}
-                                    · {player.nfl_team}
+                                  <div className="nfl-team-tag">
+                                    {player.nfl_team}
                                     {player.opponent && player.opponent !== 'BYE'
                                       ? ` vs ${player.opponent}`
                                       : ''}
-                                  </span>
-                                )}
-                                {player.on_bye && (
-                                  <span
-                                    className="badge"
-                                    style={{
-                                      marginLeft: 6,
-                                      padding: '1px 6px',
-                                      fontSize: '0.68rem',
-                                      fontWeight: 800,
-                                      color: 'var(--gold)',
-                                      borderColor: 'rgba(250, 204, 21, 0.5)',
-                                      background: 'var(--gold-soft)',
-                                    }}
-                                  >
-                                    BYE
-                                  </span>
-                                )}
-                                {player.injury_status && (
-                                  <span
-                                    className="badge"
-                                    style={{
-                                      marginLeft: 6,
-                                      padding: '1px 5px',
-                                      fontSize: '0.7rem',
-                                      color: 'var(--danger)',
-                                      borderColor: 'var(--danger)',
-                                    }}
-                                  >
-                                    {player.injury_status}
-                                  </span>
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -265,13 +265,17 @@ export default function AdvisorView({
                               ? '—'
                               : `${player.floor.toFixed(1)}–${player.ceiling.toFixed(1)}`}
                           </td>
-                          <td className="num">{player.season_ppg.toFixed(1)}</td>
-                          <td
-                            className={`num ${
-                              player.on_bye || player.is_out ? 'negative' : 'player-pts'
-                            }`}
-                          >
-                            {player.projected_ppg.toFixed(1)}
+                          <td className="num">
+                            <div
+                              className={
+                                player.on_bye || player.is_out ? 'negative' : 'player-pts'
+                              }
+                            >
+                              {player.projected_ppg.toFixed(1)}
+                            </div>
+                            <div className="advisor-avg-sub">
+                              Avg {player.season_ppg.toFixed(1)}
+                            </div>
                           </td>
                         </tr>
                       ))}

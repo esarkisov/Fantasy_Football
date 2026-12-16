@@ -15,6 +15,7 @@ import SourceBar, {
 const AdvisorView = lazy(() => import('./components/AdvisorView.jsx'));
 const AnalyticsView = lazy(() => import('./components/AnalyticsView.jsx'));
 const ChampionsView = lazy(() => import('./components/ChampionsView.jsx'));
+const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal.jsx'));
 const CommishDrawer = lazy(() => import('./components/CommishDrawer.jsx'));
 const DashboardModals = lazy(() => import('./components/DashboardModals.jsx'));
 const DraftBracketsView = lazy(() => import('./components/DraftBracketsView.jsx'));
@@ -72,6 +73,7 @@ const NAV_HUBS = [
   {
     id: 'league',
     label: 'League',
+    shortLabel: 'League',
     tabs: [
       { id: 'standings', label: 'Standings & Scoring' },
       { id: 'matchups', label: 'Weekly Matchups' },
@@ -82,6 +84,7 @@ const NAV_HUBS = [
   {
     id: 'tools',
     label: 'Weekly Tools',
+    shortLabel: 'Tools',
     tabs: [
       { id: 'advisor', label: 'Start / Sit Advisor' },
       { id: 'tiers', label: 'Weekly Tiers' },
@@ -93,6 +96,7 @@ const NAV_HUBS = [
   {
     id: 'analytics',
     label: 'Analytics',
+    shortLabel: 'Analytics',
     tabs: [
       { id: 'analytics', label: 'Analytics & Luck' },
       { id: 'players', label: 'Top Players' },
@@ -102,6 +106,7 @@ const NAV_HUBS = [
   {
     id: 'lore',
     label: 'League Lore',
+    shortLabel: 'Lore',
     tabs: [
       { id: 'wrapped', label: 'Season Wrapped' },
       { id: 'rivalries', label: 'Rivalries & Awards' },
@@ -110,6 +115,48 @@ const NAV_HUBS = [
     ],
   },
 ];
+
+function HubIcon({ id }) {
+  if (id === 'league') {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+        <path d="M4 22h16" />
+        <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+      </svg>
+    );
+  }
+  if (id === 'tools') {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 20V10" />
+        <path d="M18 20V4" />
+        <path d="M6 20v-4" />
+        <circle cx="12" cy="7" r="2" />
+        <circle cx="6" cy="13" r="2" />
+        <circle cx="18" cy="4" r="2" />
+      </svg>
+    );
+  }
+  if (id === 'analytics') {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 3v18h18" />
+        <path d="m19 9-5 5-4-4-3 3" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+      <path d="M8 7h6" />
+      <path d="M8 11h8" />
+    </svg>
+  );
+}
 
 function findHubForTab(tabId) {
   for (const hub of NAV_HUBS) {
@@ -300,7 +347,62 @@ export default function App() {
       return 'dark';
     }
   });
+  const [commishOpen, setCommishOpen] = useState(false);
+  const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
+  const [leagueMenuOpen, setLeagueMenuOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+  const leagueMenuRef = useRef(null);
   const forceRefreshRef = useRef(false);
+
+  function showToast(message) {
+    if (!message) return;
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id: Date.now(), message });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2600);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Global ⌘K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Close Switch League popover on outside click or Escape
+  useEffect(() => {
+    if (!leagueMenuOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (leagueMenuRef.current && !leagueMenuRef.current.contains(e.target)) {
+        setLeagueMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setLeagueMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [leagueMenuOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -639,7 +741,7 @@ export default function App() {
           'Failed to load lineup advisor',
           controller.signal
         );
-        setAdvisorData(json);
+        setAdvisorData({ ...json, roster_id: advisorRosterId });
       } catch (err) {
         if (err.name !== 'AbortError') {
           setAdvisorError(err.message || 'Unable to load lineup advisor');
@@ -749,6 +851,7 @@ export default function App() {
     setTradeCalcData(null);
     setTradeCalcFormat(null);
     setTrendingData(null);
+    setAdvisorData(null);
   }, [source, externalSeason, leagueId]);
 
   // Restore or auto-pin "My Team" for the active league (from localStorage or Sleeper user match)
@@ -790,8 +893,11 @@ export default function App() {
     if (val != null) {
       setAdvisorRosterId(val);
       setTiersHighlightRosterId(val);
+      const picked = standings.find((t) => t.roster_id === val);
+      if (picked) showToast(`Pinned ${picked.team_name} as My Team`);
     } else {
       setTiersHighlightRosterId(null);
+      showToast('Unpinned My Team');
     }
     try {
       if (val != null) {
@@ -1113,12 +1219,16 @@ export default function App() {
   }, [activeTab, source, isSleeper, externalSeason, leagueId, hasActiveLeague, playerScope, playerWeek, refreshTick]);
 
   useEffect(() => {
-    if (activeTab !== 'matchups' || !hasActiveLeague) return;
+    if (!hasActiveLeague) return;
+    const needForStandingsBanner = activeTab === 'standings' && myRosterId != null;
+    if (activeTab !== 'matchups' && !needForStandingsBanner) return;
     const controller = new AbortController();
 
     async function loadMatchups() {
-      setMatchupsLoading(true);
-      setError('');
+      if (activeTab === 'matchups') {
+        setMatchupsLoading(true);
+        setError('');
+      }
       try {
         const json = await fetchApi(
           `/api/matchups/${selectedWeek}${sourceQueryString()}`,
@@ -1127,17 +1237,40 @@ export default function App() {
         );
         setMatchupsData(json);
       } catch (err) {
-        if (err.name !== 'AbortError') {
+        if (err.name !== 'AbortError' && activeTab === 'matchups') {
           setError(err.message || 'Unable to load matchups');
         }
       } finally {
-        if (!controller.signal.aborted) setMatchupsLoading(false);
+        if (!controller.signal.aborted && activeTab === 'matchups') {
+          setMatchupsLoading(false);
+        }
       }
     }
 
     loadMatchups();
     return () => controller.abort();
-  }, [activeTab, selectedWeek, source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
+  }, [activeTab, myRosterId, selectedWeek, source, externalSeason, leagueId, hasActiveLeague, refreshTick]);
+
+  // Silently fetch advisor alerts for pinned team on Standings so BYE/OUT warnings appear immediately
+  useEffect(() => {
+    if (activeTab !== 'standings' || !isSleeper || !hasActiveLeague || myRosterId == null) return;
+    if (advisorData && advisorData.roster_id === myRosterId) return;
+    const controller = new AbortController();
+
+    fetchApi(
+      `/api/advisor/${myRosterId}?league_id=${encodeURIComponent(leagueId)}`,
+      'Prefetch advisor alerts',
+      controller.signal
+    )
+      .then((json) => {
+        if (!controller.signal.aborted) {
+          setAdvisorData({ ...json, roster_id: myRosterId });
+        }
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [activeTab, isSleeper, hasActiveLeague, myRosterId, leagueId, refreshTick]);
 
   useEffect(() => {
     forceRefreshRef.current = false;
@@ -1214,6 +1347,7 @@ export default function App() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to sync past seasons');
       setRefreshTick((t) => t + 1);
+      showToast('Past seasons synced');
     } catch (err) {
       setTopPlayersError(err.message || 'Failed to sync past seasons');
     } finally {
@@ -1244,6 +1378,83 @@ export default function App() {
       dir: prev.key === key && prev.dir === 'desc' ? 'asc' : key === 'rank' ? 'asc' : 'desc',
     }));
   }
+
+  const visibleHubs = useMemo(
+    () =>
+      NAV_HUBS.map((hub) => ({
+        ...hub,
+        tabs: hub.tabs.filter((t) => activeSourceCfg.supportedTabs.has(t.id)),
+      })).filter((hub) => hub.tabs.length > 0),
+    [activeSourceCfg]
+  );
+
+  const flatVisibleTabs = useMemo(
+    () =>
+      visibleHubs.flatMap((hub) =>
+        hub.tabs.map((tab) => ({ ...tab, hubId: hub.id, hubLabel: hub.label }))
+      ),
+    [visibleHubs]
+  );
+
+  const myMatchup = useMemo(() => {
+    if (myRosterId == null || !matchupsData?.matchups?.length) return null;
+    for (const m of matchupsData.matchups) {
+      const mine = (m.teams || []).find((t) => t.roster_id === myRosterId);
+      if (mine) {
+        const opp = (m.teams || []).find((t) => t.roster_id !== myRosterId) || null;
+        const myPoints = Number(mine.points ?? 0);
+        const oppPoints = Number(opp?.points ?? 0);
+        return {
+          week: matchupsData.week || selectedWeek,
+          opponent: opp,
+          myPoints,
+          oppPoints,
+          hasScores: myPoints > 0 || oppPoints > 0,
+          myProj: mine.projected_points ?? null,
+          oppProj: opp?.projected_points ?? null,
+        };
+      }
+    }
+    return null;
+  }, [myRosterId, matchupsData, selectedWeek]);
+
+  const myAdvisorAlerts = useMemo(() => {
+    if (myRosterId == null || !advisorData?.starters?.length) return [];
+    if (advisorData.roster_id != null && advisorData.roster_id !== myRosterId) return [];
+    return advisorData.starters
+      .filter((p) => p.on_bye || p.is_out)
+      .map((p) => ({
+        player_id: p.player_id,
+        name: p.name,
+        reason: p.on_bye ? 'BYE' : p.injury_status || 'OUT',
+      }));
+  }, [myRosterId, advisorData]);
+
+  function handleForceRefresh() {
+    forceRefreshRef.current = true;
+    setRefreshTick((t) => t + 1);
+    showToast('Refreshing live league data...');
+  }
+
+  function handleToggleTheme() {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      showToast(`Switched to ${next === 'light' ? 'Light' : 'Dark'} Mode`);
+      return next;
+    });
+  }
+
+  function handleSelectHub(hub) {
+    const remembered = lastTabByHub[hub.id];
+    const nextTab =
+      remembered && hub.tabs.some((t) => t.id === remembered)
+        ? remembered
+        : hub.tabs[0].id;
+    setActiveTab(nextTab);
+  }
+
+  const currentHubId = activeTab === 'faq' ? null : findHubForTab(activeTab);
+  const activeHub = visibleHubs.find((h) => h.id === currentHubId) || visibleHubs[0];
 
   return (
     <div className="app-shell">
@@ -1282,36 +1493,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="controls">
-          <button
-            type="button"
-            className={isHomeView ? 'btn btn-secondary' : 'btn'}
-            onClick={goHome}
-            title="Back to Home (Sleeper Redraft Standings)"
-          >
-            Home
-          </button>
-          <select
-            value={source}
-            onChange={(e) => handleChangeSource(e.target.value)}
-            aria-label="Select Fantasy Source"
-          >
-            {FANTASY_SOURCES.map((s) => (
-              <option key={s.id} value={s.id}>
-                Source: {s.label}
-              </option>
-            ))}
-          </select>
-          {isSleeper && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setSleeperLookupOpen(true)}
-              title="Look up any Sleeper username to switch leagues and auto-pin your team"
-            >
-              Find My Leagues
-            </button>
-          )}
+        <div className="controls topbar-controls">
           {standings.length > 0 && (
             <select
               className="my-team-select"
@@ -1333,14 +1515,20 @@ export default function App() {
               <button
                 type="button"
                 className={`tab ${leagueId === DEFAULT_LEAGUE_ID ? 'active' : ''}`}
-                onClick={() => setLeagueId(DEFAULT_LEAGUE_ID)}
+                onClick={() => {
+                  setLeagueId(DEFAULT_LEAGUE_ID);
+                  showToast('Switched to Redraft');
+                }}
               >
                 Redraft
               </button>
               <button
                 type="button"
                 className={`tab ${leagueId === dynastyLeagueId ? 'active' : ''}`}
-                onClick={() => setLeagueId(dynastyLeagueId)}
+                onClick={() => {
+                  setLeagueId(dynastyLeagueId);
+                  showToast('Switched to Dynasty');
+                }}
               >
                 Dynasty
               </button>
@@ -1359,35 +1547,148 @@ export default function App() {
               ))}
             </select>
           )}
+
           <button
-            className="btn btn-secondary"
             type="button"
-            onClick={() => {
-              forceRefreshRef.current = true;
-              setRefreshTick((t) => t + 1);
-            }}
-            disabled={loading || matchupsLoading || !hasActiveLeague}
+            className="btn btn-secondary cmd-k-trigger"
+            onClick={() => setCmdPaletteOpen(true)}
+            title="Quick Search (⌘K or Ctrl+K)"
+            aria-label="Quick Search"
           >
-            Refresh
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <span className="cmd-k-label">Search</span>
+            <kbd className="cmd-kbd">⌘K</kbd>
           </button>
-          <button
-            className={`btn ${activeTab === 'faq' ? '' : 'btn-secondary'}`}
-            type="button"
-            onClick={() => setActiveTab((prev) => (prev === 'faq' ? 'standings' : 'faq'))}
-            aria-label="FAQ and Metric Glossary"
-            title="FAQ & Metric Glossary"
-          >
-            FAQ
-          </button>
-          <button
-            className="btn btn-secondary theme-toggle"
-            type="button"
-            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          >
-            {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
-          </button>
+
+          <div className="league-menu-wrap" ref={leagueMenuRef}>
+            <button
+              type="button"
+              className={`btn btn-secondary league-menu-btn ${leagueMenuOpen ? 'open' : ''}`}
+              onClick={() => setLeagueMenuOpen((prev) => !prev)}
+              aria-expanded={leagueMenuOpen}
+              aria-haspopup="menu"
+              title="Switch fantasy platform or look up Sleeper leagues"
+            >
+              <span>Switch League</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            {leagueMenuOpen && (
+              <div className="league-popover" role="menu">
+                <div className="league-popover-section">
+                  <label htmlFor="topbar-source-select" className="league-popover-label">
+                    Platform / Archive
+                  </label>
+                  <select
+                    id="topbar-source-select"
+                    value={source}
+                    onChange={(e) => {
+                      handleChangeSource(e.target.value);
+                      setLeagueMenuOpen(false);
+                    }}
+                    aria-label="Select Fantasy Source"
+                  >
+                    {FANTASY_SOURCES.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {isSleeper && (
+                  <button
+                    type="button"
+                    className="btn league-popover-action"
+                    onClick={() => {
+                      setLeagueMenuOpen(false);
+                      setSleeperLookupOpen(true);
+                    }}
+                  >
+                    Find My Sleeper Leagues
+                  </button>
+                )}
+                {!isHomeView && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary league-popover-action"
+                    onClick={() => {
+                      setLeagueMenuOpen(false);
+                      goHome();
+                    }}
+                  >
+                    Back to Default League
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="topbar-icon-group">
+            <button
+              className="btn btn-secondary btn-icon"
+              type="button"
+              onClick={handleForceRefresh}
+              disabled={loading || matchupsLoading || !hasActiveLeague}
+              aria-label="Refresh live data"
+              title="Refresh live data"
+            >
+              <svg
+                className={loading || matchupsLoading ? 'spin-icon' : ''}
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                <path d="M16 16h5v5" />
+              </svg>
+            </button>
+            <button
+              className={`btn btn-compact-faq ${activeTab === 'faq' ? '' : 'btn-secondary'}`}
+              type="button"
+              onClick={() => setActiveTab((prev) => (prev === 'faq' ? 'standings' : 'faq'))}
+              aria-label="FAQ and Metric Glossary"
+              title="FAQ & Metric Glossary"
+            >
+              FAQ
+            </button>
+            <button
+              className="btn btn-secondary btn-icon"
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            >
+              {theme === 'dark' ? (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2" />
+                  <path d="M12 20v2" />
+                  <path d="m4.93 4.93 1.41 1.41" />
+                  <path d="m17.66 17.66 1.41 1.41" />
+                  <path d="M2 12h2" />
+                  <path d="M20 12h2" />
+                  <path d="m6.34 17.66-1.41 1.41" />
+                  <path d="m19.07 4.93-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                </svg>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1411,61 +1712,45 @@ export default function App() {
 
       {error && <div className="error-banner">{error}</div>}
 
-      {(() => {
-        const visibleHubs = NAV_HUBS.map((hub) => ({
-          ...hub,
-          tabs: hub.tabs.filter((t) => activeSourceCfg.supportedTabs.has(t.id)),
-        })).filter((hub) => hub.tabs.length > 0);
-        const currentHubId = activeTab === 'faq' ? null : findHubForTab(activeTab);
-        const activeHub = visibleHubs.find((h) => h.id === currentHubId) || visibleHubs[0];
-        return (
-          <nav className="nav-grouped" aria-label="Primary Navigation">
-            <div className="nav-hub-bar" role="tablist">
-              {visibleHubs.map((hub) => {
-                const isSelected = currentHubId === hub.id;
-                return (
-                  <button
-                    key={hub.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    className={`nav-hub-btn ${isSelected ? 'active' : ''}`}
-                    onClick={() => {
-                      const remembered = lastTabByHub[hub.id];
-                      const nextTab =
-                        remembered && hub.tabs.some((t) => t.id === remembered)
-                          ? remembered
-                          : hub.tabs[0].id;
-                      setActiveTab(nextTab);
-                    }}
-                  >
-                    {hub.label}
-                  </button>
-                );
-              })}
-            </div>
-            {activeTab !== 'faq' && activeHub && activeHub.tabs.length > 0 && (
-              <div className="nav-sub-bar" role="tablist" aria-label={`${activeHub.label} views`}>
-                {activeHub.tabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === tab.id}
-                    className={`nav-sub-pill ${activeTab === tab.id ? 'active' : ''}`}
-                    onClick={() => {
-                      setLastTabByHub((prev) => ({ ...prev, [activeHub.id]: tab.id }));
-                      setActiveTab(tab.id);
-                    }}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </nav>
-        );
-      })()}
+      <nav className="nav-grouped" aria-label="Primary Navigation">
+        <div className="nav-hub-bar" role="tablist">
+          {visibleHubs.map((hub) => {
+            const isSelected = currentHubId === hub.id;
+            return (
+              <button
+                key={hub.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                className={`nav-hub-btn ${isSelected ? 'active' : ''}`}
+                onClick={() => handleSelectHub(hub)}
+              >
+                <HubIcon id={hub.id} />
+                <span>{hub.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        {activeTab !== 'faq' && activeHub && activeHub.tabs.length > 0 && (
+          <div className="nav-sub-bar" role="tablist" aria-label={`${activeHub.label} views`}>
+            {activeHub.tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`nav-sub-pill ${activeTab === tab.id ? 'active' : ''}`}
+                onClick={() => {
+                  setLastTabByHub((prev) => ({ ...prev, [activeHub.id]: tab.id }));
+                  setActiveTab(tab.id);
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </nav>
 
       {kpis && activeTab === 'standings' && (
         <section className="kpi-grid">
@@ -1543,10 +1828,22 @@ export default function App() {
           playoffsLoading={playoffsLoading}
           myRosterId={myRosterId}
           maxPoints={maxPoints}
+          sortBy={sortBy}
+          myMatchup={myMatchup}
+          myAdvisorAlerts={myAdvisorAlerts}
+          selectedWeek={selectedWeek}
           onSort={handleSort}
           onSelectTeam={setSelectedTeam}
           onOpenRecap={() => setRecapModalOpen(true)}
           onOpenPlayers={() => setActiveTab('players')}
+          onOpenAdvisor={() => {
+            if (myRosterId != null) setAdvisorRosterId(myRosterId);
+            setActiveTab('advisor');
+          }}
+          onOpenTradeCalc={() => setActiveTab('trade-calc')}
+          onOpenCommish={() => setCommishOpen(true)}
+          onOpenMatchups={() => setActiveTab('matchups')}
+          onToast={showToast}
         />
       ) : activeTab === 'matchups' ? (
         <Suspense fallback={<SkeletonCard title="Loading Weekly Matchups..." rows={6} />}>
@@ -1860,6 +2157,34 @@ export default function App() {
           />
         )}
 
+        {cmdPaletteOpen && (
+          <CommandPaletteModal
+            open={cmdPaletteOpen}
+            onClose={() => setCmdPaletteOpen(false)}
+            tabs={flatVisibleTabs}
+            standings={standings}
+            topPlayersData={topPlayersData}
+            isSleeper={isSleeper}
+            theme={theme}
+            onNavigateTab={(tabId) => setActiveTab(tabId)}
+            onSelectTeam={(team) => setSelectedTeam(team)}
+            onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onOpenCommish={() => setCommishOpen(true)}
+            onOpenRecap={() => setRecapModalOpen(true)}
+            onOpenSleeperLookup={() => setSleeperLookupOpen(true)}
+            onToggleTheme={handleToggleTheme}
+            onRefresh={handleForceRefresh}
+            onSwitchRedraft={() => {
+              setLeagueId(DEFAULT_LEAGUE_ID);
+              showToast('Switched to Redraft');
+            }}
+            onSwitchDynasty={() => {
+              setLeagueId(dynastyLeagueId);
+              showToast('Switched to Dynasty');
+            }}
+          />
+        )}
+
         <CommishDrawer
           source={source}
           leagueId={leagueId}
@@ -1873,8 +2198,36 @@ export default function App() {
           }
           onSelectMyRosterId={handleChangeMyRosterId}
           week={league?.current_week || selectedWeek}
+          open={commishOpen}
+          onOpenChange={setCommishOpen}
+          onToast={showToast}
         />
       </Suspense>
+
+      <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
+        {visibleHubs.map((hub) => {
+          const isSelected = currentHubId === hub.id;
+          return (
+            <button
+              key={hub.id}
+              type="button"
+              className={`mobile-bottom-btn ${isSelected ? 'active' : ''}`}
+              aria-current={isSelected ? 'page' : undefined}
+              onClick={() => handleSelectHub(hub)}
+            >
+              <HubIcon id={hub.id} />
+              <span>{hub.shortLabel || hub.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {toast && (
+        <div className="toast-banner" role="status" aria-live="polite" key={toast.id}>
+          <span className="toast-dot" aria-hidden="true" />
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }
