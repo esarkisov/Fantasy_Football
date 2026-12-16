@@ -1922,6 +1922,14 @@ class AdvancedAnalyticsTests(unittest.TestCase):
 
     def setUp(self):
         import analytics
+        import sleeper_client
+        import storage
+
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._prev_db = os.environ.get("SNAPSHOT_DB_PATH")
+        os.environ["SNAPSHOT_DB_PATH"] = os.path.join(self._tmpdir.name, "test_adv.db")
+        storage.init_db()
+        sleeper_client._players_mem_cache.clear()
         self.analytics = analytics
         self.standings = [
             {"roster_id": 1, "team_name": "Alpha", "display_name": "A", "avatar_url": None, "rank": 1, "wins": 2, "losses": 1, "ties": 0, "fpts": 390.0},
@@ -1962,6 +1970,37 @@ class AdvancedAnalyticsTests(unittest.TestCase):
                 {"roster_id": 4, "matchup_id": 2, "points": 0.0},
             ],
         }
+
+    def tearDown(self):
+        import sleeper_client
+
+        sleeper_client._players_mem_cache.clear()
+        if self._prev_db is None:
+            os.environ.pop("SNAPSHOT_DB_PATH", None)
+        else:
+            os.environ["SNAPSHOT_DB_PATH"] = self._prev_db
+        self._tmpdir.cleanup()
+
+    def test_get_nfl_players_map_refreshes_corrupted_tiny_cache_outside_testing(self):
+        import sleeper_client
+        import storage
+
+        # Seed a corrupted 2-player cache (e.g. from accidental test pollution)
+        storage.save_cached_players({
+            "p1": {"name": "Star QB", "position": "QB", "team": "BUF", "age": 26},
+            "p2": {"name": "Bench RB", "position": "RB", "team": "KC", "age": 24},
+        })
+        sleeper_client._players_mem_cache.clear()
+
+        full_mock = {
+            str(i): {"full_name": f"Player {i}", "position": "WR", "team": "SF", "age": 25}
+            for i in range(600)
+        }
+        with patch.object(sleeper_client, "sleeper_get", return_value=full_mock) as mock_fetch:
+            players = sleeper_client.get_nfl_players_map()
+        mock_fetch.assert_called_once_with("/players/nfl")
+        self.assertEqual(len(players), 600)
+        self.assertEqual(players["10"]["name"], "Player 10")
 
     def test_power_rankings_positional_consistency_and_sos_leverage(self):
         pr = self.analytics.compute_power_rankings(self.standings, self.weekly_data, completed_weeks=3)

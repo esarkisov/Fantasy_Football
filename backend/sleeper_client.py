@@ -642,17 +642,26 @@ def fetch_league_weekly_matchups(league_id: str, max_week: int) -> dict[int, lis
     return fetch_weeks_matchups(league_id, list(range(1, max(1, max_week) + 1)))
 
 
+MIN_VALID_NFL_PLAYERS = 500
+
+
 def get_nfl_players_map() -> dict[str, dict]:
     """Return trimmed NFL player metadata, cached in memory (6h) and SQLite (24h)."""
+    is_testing = bool(has_app_context() and current_app.config.get("TESTING"))
+    min_expected = 1 if is_testing else MIN_VALID_NFL_PLAYERS
     db_key = storage.get_db_path()
     now = time.monotonic()
     with _players_mem_lock:
         mem_entry = _players_mem_cache.get(db_key)
-        if mem_entry is not None and now < mem_entry[0]:
+        if mem_entry is not None and now < mem_entry[0] and len(mem_entry[1]) >= min_expected:
             return mem_entry[1]
 
     cached = storage.get_cached_players(max_age_hours=24.0)
-    if cached is not None and (not cached or any("age" in v for v in cached.values())):
+    if (
+        cached is not None
+        and len(cached) >= min_expected
+        and any("age" in v for v in cached.values())
+    ):
         with _players_mem_lock:
             _players_mem_cache[db_key] = (now + PLAYERS_MEM_CACHE_TTL_SECONDS, cached)
         return cached
