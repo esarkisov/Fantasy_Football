@@ -80,14 +80,29 @@ SECURITY_CSP = (
 class _SlidingWindowRateLimiter:
     """Lightweight thread-safe in-memory sliding-window rate limiter."""
 
+    SWEEP_INTERVAL_SECONDS = 60.0
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._max_window = 0.0
+        self._last_sweep = time.monotonic()
+
+    def _sweep_locked(self, now: float) -> None:
+        """Drop buckets whose newest hit is older than the longest window (bounds memory)."""
+        cutoff = now - self._max_window
+        stale = [k for k, q in self._buckets.items() if not q or q[-1] <= cutoff]
+        for k in stale:
+            del self._buckets[k]
+        self._last_sweep = now
 
     def check(self, key: str, limit: int, window_seconds: float) -> tuple[bool, int]:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            self._max_window = max(self._max_window, window_seconds)
+            if now - self._last_sweep >= self.SWEEP_INTERVAL_SECONDS:
+                self._sweep_locked(now)
             q = self._buckets[key]
             while q and q[0] <= cutoff:
                 q.popleft()
@@ -164,10 +179,26 @@ def _cache_enabled() -> bool:
     return True
 
 
+_NON_LEAGUE_CACHE_PATHS = frozenset({
+    "/api/espn-archive",
+    "/api/user-leagues",
+    "/api/root-and-boo",
+})
+
+
 def _build_cache_key() -> str:
-    params = sorted(
-        (k, v) for k, v in request.args.items() if k not in ("refresh", "refresh_ai", "_")
-    )
+    params_dict = {
+        k: v for k, v in request.args.items() if k not in ("refresh", "refresh_ai", "_")
+    }
+    source = (params_dict.get("source") or "sleeper").strip().lower()
+    if (
+        source == "sleeper"
+        and "league_id" not in params_dict
+        and request.path not in _NON_LEAGUE_CACHE_PATHS
+        and DEFAULT_LEAGUE_ID
+    ):
+        params_dict["league_id"] = str(DEFAULT_LEAGUE_ID)
+    params = sorted(params_dict.items())
     return f"{request.path}?{urlencode(params)}"
 
 
@@ -179,17 +210,25 @@ def _has_private_auth() -> bool:
 
 
 def _client_ip() -> str:
-    """Resolve client IP from the rightmost trusted proxy hop (prevents X-Forwarded-For spoofing)."""
+    """Resolve client IP from the rightmost trusted proxy hop (prevents X-Forwarded-For spoofing).
+
+    TRUSTED_PROXY_HOPS = number of reverse proxies in front of the app (1 on Render).
+    Set it to 0 when running without a proxy so X-Forwarded-For is ignored entirely.
+    """
+    fallback = request.remote_addr or "unknown"
+    try:
+        hops = max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "1")))
+    except ValueError:
+        hops = 1
+    if hops == 0:
+        return fallback
     raw_xff = request.headers.get("X-Forwarded-For") or ""
     parts = [p.strip() for p in raw_xff.split(",") if p.strip()]
-    if parts:
-        try:
-            hops = max(1, int(os.getenv("TRUSTED_PROXY_HOPS", "1")))
-        except ValueError:
-            hops = 1
-        idx = max(0, len(parts) - hops)
-        return parts[idx]
-    return request.remote_addr or "unknown"
+    # Fewer entries than trusted proxies means the header didn't come through our
+    # proxy chain, so none of it can be trusted.
+    if len(parts) < hops:
+        return fallback
+    return parts[len(parts) - hops]
 
 
 def _rate_limit_enabled() -> bool:
@@ -280,6 +319,7 @@ def store_response_cache(response):
         and request.path not in READ_ONLY_POST_PATHS
         and 200 <= response.status_code < 300
         and _cache_enabled()
+        and not getattr(g, "cache_invalidated", False)
     ):
         lid = (request.args.get("league_id") or "").strip()
         if lid:

@@ -373,7 +373,16 @@ class BackendAppTests(unittest.TestCase):
             return make_mock_response(SAMPLE_LEAGUE)
 
         mock_get.side_effect = side_effect
-        post_res = self.client.post("/api/snapshots")
+        # Admin-only: disabled without ADMIN_TOKEN, 401 with a wrong/missing token
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ADMIN_TOKEN", None)
+            self.assertEqual(self.client.post("/api/snapshots").status_code, 403)
+        with patch.dict(os.environ, {"ADMIN_TOKEN": "s3cret"}):
+            self.assertEqual(self.client.post("/api/snapshots").status_code, 401)
+            self.assertEqual(
+                self.client.post("/api/snapshots", headers={"X-Admin-Token": "wrong"}).status_code, 401
+            )
+            post_res = self.client.post("/api/snapshots", headers={"X-Admin-Token": "s3cret"})
         self.assertEqual(post_res.status_code, 201)
         self.assertIn("snapshot", post_res.get_json())
 
@@ -764,10 +773,21 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(career["seasons"][0]["season"], "2026")
         self.assertEqual(career["seasons"][1]["season"], "2025")
 
-        # Explicit sync endpoint refreshes all linked seasons
+        # Public sync (UI button) does NOT force re-fetching already-stored completed seasons
+        fetches_before = prev_matchup_fetches
         sync_res = self.client.post("/api/player-stats/sync")
         self.assertEqual(sync_res.status_code, 200)
-        self.assertEqual(prev_matchup_fetches, 4)
+        self.assertFalse(sync_res.get_json()["forced"])
+        public_fetches = prev_matchup_fetches - fetches_before
+
+        # Admin sync forces a full refresh of all linked seasons
+        with patch.dict(os.environ, {"ADMIN_TOKEN": "s3cret"}):
+            admin_res = self.client.post("/api/player-stats/sync", headers={"X-Admin-Token": "s3cret"})
+        self.assertEqual(admin_res.status_code, 200)
+        self.assertTrue(admin_res.get_json()["forced"])
+        admin_fetches = prev_matchup_fetches - fetches_before - public_fetches
+        self.assertEqual(admin_fetches, 2)
+        self.assertLess(public_fetches, admin_fetches)
 
     @patch("app.http_session.get")
     def test_trades_waivers_advisor_and_rivalries_awards(self, mock_get):
@@ -2843,6 +2863,14 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         bad_resp = client.post("/api/commish", json={"message": "   "})
         self.assertEqual(bad_resp.status_code, 400)
 
+        # Non-Sleeper sources enforce the same 2000-2035 season range as other endpoints
+        bad_season = client.post(
+            "/api/commish",
+            json={"message": "Who won?", "source": "archive", "league_id": "384444", "season": "1999"},
+        )
+        self.assertEqual(bad_season.status_code, 400)
+        self.assertIn("between 2000 and 2035", bad_season.get_json()["error"])
+
         # Standings query falls back cleanly when no LLM API key is set
         ok_resp = client.post(
             "/api/commish",
@@ -2853,6 +2881,19 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(body["source"], "deterministic")
         self.assertIn("Gridiron Legends", body["reply"])
         self.assertIn("Alice", body["reply"])
+
+        # Playoff questions must enrich the context with simulated playoff odds
+        with patch("analytics.ask_the_commish", return_value={"reply": "ok", "source": "test"}) as mock_ask:
+            odds_resp = client.post(
+                "/api/commish",
+                json={"message": "What are my playoff odds?", "league_id": "123456", "roster_id": 1},
+            )
+        self.assertEqual(odds_resp.status_code, 200)
+        ctx = mock_ask.call_args.kwargs["league_context"]
+        self.assertIn("playoff_odds", ctx)
+        self.assertTrue(ctx["playoff_odds"])
+        self.assertIn("first_seed_pct", ctx["playoff_odds"][0])
+        self.assertIsNotNone(ctx["playoff_odds"][0]["first_seed_pct"])
 
     @patch("analytics.commish.requests.post")
     @patch("analytics.commish.resolve_llm_config", return_value={"provider": "gemini", "api_key": "fake-key", "model": "gemini-2.5-flash"})
@@ -2892,6 +2933,32 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         ):
             self.assertEqual(app_mod._client_ip(), "198.51.100.42")
 
+        # 2b. TRUSTED_PROXY_HOPS=0 ignores XFF entirely; too-short XFF chains fall back to REMOTE_ADDR
+        with patch.dict(os.environ, {"TRUSTED_PROXY_HOPS": "0"}):
+            with app_mod.app.test_request_context(
+                "/api/commish",
+                headers={"X-Forwarded-For": "1.2.3.4"},
+                environ_base={"REMOTE_ADDR": "10.0.0.1"},
+            ):
+                self.assertEqual(app_mod._client_ip(), "10.0.0.1")
+        with patch.dict(os.environ, {"TRUSTED_PROXY_HOPS": "2"}):
+            with app_mod.app.test_request_context(
+                "/api/commish",
+                headers={"X-Forwarded-For": "1.2.3.4"},
+                environ_base={"REMOTE_ADDR": "10.0.0.1"},
+            ):
+                self.assertEqual(app_mod._client_ip(), "10.0.0.1")
+
+        # 2c. Rate limiter prunes idle buckets so memory doesn't grow per unique IP
+        with patch("app.time.monotonic", return_value=1000.0):
+            limiter = app_mod._SlidingWindowRateLimiter()
+            for i in range(50):
+                limiter.check(f"ip-{i}", limit=5, window_seconds=60)
+        self.assertEqual(len(limiter._buckets), 50)
+        with patch("app.time.monotonic", return_value=1000.0 + 120):
+            limiter.check("fresh", limit=5, window_seconds=60)
+        self.assertEqual(list(limiter._buckets.keys()), ["fresh"])
+
         # 3. Upstream LLM failures log a warning and still fall back cleanly
         with self.assertLogs("analytics.commish", level="WARNING") as cm:
             res = ask_the_commish(
@@ -2923,6 +2990,70 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(body["source"], "deterministic")
         self.assertIn("reply", body)
         self.assertTrue(len(body["reply"]) > 10)
+
+    def test_cache_key_default_league_commish_ppg_fallback_and_history_alternation(self):
+        import app as app_mod
+        import commish_context
+        from analytics.commish import _sanitize_history
+
+        # 1. Default-league GET without ?league_id= normalizes DEFAULT_LEAGUE_ID into cache key
+        with app_mod.app.test_request_context("/api/standings"):
+            key_default = app_mod._build_cache_key()
+        with app_mod.app.test_request_context(f"/api/standings?league_id={app_mod.DEFAULT_LEAGUE_ID}"):
+            key_explicit = app_mod._build_cache_key()
+        self.assertEqual(key_default, key_explicit)
+        self.assertIn(str(app_mod.DEFAULT_LEAGUE_ID), key_default)
+
+        # 2. _sanitize_history drops leading assistant, merges consecutive same-role turns, ends on assistant
+        messy_history = [
+            {"role": "assistant", "content": "stale greeting"},
+            {"role": "user", "content": "First question"},
+            {"role": "user", "content": "Retried question"},
+            {"role": "assistant", "content": "Answer 1"},
+            {"role": "assistant", "content": "Extra note"},
+            {"role": "user", "content": "Unanswered retry"},
+        ]
+        cleaned = _sanitize_history(messy_history)
+        self.assertEqual(len(cleaned), 2)
+        self.assertEqual(cleaned[0]["role"], "user")
+        self.assertIn("Retried question", cleaned[0]["content"])
+        self.assertEqual(cleaned[1]["role"], "assistant")
+        self.assertIn("Extra note", cleaned[1]["content"])
+
+        # 3. _build_commish_roster_snapshot falls back to rolling PPG when Sleeper weekly projection missing
+        fake_stats = {
+            "p_active": {"2026": [{"week": 1, "points": 16.0, "started": True}, {"week": 2, "points": 14.0, "started": True}]},
+            "p_bye": {"2026": [{"week": 1, "points": 18.0, "started": True}]},
+        }
+        with app_mod.app.app_context():
+            prev_testing = app_mod.app.config.get("TESTING")
+            app_mod.app.config["TESTING"] = False
+            try:
+                with patch("commish_context.storage.get_multi_season_player_stats", return_value=fake_stats):
+                    snap = commish_context._build_commish_roster_snapshot(
+                        league={"roster_positions": ["WR", "TE"], "scoring_settings": {}},
+                        league_id="123456",
+                        season_str="2026",
+                        target_week=14,
+                        roster_id=1,
+                        teams_by_roster={1: {"display_name": "Alice", "team_name": "Alpha", "wins": 8, "losses": 5}},
+                        matchups_raw=[{"roster_id": 1, "starters": ["p_active", "p_bye"], "players": ["p_active", "p_bye"]}],
+                        raw_rosters=[{"roster_id": 1, "starters": ["p_active", "p_bye"], "players": ["p_active", "p_bye"]}],
+                        players_map={
+                            "p_active": {"name": "Active WR", "position": "WR", "team": "HOU"},
+                            "p_bye": {"name": "Bye TE", "position": "TE", "team": "ARI"},
+                        },
+                        sched_bundle={"projections": {}, "opponents": {"HOU": "WAS"}, "bye_teams": {"ARI"}, "bye_player_ids": set()},
+                        pos_tiers={},
+                        flex_tiers={},
+                    )
+            finally:
+                app_mod.app.config["TESTING"] = prev_testing
+
+        starters_by_name = {p["name"]: p for p in snap["starters"]}
+        self.assertGreater(starters_by_name["Active WR"]["proj"], 10.0)
+        self.assertEqual(starters_by_name["Bye TE"]["proj"], 0.0)
+        self.assertTrue(starters_by_name["Bye TE"]["on_bye"])
 
 
 if __name__ == "__main__":

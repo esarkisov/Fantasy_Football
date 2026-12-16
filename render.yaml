@@ -15,6 +15,10 @@ services:
         value: /var/data/sleeper.db
       - key: RUN_SNAPSHOT_WORKER_ON_IMPORT
         value: "true"
+      # Secret for admin-only endpoints (POST /api/snapshots, forced player-stats re-sync).
+      # Set the value in the Render dashboard; leaving it unset disables those endpoints.
+      - key: ADMIN_TOKEN
+        sync: false
     disk:
       name: sleeper-data
       mountPath: /var/data

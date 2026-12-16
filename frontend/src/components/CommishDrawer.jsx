@@ -91,12 +91,29 @@ export default function CommishDrawer({
 
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  const abortRef = useRef(null);
 
-  // Clear thread when switching leagues or platforms so context never mixes
+  // Abort any in-flight request and clear thread when switching leagues or platforms
   useEffect(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
     setMessages([]);
     setError('');
+    setSending(false);
   }, [source, leagueId, season]);
+
+  // Abort any in-flight request on unmount
+  useEffect(
+    () => () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (open && inputRef.current) {
@@ -151,6 +168,12 @@ export default function CommishDrawer({
       content: m.content,
     }));
 
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setError('');
@@ -159,6 +182,7 @@ export default function CommishDrawer({
     try {
       const resp = await fetch('/api/commish', {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...(sourceHeaders || {}),
@@ -177,6 +201,7 @@ export default function CommishDrawer({
       if (!resp.ok) {
         throw new Error(json.error || `Request failed (${resp.status})`);
       }
+      if (controller.signal.aborted) return;
       setMessages((prev) => [
         ...prev,
         {
@@ -187,9 +212,13 @@ export default function CommishDrawer({
         },
       ]);
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setError(err.message || 'Could not reach The Commish right now.');
     } finally {
-      setSending(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setSending(false);
+      }
     }
   }
 
@@ -249,8 +278,13 @@ export default function CommishDrawer({
                     type="button"
                     className="btn btn-secondary btn-xs"
                     onClick={() => {
+                      if (abortRef.current) {
+                        abortRef.current.abort();
+                        abortRef.current = null;
+                      }
                       setMessages([]);
                       setError('');
+                      setSending(false);
                     }}
                   >
                     Clear

@@ -8,6 +8,7 @@ import analytics
 import borischen_client
 import fantasycalc_client
 import providers
+import storage
 from data_processing import run_playoff_simulation
 from sleeper_client import (
     SleeperAPIError,
@@ -26,6 +27,8 @@ from sleeper_client import (
 
 def _build_commish_roster_snapshot(
     league: dict,
+    league_id: str,
+    season_str: str,
     target_week: int,
     roster_id: int,
     teams_by_roster: dict[int, dict],
@@ -66,6 +69,19 @@ def _build_commish_roster_snapshot(
     scoring_settings = league.get("scoring_settings") or {}
     out_statuses = {"Out", "IR", "Injured Reserve", "PUP", "Suspended", "Sus", "COV"}
 
+    # Load stored player weekly stats so healthy players missing Sleeper weekly projections
+    # fall back cleanly to rolling PPG instead of showing 0.0.
+    roster_pids = list(dict.fromkeys(starter_ids + bench_ids))
+    stored_stats: dict[str, dict[str, list[dict]]] = {}
+    if roster_pids and not current_app.config.get("TESTING"):
+        try:
+            stored_stats = storage.get_multi_season_player_stats(
+                league_ids=[str(league_id)],
+                player_ids=roster_pids,
+            )
+        except Exception:  # noqa: BLE001
+            current_app.logger.warning("Commish fallback PPG lookup failed", exc_info=True)
+
     player_records: dict[str, dict] = {}
     for pid in starter_ids + bench_ids:
         if pid in player_records:
@@ -93,8 +109,17 @@ def _build_commish_roster_snapshot(
             wk_proj = 0.0
             eff_tier = None
             eff_flex_tier = None
+        elif live_pts is not None:
+            wk_proj = round(max(0.0, float(live_pts)), 2)
+            eff_tier = tier_info["tier"] if tier_info else None
+            eff_flex_tier = flex_info["tier"] if flex_info else None
         else:
-            wk_proj = round(max(0.0, float(live_pts)), 2) if live_pts is not None else 0.0
+            career = analytics.compute_player_career_projection(
+                stored_stats.get(pid, {}),
+                current_season=season_str,
+                position=pos,
+            )
+            wk_proj = round(max(0.0, float(career.get("projected_ppg") or 0.0)), 2)
             eff_tier = tier_info["tier"] if tier_info else None
             eff_flex_tier = flex_info["tier"] if flex_info else None
 
@@ -190,6 +215,8 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
             ext_season = int(raw_season)
         except ValueError as exc:
             raise SleeperAPIError("Invalid season; expected a 4-digit year", 400) from exc
+        if ext_season < 2000 or ext_season > 2035:
+            raise SleeperAPIError("Season must be between 2000 and 2035", 400)
         auth = {
             "espn_s2": request.headers.get("X-ESPN-S2", ""),
             "swid": request.headers.get("X-ESPN-SWID", ""),
@@ -257,11 +284,11 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
             season_int = int(current_season_str) if current_season_str.isdigit() else 2026
             sched_bundle = fetch_sleeper_weekly_schedule_and_projections(season_int, target_week)
         except Exception:  # noqa: BLE001
-            pass
+            current_app.logger.warning("Commish schedule/projections lookup failed", exc_info=True)
         try:
             pos_tiers, flex_tiers, _ = borischen_client.lookup_player_tiers(scoring_fmt)
         except Exception:  # noqa: BLE001
-            pass
+            current_app.logger.warning("Commish Boris Chen tier lookup failed", exc_info=True)
 
     # Detect if user asked about a specific manager by name/team name in the message
     mentioned_rid = None
@@ -328,6 +355,8 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
     if focus_rid is not None:
         advisor_snap = _build_commish_roster_snapshot(
             league=league,
+            league_id=str(league_id),
+            season_str=current_season_str,
             target_week=target_week,
             roster_id=focus_rid,
             teams_by_roster=teams_by_roster,
@@ -354,12 +383,12 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
         try:
             sim_weeks = fetch_league_weekly_matchups(league_id, regular_season_weeks)
             sim_rows = run_playoff_simulation(
-                standings=standings,
+                teams=standings,
                 weekly_data=sim_weeks,
                 playoff_teams=playoff_teams,
                 regular_season_weeks=regular_season_weeks,
+                completed_weeks=completed_weeks,
                 simulations=1000,
-                seed=42,
             )
             commish_ctx["playoff_odds"] = [
                 {
@@ -367,13 +396,13 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
                     "display_name": r.get("display_name"),
                     "record": f"{r.get('wins', 0)}-{r.get('losses', 0)}",
                     "playoff_pct": r.get("playoff_pct"),
-                    "first_seed_pct": r.get("first_seed_pct"),
+                    "first_seed_pct": r.get("top_seed_pct"),
                     "projected_wins": r.get("projected_wins"),
                 }
                 for r in sim_rows
             ]
         except Exception:  # noqa: BLE001
-            pass
+            current_app.logger.warning("Commish playoff-odds enrichment failed", exc_info=True)
 
     if any(k in q_lower for k in ("waiver", "free agent", "pickup", "add", "drop", "trending", "wire", "stream")):
         try:
@@ -406,7 +435,7 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
                     break
             commish_ctx["trending_waivers"] = fa_list
         except Exception:  # noqa: BLE001
-            pass
+            current_app.logger.warning("Commish trending-waivers enrichment failed", exc_info=True)
 
     if any(k in q_lower for k in ("trade", "deal", "offer", "buy", "sell", "target", "value")):
         try:
@@ -430,7 +459,7 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
                     for p in (finder.get("proposals") or [])[:5]
                 ]
         except Exception:  # noqa: BLE001
-            pass
+            current_app.logger.warning("Commish trade-ideas enrichment failed", exc_info=True)
 
     if any(k in q_lower for k in ("roast", "shame", "trash", "wrapped", "blunder", "worst", "fraud", "luck", "receipt", "history", "champ", "ring", "clown", "joke", "opponent")):
         try:
@@ -480,7 +509,7 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
                 for c in (wrapped_data.get("manager_cards") or [])
             ]
         except Exception:  # noqa: BLE001
-            pass
+            current_app.logger.warning("Commish roast/wrapped enrichment failed", exc_info=True)
 
     result = analytics.ask_the_commish(
         question=question,

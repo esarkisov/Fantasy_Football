@@ -18,10 +18,12 @@
 # =============================================================================
 
 from concurrent.futures import ThreadPoolExecutor
+import hmac
 import math
+import os
 import re
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 
 import analytics
 import borischen_client
@@ -44,6 +46,7 @@ from sleeper_client import (
     _score_projected_stats,
     build_avatar_url,
     build_team_profiles,
+    clear_sleeper_cache,
     fetch_league_summary,
     fetch_league_weekly_matchups,
     fetch_sleeper_trending_players,
@@ -63,6 +66,23 @@ api_bp = Blueprint("api", __name__)
 def resolve_league_id() -> str:
     """Resolve and validate the target Sleeper league ID from query params or env."""
     return validate_league_id(request.args.get("league_id"))
+
+
+def _is_admin_request() -> bool:
+    """True when X-Admin-Token matches the ADMIN_TOKEN env var (constant-time compare)."""
+    expected = os.getenv("ADMIN_TOKEN", "")
+    provided = request.headers.get("X-Admin-Token", "")
+    if not expected or not provided:
+        return False
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
+def _require_admin() -> None:
+    """Reject the request unless it carries a valid admin token."""
+    if not os.getenv("ADMIN_TOKEN"):
+        raise SleeperAPIError("This endpoint is disabled (ADMIN_TOKEN is not configured)", 403)
+    if not _is_admin_request():
+        raise SleeperAPIError("Admin token required", 401)
 
 
 def _resolve_source_context():
@@ -320,6 +340,7 @@ def get_snapshots():
 
 @api_bp.route('/api/snapshots', methods=['POST'])
 def create_snapshot():
+    _require_admin()
     league_id = resolve_league_id()
     payload = compute_and_save_playoffs(league_id, auto_save=True)
     current_app.extensions["response_cache"].clear()
@@ -342,11 +363,27 @@ POSITION_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF"]
 
 @api_bp.route('/api/player-stats/sync', methods=['POST'])
 def sync_player_stats():
+    """Sync linked seasons' player stats.
+
+    Public callers (the UI's "sync past seasons" button) only fetch seasons that are
+    not stored yet and invalidate this league's cached responses. A full forced
+    re-fetch of every season plus a global cache wipe requires X-Admin-Token.
+    """
     league_id = resolve_league_id()
-    chain_meta = sync_league_chain_player_stats(league_id, force_refresh=True)
-    current_app.extensions["response_cache"].clear()
+    is_admin = _is_admin_request()
+    chain_meta = sync_league_chain_player_stats(league_id, force_refresh=is_admin)
+    cache = current_app.extensions["response_cache"]
+    if is_admin:
+        cache.clear()
+        clear_sleeper_cache()
+    else:
+        cache.invalidate_prefix(league_id)
+        clear_sleeper_cache(league_id)
+    # Tell app.after_request we've already scoped invalidation (skip its global wipe).
+    g.cache_invalidated = True
     return jsonify({
         "league_id": league_id,
+        "forced": is_admin,
         "synced_seasons": chain_meta,
     })
 

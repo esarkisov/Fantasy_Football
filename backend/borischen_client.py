@@ -27,12 +27,18 @@ import time
 from typing import Any
 
 import requests
+from requests.adapters import HTTPAdapter
 
 logger = logging.getLogger(__name__)
 
 S3_BASE = "https://s3-us-west-1.amazonaws.com/fftiers/out"
 CACHE_TTL_SECONDS = 1800  # 30 minutes
 HTTP_TIMEOUT = 10
+
+_HTTP_SESSION = requests.Session()
+_HTTP_ADAPTER = HTTPAdapter(pool_connections=8, pool_maxsize=12)
+_HTTP_SESSION.mount("https://", _HTTP_ADAPTER)
+_HTTP_SESSION.mount("http://", _HTTP_ADAPTER)
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -158,7 +164,7 @@ def parse_tier_text(raw_text: str) -> list[dict[str, Any]]:
 def _fetch_single_position(pos: str, filename: str) -> tuple[str, list[dict[str, Any]], str | None]:
     url = f"{S3_BASE}/{filename}"
     try:
-        resp = requests.get(url, timeout=HTTP_TIMEOUT)
+        resp = _HTTP_SESSION.get(url, timeout=HTTP_TIMEOUT)
         if resp.status_code != 200:
             logger.warning("Boris Chen tier fetch returned HTTP %s for %s", resp.status_code, filename)
             return pos, [], None

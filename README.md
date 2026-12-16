@@ -33,7 +33,7 @@ npm --prefix frontend run dev
 
 ### Run Tests & Production Build
 ```bash
-# Run all 40 backend unit tests
+# Run all backend unit tests
 backend/myenv/bin/python -m unittest discover -s backend -v
 
 # Build the production React bundle into frontend/dist/

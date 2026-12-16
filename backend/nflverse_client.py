@@ -28,6 +28,12 @@ import time
 from typing import Any
 
 import requests
+from requests.adapters import HTTPAdapter
+
+_HTTP_SESSION = requests.Session()
+_HTTP_ADAPTER = HTTPAdapter(pool_connections=6, pool_maxsize=10)
+_HTTP_SESSION.mount("https://", _HTTP_ADAPTER)
+_HTTP_SESSION.mount("http://", _HTTP_ADAPTER)
 
 STATS_PLAYER_URL = (
     "https://github.com/nflverse/nflverse-data/releases/download/"
@@ -80,7 +86,7 @@ def _norm_name(name: str | None) -> str:
 
 
 def _fetch_csv_rows(url: str, gzipped: bool = False) -> list[dict[str, str]]:
-    resp = requests.get(url, timeout=_HTTP_TIMEOUT)
+    resp = _HTTP_SESSION.get(url, timeout=_HTTP_TIMEOUT)
     if resp.status_code != 200:
         return []
     raw = resp.content

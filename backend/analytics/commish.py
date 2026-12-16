@@ -62,7 +62,7 @@ def _build_commish_system_prompt(league_context: dict[str, Any]) -> str:
 
 
 def _sanitize_history(history: list[dict[str, Any]] | None) -> list[dict[str, str]]:
-    """Normalize and cap recent conversation turns for safe multi-turn prompting."""
+    """Normalize recent turns into strictly alternating user/assistant messages ending on assistant."""
     cleaned: list[dict[str, str]] = []
     for item in (history or [])[-MAX_HISTORY_TURNS:]:
         if not isinstance(item, dict):
@@ -71,8 +71,20 @@ def _sanitize_history(history: list[dict[str, Any]] | None) -> list[dict[str, st
         if role not in ("user", "assistant"):
             continue
         content = str(item.get("content") or "").strip()[:MAX_MESSAGE_CHARS]
-        if content:
+        if not content:
+            continue
+        # Drop leading assistant turns (Anthropic/Gemini require starting with a user message)
+        if not cleaned and role != "user":
+            continue
+        # Merge consecutive same-role turns so providers never reject with HTTP 400
+        if cleaned and cleaned[-1]["role"] == role:
+            merged = f"{cleaned[-1]['content']}\n{content}"[:MAX_MESSAGE_CHARS]
+            cleaned[-1]["content"] = merged
+        else:
             cleaned.append({"role": role, "content": content})
+    # Ensure history ends with assistant so appending the new user question strictly alternates
+    while cleaned and cleaned[-1]["role"] == "user":
+        cleaned.pop()
     return cleaned
 
 
@@ -104,7 +116,7 @@ def _call_gemini_chat(
             "contents": contents,
             "generationConfig": {
                 "temperature": 0.7,
-                "maxOutputTokens": 900,
+                "maxOutputTokens": 1500,
             },
         },
         timeout=COMMISH_TIMEOUT_SECONDS,
@@ -138,7 +150,7 @@ def _call_openai_chat(
         json={
             "model": cfg["model"],
             "temperature": 0.7,
-            "max_tokens": 900,
+            "max_tokens": 1500,
             "messages": [{"role": "system", "content": system_prompt}, *messages],
         },
         timeout=COMMISH_TIMEOUT_SECONDS,
@@ -167,7 +179,7 @@ def _call_anthropic_chat(
         },
         json={
             "model": cfg["model"],
-            "max_tokens": 900,
+            "max_tokens": 1500,
             "temperature": 0.7,
             "system": system_prompt,
             "messages": messages,

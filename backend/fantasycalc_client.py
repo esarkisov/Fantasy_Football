@@ -26,12 +26,18 @@ import time
 from typing import Any
 
 import requests
+from requests.adapters import HTTPAdapter
 
 logger = logging.getLogger(__name__)
 
 FANTASYCALC_URL = "https://api.fantasycalc.com/values/current"
 CACHE_TTL_SECONDS = 6 * 3600  # 6 hours
 HTTP_TIMEOUT = 10
+
+_HTTP_SESSION = requests.Session()
+_HTTP_ADAPTER = HTTPAdapter(pool_connections=4, pool_maxsize=8)
+_HTTP_SESSION.mount("https://", _HTTP_ADAPTER)
+_HTTP_SESSION.mount("http://", _HTTP_ADAPTER)
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[tuple[bool, int, int, float], tuple[float, dict[str, Any]]] = {}
@@ -143,7 +149,7 @@ def get_fantasycalc_values(
     }
 
     try:
-        resp = requests.get(
+        resp = _HTTP_SESSION.get(
             FANTASYCALC_URL,
             params=params,
             headers={"User-Agent": "MyFantasyApp/1.0"},
