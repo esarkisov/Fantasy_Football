@@ -290,22 +290,32 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
         except Exception:  # noqa: BLE001
             current_app.logger.warning("Commish Boris Chen tier lookup failed", exc_info=True)
 
-    # Detect if user asked about a specific manager by name/team name in the message
-    mentioned_rid = None
-    for rid, t in teams_by_roster.items():
-        d_name = str(t.get("display_name") or "").strip().lower()
-        t_name = str(t.get("team_name") or "").strip().lower()
-        if (len(d_name) >= 3 and d_name in q_lower) or (len(t_name) >= 4 and t_name in q_lower):
-            mentioned_rid = rid
-            break
-        if is_clown:
-            hist = analytics.wrapped.CLOWN_MANAGER_HISTORY.get(d_name) or {}
-            real_first = str(hist.get("real_name") or "").strip().split(" ")[0].lower()
-            if len(real_first) >= 3 and re.search(rf"\b{re.escape(real_first)}\b", q_lower):
-                mentioned_rid = rid
-                break
+    def _find_mentioned_rid(text_lower: str) -> int | None:
+        for rid, t in teams_by_roster.items():
+            d_name = str(t.get("display_name") or "").strip().lower()
+            t_name = str(t.get("team_name") or "").strip().lower()
+            if (len(d_name) >= 3 and d_name in text_lower) or (len(t_name) >= 4 and t_name in text_lower):
+                return rid
+            if is_clown:
+                hist = analytics.wrapped.CLOWN_MANAGER_HISTORY.get(d_name) or {}
+                real_first = str(hist.get("real_name") or "").strip().split(" ")[0].lower()
+                if len(real_first) >= 3 and re.search(rf"\b{re.escape(real_first)}\b", text_lower):
+                    return rid
+        return None
 
-    focus_rid = mentioned_rid or my_roster_id or (standings[0]["roster_id"] if standings else None)
+    # Detect if user asked about a specific manager in this message (or stated who they are in recent turns)
+    mentioned_rid = _find_mentioned_rid(q_lower)
+    history_rid = None
+    if mentioned_rid is None and my_roster_id is None:
+        for prev in reversed(history[-6:]):
+            if isinstance(prev, dict) and str(prev.get("role") or "").lower() == "user":
+                found = _find_mentioned_rid(str(prev.get("content") or "").lower())
+                if found is not None:
+                    history_rid = found
+                    break
+
+    # Never guess #1 in standings as the user's team when no team is pinned or mentioned
+    focus_rid = mentioned_rid or my_roster_id or history_rid
 
     # Matchup pairings for the current week
     matchups_by_id: dict[int, list[dict]] = {}

@@ -78,8 +78,10 @@ export default function CommishDrawer({
   leagueName,
   season,
   sourceHeaders,
+  standings,
   myRosterId,
   myTeamName,
+  onSelectMyRosterId,
   week,
 }) {
   const [open, setOpen] = useState(false);
@@ -300,6 +302,27 @@ export default function CommishDrawer({
                 </button>
               </div>
             </div>
+
+            {source === 'sleeper' && Array.isArray(standings) && standings.length > 0 && onSelectMyRosterId && (
+              <div className="commish-team-bar">
+                <label htmlFor="commish-team-select" className="commish-team-label">
+                  Your Team
+                </label>
+                <select
+                  id="commish-team-select"
+                  className="commish-team-select"
+                  value={myRosterId ?? ''}
+                  onChange={(e) => onSelectMyRosterId(e.target.value)}
+                >
+                  <option value="">Select your team...</option>
+                  {standings.map((t) => (
+                    <option key={t.roster_id} value={t.roster_id}>
+                      {t.team_name} ({t.display_name})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="commish-messages" ref={listRef}>
               {messages.length === 0 ? (

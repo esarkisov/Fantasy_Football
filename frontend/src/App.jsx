@@ -1866,10 +1866,12 @@ export default function App() {
           leagueName={league?.name || ''}
           season={league?.season || externalSeason || ''}
           sourceHeaders={isSleeper ? {} : buildSourceHeaders(source, sourceAuth)}
+          standings={standings}
           myRosterId={myRosterId}
           myTeamName={
             standings.find((t) => t.roster_id === myRosterId)?.team_name || ''
           }
+          onSelectMyRosterId={handleChangeMyRosterId}
           week={league?.current_week || selectedWeek}
         />
       </Suspense>
