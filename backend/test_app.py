@@ -3294,6 +3294,65 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual([p["player_id"] for p in body["bench"]], ["p_bench"])
         self.assertEqual([p["player_id"] for p in body["reserve"]], ["p_ir"])
 
+    def test_compare_two_teams_endpoint(self):
+        import app as app_mod
+
+        app_mod.app.config["TESTING"] = True
+        client = app_mod.app.test_client()
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response([
+                    {
+                        **SAMPLE_ROSTERS[0],
+                        "starters": ["p1", "p3"],
+                        "players": ["p1", "p3"],
+                    },
+                    {
+                        **SAMPLE_ROSTERS[1],
+                        "starters": ["p2", "p4"],
+                        "players": ["p2", "p4"],
+                    },
+                ])
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if url.endswith("/matchups/1"):
+                return make_mock_response([
+                    {"roster_id": 1, "matchup_id": 1, "points": 124.5, "starters": ["p1", "p3"], "players_points": {"p1": 24.5, "p3": 100.0}},
+                    {"roster_id": 2, "matchup_id": 1, "points": 101.2, "starters": ["p2", "p4"], "players_points": {"p2": 18.2, "p4": 83.0}},
+                ])
+            if "/matchups/" in url:
+                return make_mock_response([])
+            return make_mock_response({**SAMPLE_LEAGUE, "roster_positions": ["QB", "WR", "BN"], "settings": {"playoff_week_start": 15, "leg": 2}})
+
+        fake_players = {
+            "p1": {"name": "Patrick Mahomes", "position": "QB", "team": "KC", "age": 30},
+            "p2": {"name": "Josh Allen", "position": "QB", "team": "BUF", "age": 29},
+            "p3": {"name": "Justin Jefferson", "position": "WR", "team": "MIN", "age": 26},
+            "p4": {"name": "Ja'Marr Chase", "position": "WR", "team": "CIN", "age": 25},
+        }
+        with (
+            patch("routes.get_nfl_players_map", return_value=fake_players),
+            patch("app.http_session.get", side_effect=side_effect),
+        ):
+            # Same team rejected with 400
+            bad_res = client.get("/api/compare?league_id=1389533742569127936&roster_a=1&roster_b=1")
+            self.assertEqual(bad_res.status_code, 400)
+
+            res = client.get("/api/compare?league_id=1389533742569127936&roster_a=1&roster_b=2")
+        self.assertEqual(res.status_code, 200)
+        body = res.get_json()
+        self.assertEqual(body["team_a"]["roster_id"], 1)
+        self.assertEqual(body["team_b"]["roster_id"], 2)
+        self.assertEqual(body["h2h"]["a_wins"], 1)
+        self.assertEqual(body["h2h"]["b_wins"], 0)
+        self.assertEqual(len(body["starter_matchups"]), 2)
+        self.assertEqual(body["starter_matchups"][0]["slot"], "QB")
+        self.assertEqual(body["starter_matchups"][0]["player_a"]["name"], "Patrick Mahomes")
+        self.assertEqual(body["starter_matchups"][0]["player_b"]["name"], "Josh Allen")
+        self.assertGreater(body["team_a"]["efficiency_pct"], 0.0)
+        self.assertEqual(body["win_probability"]["a_pct"] + body["win_probability"]["b_pct"], 100)
+
 
 if __name__ == "__main__":
     unittest.main()

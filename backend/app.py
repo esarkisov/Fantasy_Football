@@ -138,6 +138,7 @@ CACHEABLE_API_PREFIXES = (
     "/api/waivers",
     "/api/tiers",
     "/api/advisor/",
+    "/api/compare",
     "/api/rivalries-awards",
     "/api/wrapped",
     "/api/recap",

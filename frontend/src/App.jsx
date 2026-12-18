@@ -18,6 +18,7 @@ const AnalyticsView = lazy(() => import('./components/AnalyticsView.jsx'));
 const ChampionsView = lazy(() => import('./components/ChampionsView.jsx'));
 const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal.jsx'));
 const CommishDrawer = lazy(() => import('./components/CommishDrawer.jsx'));
+const CompareTeamsView = lazy(() => import('./components/CompareTeamsView.jsx'));
 const DashboardModals = lazy(() => import('./components/DashboardModals.jsx'));
 const DraftBracketsView = lazy(() => import('./components/DraftBracketsView.jsx'));
 const DynastyView = lazy(() => import('./components/DynastyView.jsx'));
@@ -57,6 +58,7 @@ const VALID_TABS = new Set([
   'history',
   'players',
   'analytics',
+  'compare',
   'draft',
   'trades',
   'trade-calc',
@@ -100,6 +102,7 @@ const NAV_HUBS = [
     shortLabel: 'Analytics',
     tabs: [
       { id: 'analytics', label: 'Analytics & Luck' },
+      { id: 'compare', label: 'Compare Teams' },
       { id: 'players', label: 'Top Players' },
       { id: 'draft', label: 'Draft & Brackets' },
     ],
@@ -398,6 +401,7 @@ export default function App() {
   });
   const [commishOpen, setCommishOpen] = useState(false);
   const [commishPrompt, setCommishPrompt] = useState(null);
+  const [comparePair, setComparePair] = useState(null);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
   const [leagueMenuOpen, setLeagueMenuOpen] = useState(false);
   const [wakingMessage, setWakingMessage] = useState('');
@@ -940,6 +944,7 @@ export default function App() {
     setTrendingData(null);
     setAdvisorData(null);
     setCommishPrompt(null);
+    setComparePair(null);
   }, [source, externalSeason, leagueId]);
 
   // Restore or auto-pin "My Team" for the active league (from localStorage or Sleeper user match)
@@ -1992,6 +1997,14 @@ export default function App() {
             onOpenRecap={() => setRecapModalOpen(true)}
             onSelectPlayer={isSleeper ? (player) => openPlayerModal(player) : null}
             onAskCommish={handleAskCommish}
+            onCompareTeams={
+              isSleeper
+                ? (ridA, ridB) => {
+                    setComparePair({ rosterA: ridA, rosterB: ridB });
+                    setActiveTab('compare');
+                  }
+                : null
+            }
           />
         </Suspense>
       ) : activeTab === 'playoffs' ? (
@@ -2030,6 +2043,20 @@ export default function App() {
             error={analyticsError}
             Avatar={Avatar}
             onSelectTeam={(team) => openTeamModal(team)}
+          />
+        </Suspense>
+      ) : activeTab === 'compare' ? (
+        <Suspense fallback={<SkeletonCard title="Loading Head-to-Head Comparison..." rows={6} />}>
+          <CompareTeamsView
+            leagueId={leagueId}
+            standings={standings}
+            myRosterId={myRosterId}
+            initialRosterA={comparePair?.rosterA ?? null}
+            initialRosterB={comparePair?.rosterB ?? null}
+            onSelectPlayer={(player) => openPlayerModal(player)}
+            onSelectTeam={(team) => openTeamModal(team)}
+            onOpenTradeCalc={() => setActiveTab('trade-calc')}
+            onAskCommish={handleAskCommish}
           />
         </Suspense>
       ) : activeTab === 'draft' ? (

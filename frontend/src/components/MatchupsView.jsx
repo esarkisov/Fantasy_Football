@@ -23,6 +23,7 @@ export default function MatchupsView({
   onOpenRecap,
   onSelectPlayer,
   onAskCommish,
+  onCompareTeams,
 }) {
   const [expandedIds, setExpandedIds] = useState({});
 
@@ -200,31 +201,43 @@ export default function MatchupsView({
                         ) : (
                           <span />
                         )}
-                        {onAskCommish && teamA && teamB && (
-                          <button
-                            type="button"
-                            className="matchup-footer-btn matchup-roast-btn"
-                            onClick={() =>
-                              onAskCommish(
-                                `Break down and roast the Week ${selectedWeek} matchup between ${teamA.team_name} (${
-                                  hasActualScores
-                                    ? `${teamA.points.toFixed(1)} pts`
-                                    : teamA.projected_points != null
-                                    ? `${teamA.projected_points.toFixed(1)} proj`
-                                    : '0.0'
-                                }) and ${teamB.team_name} (${
-                                  hasActualScores
-                                    ? `${teamB.points.toFixed(1)} pts`
-                                    : teamB.projected_points != null
-                                    ? `${teamB.projected_points.toFixed(1)} proj`
-                                    : '0.0'
-                                }). Who wins and why?`
-                              )
-                            }
-                          >
-                            Roast Matchup
-                          </button>
-                        )}
+                        <div className="matchup-footer-right">
+                          {onCompareTeams && teamA && teamB && (
+                            <button
+                              type="button"
+                              className="matchup-footer-btn"
+                              onClick={() => onCompareTeams(teamA.roster_id, teamB.roster_id)}
+                              title="Open full Head-to-Head Team Comparison"
+                            >
+                              Compare
+                            </button>
+                          )}
+                          {onAskCommish && teamA && teamB && (
+                            <button
+                              type="button"
+                              className="matchup-footer-btn matchup-roast-btn"
+                              onClick={() =>
+                                onAskCommish(
+                                  `Break down and roast the Week ${selectedWeek} matchup between ${teamA.team_name} (${
+                                    hasActualScores
+                                      ? `${teamA.points.toFixed(1)} pts`
+                                      : teamA.projected_points != null
+                                      ? `${teamA.projected_points.toFixed(1)} proj`
+                                      : '0.0'
+                                  }) and ${teamB.team_name} (${
+                                    hasActualScores
+                                      ? `${teamB.points.toFixed(1)} pts`
+                                      : teamB.projected_points != null
+                                      ? `${teamB.projected_points.toFixed(1)} proj`
+                                      : '0.0'
+                                  }). Who wins and why?`
+                                )
+                              }
+                            >
+                              Roast Matchup
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {hasLineups && isExpanded && (
