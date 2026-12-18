@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { readJsonResponse } from '../utils/http.js';
 import { SkeletonCard } from './SharedUI.jsx';
 
 function wrapText(ctx, text, maxWidth) {
@@ -177,8 +178,17 @@ export default function TuesdayRecapModal({
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
-    let active = true;
+    if (!open) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const controller = new AbortController();
     async function load() {
       setLoading(true);
       setError('');
@@ -188,23 +198,22 @@ export default function TuesdayRecapModal({
         const qs = params.toString();
         const resp = await fetch(`/api/recap${qs ? `?${qs}` : ''}`, {
           headers: sourceHeaders || {},
+          signal: controller.signal,
         });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || 'Could not generate Tuesday Recap');
-        if (!active) return;
+        const data = await readJsonResponse(resp, 'Could not generate Tuesday Recap');
+        if (controller.signal.aborted) return;
         setRecap(data);
-        if (!selectedWeek && data.week) {
-          setSelectedWeek(String(data.week));
-        }
       } catch (err) {
-        if (active) setError(err.message || 'Recap failed');
+        if (err?.name !== 'AbortError' && !controller.signal.aborted) {
+          setError(err.message || 'Recap failed');
+        }
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
     load();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [open, apiQuery, selectedWeek]);
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Avatar, InfoTip, PlayerAvatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
+import { readJsonResponse } from '../utils/http.js';
 
 export default function RootAndBooView({
   savedSleeperUser,
@@ -35,8 +36,7 @@ export default function RootAndBooView({
         const resp = await fetch(`/api/root-and-boo?${params.toString()}`, {
           signal: controller.signal,
         });
-        const json = await resp.json();
-        if (!resp.ok) throw new Error(json.error || 'Failed to load Root & Boo Hub');
+        const json = await readJsonResponse(resp, 'Failed to load Root & Boo Hub');
         setData(json);
         if (json.user && onSaveSleeperUser) {
           onSaveSleeperUser(json.user);

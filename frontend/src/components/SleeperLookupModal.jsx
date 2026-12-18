@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Avatar } from './SharedUI.jsx';
+import { readJsonResponse } from '../utils/http.js';
 
 export default function SleeperLookupModal({
   open,
@@ -13,6 +14,26 @@ export default function SleeperLookupModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const abortRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(
+    () => () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+    },
+    []
+  );
 
   if (!open) return null;
 
@@ -20,6 +41,10 @@ export default function SleeperLookupModal({
     e.preventDefault();
     const cleaned = username.trim();
     if (!cleaned) return;
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError('');
     try {
@@ -30,17 +55,21 @@ export default function SleeperLookupModal({
       } else {
         qs.set('season', season);
       }
-      const resp = await fetch(`/api/user-leagues?${qs.toString()}`);
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Could not find Sleeper user');
-      }
+      const resp = await fetch(`/api/user-leagues?${qs.toString()}`, {
+        signal: controller.signal,
+      });
+      const data = await readJsonResponse(resp, 'Could not find Sleeper user');
+      if (controller.signal.aborted) return;
       setResult(data);
     } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
       setError(err.message || 'Lookup failed');
       setResult(null);
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   }
 

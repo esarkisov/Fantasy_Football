@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Avatar, InfoTip, PlayerAvatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
+import { readJsonResponse } from '../utils/http.js';
 
 const FLEX_ELIGIBLE = {
   FLEX: new Set(['RB', 'WR', 'TE']),
@@ -124,8 +125,7 @@ export default function TradeCalculatorView({
         const resp = await fetch(`/api/trade-finder?${params.toString()}`, {
           signal: controller.signal,
         });
-        const json = await resp.json();
-        if (!resp.ok) throw new Error(json.error || 'Could not scan fair trades');
+        const json = await readJsonResponse(resp, 'Could not scan fair trades');
         setFinderData(json);
       } catch (err) {
         if (err.name !== 'AbortError') {

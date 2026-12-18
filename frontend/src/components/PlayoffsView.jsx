@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Avatar, InfoTip, formatRecord } from './SharedUI.jsx';
+import { readJsonResponse } from '../utils/http.js';
 
 export default function PlayoffsView({
   playoffOdds,
@@ -17,8 +18,25 @@ export default function PlayoffsView({
   const [machineError, setMachineError] = useState('');
   const [fromWeek, setFromWeek] = useState('');
   const [picks, setPicks] = useState({});
+  const machineAbortRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (machineAbortRef.current) {
+        machineAbortRef.current.abort();
+        machineAbortRef.current = null;
+      }
+    },
+    []
+  );
 
   async function runMachine(nextFromWeek, nextPicks) {
+    if (machineAbortRef.current) {
+      machineAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    machineAbortRef.current = controller;
+
     setMachineLoading(true);
     setMachineError('');
     try {
@@ -30,6 +48,7 @@ export default function PlayoffsView({
       }
       const resp = await fetch(url, {
         method: usePost ? 'POST' : 'GET',
+        signal: controller.signal,
         headers: {
           ...(sourceHeaders || {}),
           ...(usePost ? { 'Content-Type': 'application/json' } : {}),
@@ -45,22 +64,32 @@ export default function PlayoffsView({
             }
           : {}),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not run What-If simulation');
+      const data = await readJsonResponse(resp, 'Could not run What-If simulation');
+      if (controller.signal.aborted) return;
       setMachineData(data);
       if (nextFromWeek === '' && data.from_week != null) {
         setFromWeek(String(data.from_week));
       }
     } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
       setMachineError(err.message || 'Simulation failed');
     } finally {
-      setMachineLoading(false);
+      if (machineAbortRef.current === controller) {
+        machineAbortRef.current = null;
+        setMachineLoading(false);
+      }
     }
   }
 
-  // Reset What-If picks whenever league changes
+  // Reset What-If picks and abort in-flight simulations whenever league changes
   useEffect(() => {
+    if (machineAbortRef.current) {
+      machineAbortRef.current.abort();
+      machineAbortRef.current = null;
+    }
     setMachineData(null);
+    setMachineLoading(false);
+    setMachineError('');
     setPicks({});
     setFromWeek('');
   }, [apiQuery]);

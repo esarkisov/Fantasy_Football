@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { InfoTip, PlayerAvatar, PositionBadge } from './SharedUI.jsx';
+import { InfoTip, PlayerAvatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
 
 export default function TradesWaiversView({
   tradesData,
@@ -27,7 +27,7 @@ export default function TradesWaiversView({
     return <div className="error-banner">{error}</div>;
   }
   if (loading && !tradesData && !waiversData) {
-    return <div className="card empty-state">Loading trade scorecard and waiver pickups...</div>;
+    return <SkeletonCard title="Loading trade scorecard and waiver pickups..." rows={6} />;
   }
 
   const trades = tradesData?.trades || [];

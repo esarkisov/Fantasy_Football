@@ -3221,6 +3221,79 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         persisted = storage.get_cached_players(max_age_hours=24.0 * 365 * 20)
         self.assertEqual(len(persisted), 600)
 
+    def test_advisor_and_commish_exclude_taxi_and_ir_from_bench(self):
+        import app as app_mod
+        import commish_context
+
+        # 1. Commish snapshot excludes both reserve (IR) and taxi from bench, while preserving reserve separately
+        with app_mod.app.app_context():
+            app_mod.app.config["TESTING"] = True
+            snap = commish_context._build_commish_roster_snapshot(
+                league={"roster_positions": ["WR"], "scoring_settings": {}},
+                league_id="123456",
+                season_str="2026",
+                target_week=15,
+                roster_id=1,
+                teams_by_roster={1: {"display_name": "Alice", "team_name": "Alpha", "wins": 8, "losses": 6}},
+                matchups_raw=[{"roster_id": 1, "starters": ["p_start"], "players": ["p_start", "p_bench", "p_ir", "p_taxi"]}],
+                raw_rosters=[{
+                    "roster_id": 1,
+                    "starters": ["p_start"],
+                    "players": ["p_start", "p_bench", "p_ir", "p_taxi"],
+                    "reserve": ["p_ir"],
+                    "taxi": ["p_taxi"],
+                }],
+                players_map={
+                    "p_start": {"name": "Starter WR", "position": "WR", "team": "KC"},
+                    "p_bench": {"name": "Bench WR", "position": "WR", "team": "BUF"},
+                    "p_ir": {"name": "IR WR", "position": "WR", "team": "SF", "injury_status": "IR"},
+                    "p_taxi": {"name": "Taxi Rookie", "position": "WR", "team": "GB"},
+                },
+                sched_bundle={"projections": {}, "opponents": {}, "bye_teams": set(), "bye_player_ids": set()},
+                pos_tiers={},
+                flex_tiers={},
+            )
+        bench_names = [p["name"] for p in snap["bench"]]
+        reserve_names = [p["name"] for p in snap["reserve"]]
+        self.assertEqual(bench_names, ["Bench WR"])
+        self.assertEqual(reserve_names, ["IR WR"])
+
+        # 2. /api/advisor/<roster_id> also excludes Dynasty taxi squad players from bench
+        client = app_mod.app.test_client()
+        def adv_side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response([
+                    {
+                        **SAMPLE_ROSTERS[0],
+                        "starters": ["p_start"],
+                        "players": ["p_start", "p_bench", "p_ir", "p_taxi"],
+                        "reserve": ["p_ir"],
+                        "taxi": ["p_taxi"],
+                    },
+                    SAMPLE_ROSTERS[1],
+                ])
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response([])
+            return make_mock_response(SAMPLE_LEAGUE)
+
+        adv_players = {
+            "p_start": {"name": "Starter WR", "position": "WR", "team": "KC", "age": 26},
+            "p_bench": {"name": "Bench WR", "position": "WR", "team": "BUF", "age": 25},
+            "p_ir": {"name": "IR WR", "position": "WR", "team": "SF", "age": 27, "injury_status": "IR"},
+            "p_taxi": {"name": "Taxi Rookie", "position": "WR", "team": "GB", "age": 21},
+        }
+        with (
+            patch("routes.get_nfl_players_map", return_value=adv_players),
+            patch("app.http_session.get", side_effect=adv_side_effect),
+        ):
+            res = client.get("/api/advisor/1?league_id=1389533742569127936")
+        self.assertEqual(res.status_code, 200)
+        body = res.get_json()
+        self.assertEqual([p["player_id"] for p in body["bench"]], ["p_bench"])
+        self.assertEqual([p["player_id"] for p in body["reserve"]], ["p_ir"])
+
 
 if __name__ == "__main__":
     unittest.main()

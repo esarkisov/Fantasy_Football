@@ -45,6 +45,10 @@ export default function WrappedView({
   const stats = data?.headline_stats || {};
 
   useEffect(() => {
+    setSelectedRosterId('all');
+  }, [data?.league_id, data?.season]);
+
+  useEffect(() => {
     if (weeklyFeed.length > 0) {
       setSelectedWeek((prev) =>
         weeklyFeed.some((w) => w.week === prev) ? prev : weeklyFeed[0].week

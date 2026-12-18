@@ -60,7 +60,21 @@ def _build_commish_roster_snapshot(
         if pid and pid != "0"
     ]
     starter_set = set(starter_ids)
-    bench_ids = [pid for pid in all_pids if pid not in starter_set]
+    reserve_ids = [
+        str(pid)
+        for pid in ((roster_entry or {}).get("reserve") or [])
+        if pid and pid != "0"
+    ]
+    reserve_set = set(reserve_ids)
+    taxi_set = {
+        str(pid)
+        for pid in ((roster_entry or {}).get("taxi") or [])
+        if pid and pid != "0"
+    }
+    bench_ids = [
+        pid for pid in all_pids
+        if pid not in starter_set and pid not in reserve_set and pid not in taxi_set
+    ]
 
     weekly_proj_map = sched_bundle.get("projections") or {}
     week_opponents = sched_bundle.get("opponents") or {}
@@ -71,7 +85,7 @@ def _build_commish_roster_snapshot(
 
     # Load stored player weekly stats so healthy players missing Sleeper weekly projections
     # fall back cleanly to rolling PPG instead of showing 0.0.
-    roster_pids = list(dict.fromkeys(starter_ids + bench_ids))
+    roster_pids = list(dict.fromkeys(starter_ids + bench_ids + reserve_ids))
     stored_stats: dict[str, dict[str, list[dict]]] = {}
     if roster_pids and not current_app.config.get("TESTING"):
         try:
@@ -83,7 +97,7 @@ def _build_commish_roster_snapshot(
             current_app.logger.warning("Commish fallback PPG lookup failed", exc_info=True)
 
     player_records: dict[str, dict] = {}
-    for pid in starter_ids + bench_ids:
+    for pid in starter_ids + bench_ids + reserve_ids:
         if pid in player_records:
             continue
         meta = players_map.get(pid) or {}
@@ -169,6 +183,11 @@ def _build_commish_roster_snapshot(
         "record": f"{team_info.get('wins', 0)}-{team_info.get('losses', 0)}",
         "starters": [_slim(player_records[pid]) for pid in starter_ids if pid in player_records],
         "bench": [_slim(player_records[pid]) for pid in bench_ids if pid in player_records],
+        "reserve": [
+            {**_slim(player_records[pid]), "ready_to_activate": not player_records[pid]["is_out"]}
+            for pid in reserve_ids
+            if pid in player_records
+        ],
         "recommendations": [
             {
                 "slot": r["slot"],

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { InfoTip } from './SharedUI.jsx';
+import { readJsonResponse } from '../utils/http.js';
 
 function windowBadgeClass(windowLabel) {
   if (windowLabel === 'Young Contender') return 'odds-high';
@@ -26,6 +27,10 @@ export default function DynastyView({
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState('');
 
+  useEffect(() => {
+    setLeagueInput(dynastyLeagueId);
+  }, [dynastyLeagueId]);
+
   async function handleUsernameLookup(e) {
     e.preventDefault();
     const trimmed = usernameInput.trim();
@@ -36,8 +41,7 @@ export default function DynastyView({
       const res = await fetch(
         `/api/user-leagues?username=${encodeURIComponent(trimmed)}&season=${encodeURIComponent(seasonInput)}`
       );
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'User lookup failed');
+      const json = await readJsonResponse(res, 'User lookup failed');
       setUserLeagues(json);
     } catch (err) {
       setLookupError(err.message || 'Unable to look up Sleeper user');

@@ -1562,8 +1562,12 @@ def get_lineup_advisor(roster_id: int):
     starter_set = set(starter_ids)
     reserve_ids = [str(pid) for pid in (raw_roster.get("reserve") or []) if pid and pid != "0"]
     reserve_set = set(reserve_ids)
+    taxi_set = {str(pid) for pid in (raw_roster.get("taxi") or []) if pid and pid != "0"}
     all_ids = [str(pid) for pid in (raw_roster.get("players") or []) if pid]
-    bench_ids = [pid for pid in all_ids if pid not in starter_set and pid not in reserve_set]
+    bench_ids = [
+        pid for pid in all_ids
+        if pid not in starter_set and pid not in reserve_set and pid not in taxi_set
+    ]
 
     boris_scoring = borischen_client.detect_scoring_format(league.get("scoring_settings"))
     pos_tiers: dict = {}
