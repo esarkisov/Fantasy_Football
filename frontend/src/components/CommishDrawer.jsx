@@ -86,6 +86,8 @@ export default function CommishDrawer({
   open: controlledOpen,
   onOpenChange,
   onToast,
+  pendingPrompt,
+  onConsumedPrompt,
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
@@ -106,6 +108,7 @@ export default function CommishDrawer({
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const abortRef = useRef(null);
+  const lastPromptIdRef = useRef(null);
 
   // Abort any in-flight request and clear thread when switching leagues or platforms
   useEffect(() => {
@@ -149,6 +152,17 @@ export default function CommishDrawer({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
+
+  // Auto-fire contextual prompts triggered from Matchups, Advisor, or Trade Calculator
+  useEffect(() => {
+    if (!open || !pendingPrompt?.text || pendingPrompt.id === lastPromptIdRef.current) {
+      return;
+    }
+    lastPromptIdRef.current = pendingPrompt.id;
+    const promptText = pendingPrompt.text;
+    if (onConsumedPrompt) onConsumedPrompt();
+    sendQuestion(promptText);
+  }, [open, pendingPrompt]);
 
   const starterPrompts = useMemo(() => {
     const isSleeper = source === 'sleeper';

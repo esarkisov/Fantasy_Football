@@ -8,6 +8,7 @@ export default function CommandPaletteModal({
   standings,
   topPlayersData,
   isSleeper,
+  leagueId,
   theme,
   onNavigateTab,
   onSelectTeam,
@@ -17,11 +18,14 @@ export default function CommandPaletteModal({
   onOpenSleeperLookup,
   onToggleTheme,
   onRefresh,
+  onCopyLink,
   onSwitchRedraft,
   onSwitchDynasty,
 }) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [remotePlayers, setRemotePlayers] = useState([]);
+  const [searchingPlayers, setSearchingPlayers] = useState(false);
   const inputRef = useRef(null);
   const listRef = useRef(null);
 
@@ -29,11 +33,48 @@ export default function CommandPaletteModal({
     if (open) {
       setQuery('');
       setActiveIndex(0);
+      setRemotePlayers([]);
+      setSearchingPlayers(false);
       window.setTimeout(() => {
         if (inputRef.current) inputRef.current.focus();
       }, 10);
     }
   }, [open]);
+
+  // Live backend player search (works from any tab without visiting Top Players first)
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || !isSleeper || trimmed.length < 2) {
+      setRemotePlayers([]);
+      setSearchingPlayers(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setSearchingPlayers(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: trimmed, limit: '10' });
+        if (leagueId) params.set('league_id', leagueId);
+        const res = await fetch(`/api/players/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error('Search failed');
+        const json = await res.json();
+        if (!controller.signal.aborted) {
+          setRemotePlayers(Array.isArray(json.results) ? json.results : []);
+        }
+      } catch {
+        if (!controller.signal.aborted) setRemotePlayers([]);
+      } finally {
+        if (!controller.signal.aborted) setSearchingPlayers(false);
+      }
+    }, 160);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query, isSleeper, leagueId]);
 
   const allPlayers = useMemo(() => {
     const out = [];
@@ -92,12 +133,16 @@ export default function CommandPaletteModal({
       }
     }
 
-    // 3. Players (when loaded in Top Players; show up to 12 matches so the list stays snappy)
-    if (q.length >= 2 && allPlayers.length > 0) {
+    // 3. Players (live backend search on Sleeper, or loaded Top Players fallback)
+    if (q.length >= 2) {
+      const playerPool = isSleeper && remotePlayers.length > 0 ? remotePlayers : allPlayers;
       let playerCount = 0;
-      for (const player of allPlayers) {
-        if (playerCount >= 12) break;
-        if (matches(`${player.name} ${player.position} ${player.nfl_team || ''} ${player.owner_team || ''}`)) {
+      for (const player of playerPool) {
+        if (playerCount >= 10) break;
+        const matched =
+          (isSleeper && remotePlayers.length > 0) ||
+          matches(`${player.name} ${player.position} ${player.nfl_team || ''} ${player.owner_team || ''}`);
+        if (matched) {
           playerCount += 1;
           result.push({
             key: `player-${player.player_id}`,
@@ -105,7 +150,9 @@ export default function CommandPaletteModal({
             title: player.name,
             subtitle: `${player.nfl_team || 'FA'}${
               player.owner_team ? ` · ${player.owner_team}` : ''
-            }${player.points != null ? ` · ${Number(player.points).toFixed(1)} pts` : ''}`,
+            }${player.injury_status ? ` · ${player.injury_status}` : ''}${
+              player.points != null ? ` · ${Number(player.points).toFixed(1)} pts` : ''
+            }`,
             position: player.position,
             kind: 'player',
             onSelect: () => {
@@ -184,6 +231,16 @@ export default function CommandPaletteModal({
         },
       },
       {
+        key: 'act-copy-link',
+        title: 'Copy Shareable Link',
+        subtitle: 'Copy direct URL for this league, season, and active tab',
+        keywords: 'copy share link url bookmark',
+        onSelect: () => {
+          onClose();
+          if (onCopyLink) onCopyLink();
+        },
+      },
+      {
         key: 'act-refresh',
         title: 'Refresh Live Data',
         subtitle: 'Force-fetch latest scores, standings, and projections',
@@ -211,6 +268,7 @@ export default function CommandPaletteModal({
     tabs,
     standings,
     allPlayers,
+    remotePlayers,
     isSleeper,
     theme,
     onNavigateTab,
@@ -221,6 +279,7 @@ export default function CommandPaletteModal({
     onOpenSleeperLookup,
     onToggleTheme,
     onRefresh,
+    onCopyLink,
     onSwitchRedraft,
     onSwitchDynasty,
     onClose,
@@ -373,11 +432,15 @@ export default function CommandPaletteModal({
           <span>
             <kbd className="cmd-kbd">↵</kbd> Open
           </span>
-          {!allPlayers.length && (
+          {searchingPlayers ? (
+            <span className="cmd-palette-hint">Searching NFL players...</span>
+          ) : isSleeper ? (
+            <span className="cmd-palette-hint">Type 2+ chars to search any NFL player</span>
+          ) : !allPlayers.length ? (
             <span className="cmd-palette-hint">
               Tip: visit Top Players to index players here
             </span>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

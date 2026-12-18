@@ -59,6 +59,8 @@ export default function TradeCalculatorView({
   formatOverrides,
   onChangeFormat,
   onSelectPlayer,
+  onAskCommish,
+  onToast,
 }) {
   const teams = data?.teams || [];
   const picks = data?.picks || [];
@@ -336,6 +338,7 @@ export default function TradeCalculatorView({
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
+      if (onToast) onToast('Trade pitch copied to clipboard');
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard fallback ignored
@@ -667,7 +670,26 @@ export default function TradeCalculatorView({
 
               {hasSelection && (
                 <div className="controls" style={{ gap: 6 }}>
-                  <button type="button" className="btn btn-xs" onClick={handleCopyPitch}>
+                  {onAskCommish && evaluation?.sideAOut?.length > 0 && evaluation?.sideBOut?.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => {
+                        const aNames = evaluation.sideAOut.map((x) => x.name).join(' + ');
+                        const bNames = evaluation.sideBOut.map((x) => x.name).join(' + ');
+                        onAskCommish(
+                          `Grade this ${isDynasty ? 'dynasty' : 'redraft'} trade: ${teamA.team_name} sends ${aNames} to ${teamB.team_name} for ${bNames}. FantasyCalc verdict is "${evaluation.verdict}" (starter PPG impact: ${teamA.team_name} ${evaluation.aPpgDelta >= 0 ? '+' : ''}${evaluation.aPpgDelta.toFixed(1)}, ${teamB.team_name} ${evaluation.bPpgDelta >= 0 ? '+' : ''}${evaluation.bPpgDelta.toFixed(1)}). Who wins and should I accept or counter?`
+                        );
+                      }}
+                    >
+                      Ask Commish to Grade
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    onClick={handleCopyPitch}
+                  >
                     {copied ? 'Copied Pitch!' : 'Copy Trade Pitch'}
                   </button>
                   <button

@@ -6,6 +6,7 @@ import {
   formatRecord,
 } from './components/SharedUI.jsx';
 import StandingsView from './components/StandingsView.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import SourceBar, {
   FANTASY_SOURCES,
   SOURCE_MAP,
@@ -209,27 +210,75 @@ function readUrlState() {
   }
 }
 
-async function fetchJson(url, fallbackError, signal, headers) {
+const RETRYABLE_HTTP_STATUSES = new Set([502, 503, 504]);
+const RETRY_DELAYS_MS = [1400, 2800, 4500];
+
+function sleepWithSignal(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      cleanup();
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      cleanup();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchJson(url, fallbackError, signal, headers, onRetry) {
   const opts = {};
   if (signal) opts.signal = signal;
   if (headers && Object.keys(headers).length) opts.headers = headers;
-  const res = await fetch(url, Object.keys(opts).length ? opts : undefined);
-  const text = await res.text();
-  let data = null;
-  if (text) {
+
+  const maxRetries = RETRY_DELAYS_MS.length;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    let res;
     try {
-      data = JSON.parse(text);
-    } catch {
-      data = null;
+      res = await fetch(url, Object.keys(opts).length ? opts : undefined);
+    } catch (netErr) {
+      if (netErr?.name === 'AbortError' || signal?.aborted) throw netErr;
+      if (attempt < maxRetries) {
+        if (onRetry) onRetry(attempt + 1, maxRetries);
+        await sleepWithSignal(RETRY_DELAYS_MS[attempt], signal);
+        continue;
+      }
+      throw new Error(`${fallbackError} (Server unreachable — check your connection or retry)`);
     }
+
+    if (RETRYABLE_HTTP_STATUSES.has(res.status) && attempt < maxRetries) {
+      if (onRetry) onRetry(attempt + 1, maxRetries);
+      await sleepWithSignal(RETRY_DELAYS_MS[attempt], signal);
+      continue;
+    }
+
+    const text = await res.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+    }
+    if (!res.ok) {
+      throw new Error(data?.error || `${fallbackError} (HTTP ${res.status})`);
+    }
+    if (data === null) {
+      throw new Error('Unexpected empty response from backend');
+    }
+    return data;
   }
-  if (!res.ok) {
-    throw new Error(data?.error || `${fallbackError} (HTTP ${res.status})`);
-  }
-  if (data === null) {
-    throw new Error('Unexpected empty response from backend');
-  }
-  return data;
+  throw new Error(fallbackError);
 }
 
 export default function App() {
@@ -348,12 +397,30 @@ export default function App() {
     }
   });
   const [commishOpen, setCommishOpen] = useState(false);
+  const [commishPrompt, setCommishPrompt] = useState(null);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
   const [leagueMenuOpen, setLeagueMenuOpen] = useState(false);
+  const [wakingMessage, setWakingMessage] = useState('');
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
   const leagueMenuRef = useRef(null);
   const forceRefreshRef = useRef(false);
+
+  function handleAskCommish(promptText) {
+    setCommishOpen(true);
+    if (promptText) {
+      setCommishPrompt({ id: Date.now(), text: promptText });
+    }
+  }
+
+  async function handleCopyShareLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast('Shareable link copied to clipboard');
+    } catch {
+      showToast('Copy failed — copy the URL from your address bar');
+    }
+  }
 
   function showToast(message) {
     if (!message) return;
@@ -431,7 +498,12 @@ export default function App() {
       ? `${url}${url.includes('?') ? '&' : '?'}refresh=1`
       : url;
     const headers = isSleeper ? undefined : buildSourceHeaders(source, sourceAuth);
-    return fetchJson(finalUrl, fallbackError, signal, headers);
+    return fetchJson(finalUrl, fallbackError, signal, headers, (attempt, total) => {
+      setWakingMessage(`Waking up server — retrying automatically (${attempt}/${total})...`);
+    }).then((res) => {
+      setWakingMessage('');
+      return res;
+    });
   }
 
   function handleChangeSource(nextSource) {
@@ -1611,6 +1683,16 @@ export default function App() {
                     Find My Sleeper Leagues
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="btn btn-secondary league-popover-action"
+                  onClick={() => {
+                    setLeagueMenuOpen(false);
+                    handleCopyShareLink();
+                  }}
+                >
+                  Copy Shareable Link
+                </button>
                 {!isHomeView && (
                   <button
                     type="button"
@@ -1710,7 +1792,29 @@ export default function App() {
         loading={loading}
       />
 
-      {error && <div className="error-banner">{error}</div>}
+      {wakingMessage && (
+        <div className="waking-banner" role="status" aria-live="polite">
+          <span className="waking-spinner" aria-hidden="true" />
+          <span>{wakingMessage}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="error-banner error-banner-row" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-xs"
+            onClick={() => {
+              setError('');
+              setWakingMessage('');
+              handleForceRefresh();
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <nav className="nav-grouped" aria-label="Primary Navigation">
         <div className="nav-hub-bar" role="tablist">
@@ -1809,6 +1913,7 @@ export default function App() {
         </section>
       )}
 
+      <ErrorBoundary resetKey={`${activeTab}-${leagueId}-${source}`} onReset={handleForceRefresh}>
       {!hasActiveLeague && activeTab !== 'faq' ? (
         <div className="card empty-state">
           Enter your {activeSourceCfg.label} League ID above and click{' '}
@@ -1856,6 +1961,8 @@ export default function App() {
             myRosterId={myRosterId}
             onOpenTeam={openTeamModal}
             onOpenRecap={() => setRecapModalOpen(true)}
+            onSelectPlayer={isSleeper ? (player) => setSelectedPlayer(player) : null}
+            onAskCommish={handleAskCommish}
           />
         </Suspense>
       ) : activeTab === 'playoffs' ? (
@@ -1937,6 +2044,8 @@ export default function App() {
             formatOverrides={tradeCalcFormat}
             onChangeFormat={setTradeCalcFormat}
             onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onAskCommish={handleAskCommish}
+            onToast={showToast}
           />
         </Suspense>
       ) : activeTab === 'root-boo' ? (
@@ -1966,6 +2075,7 @@ export default function App() {
             loading={advisorLoading}
             error={advisorError}
             onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onAskCommish={handleAskCommish}
           />
         </Suspense>
       ) : activeTab === 'tiers' ? (
@@ -2102,6 +2212,7 @@ export default function App() {
           />
         </Suspense>
       )}
+      </ErrorBoundary>
 
       <Suspense fallback={null}>
         {(scheduleModalOpen || selectedPlayer || selectedTeam) && (
@@ -2165,6 +2276,7 @@ export default function App() {
             standings={standings}
             topPlayersData={topPlayersData}
             isSleeper={isSleeper}
+            leagueId={leagueId}
             theme={theme}
             onNavigateTab={(tabId) => setActiveTab(tabId)}
             onSelectTeam={(team) => setSelectedTeam(team)}
@@ -2174,6 +2286,7 @@ export default function App() {
             onOpenSleeperLookup={() => setSleeperLookupOpen(true)}
             onToggleTheme={handleToggleTheme}
             onRefresh={handleForceRefresh}
+            onCopyLink={handleCopyShareLink}
             onSwitchRedraft={() => {
               setLeagueId(DEFAULT_LEAGUE_ID);
               showToast('Switched to Redraft');
@@ -2201,6 +2314,8 @@ export default function App() {
           open={commishOpen}
           onOpenChange={setCommishOpen}
           onToast={showToast}
+          pendingPrompt={commishPrompt}
+          onConsumedPrompt={() => setCommishPrompt(null)}
         />
       </Suspense>
 

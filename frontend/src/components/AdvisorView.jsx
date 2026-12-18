@@ -31,7 +31,20 @@ export default function AdvisorView({
   loading,
   error,
   onSelectPlayer,
+  onAskCommish,
 }) {
+  const recommendedSitIds = new Set(
+    (advisorData?.recommendations || [])
+      .map((r) => r.sit_player?.player_id)
+      .filter(Boolean)
+  );
+  const recommendedStartIds = new Set(
+    (advisorData?.recommendations || [])
+      .map((r) => r.start_player?.player_id)
+      .filter(Boolean)
+  );
+  const reserveList = advisorData?.reserve || [];
+  const readyToActivateCount = reserveList.filter((p) => p.ready_to_activate).length;
   return (
     <div className="history-stack">
       <section className="card">
@@ -133,6 +146,25 @@ export default function AdvisorView({
                       +{rec.projected_gain.toFixed(1)} proj pts
                     </span>
                   )}
+                  {onAskCommish && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={() =>
+                        onAskCommish(
+                          `For Week ${advisorData?.week || ''}, should I start ${rec.start_player.name} (${rec.start_player.projected_ppg.toFixed(1)} proj) over ${rec.sit_player.name} (${
+                            rec.sit_player.on_bye
+                              ? 'BYE'
+                              : rec.sit_player.is_out
+                              ? rec.sit_player.injury_status || 'OUT'
+                              : `${rec.sit_player.projected_ppg.toFixed(1)} proj`
+                          })? Give me a concise start/sit breakdown.`
+                        )
+                      }
+                    >
+                      Ask Commish
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -149,8 +181,8 @@ export default function AdvisorView({
       {advisorData && (
         <div className="advisor-split-grid">
           {[
-            { title: 'Current Starters', list: advisorData.starters },
-            { title: 'Bench Options', list: advisorData.bench },
+            { title: 'Current Starters', kind: 'starters', list: advisorData.starters },
+            { title: 'Bench Options', kind: 'bench', list: advisorData.bench },
           ].map((grp) => (
             <section className="card" key={grp.title}>
               <div className="card-header">
@@ -189,8 +221,18 @@ export default function AdvisorView({
                       </tr>
                     </thead>
                     <tbody>
-                      {grp.list.map((player) => (
-                        <tr key={player.player_id}>
+                      {grp.list.map((player) => {
+                        const isRecSit =
+                          grp.kind === 'starters' && recommendedSitIds.has(player.player_id);
+                        const isRecStart =
+                          grp.kind === 'bench' && recommendedStartIds.has(player.player_id);
+                        const rowCls = isRecSit
+                          ? 'advisor-row-sit'
+                          : isRecStart
+                          ? 'advisor-row-start'
+                          : '';
+                        return (
+                        <tr key={player.player_id} className={rowCls}>
                           <td>
                             <PositionBadge position={player.position} />
                           </td>
@@ -212,6 +254,16 @@ export default function AdvisorView({
                                   >
                                     {player.name}
                                   </button>
+                                  {isRecStart && (
+                                    <span className="advisor-action-pill advisor-pill-start">
+                                      START ↑
+                                    </span>
+                                  )}
+                                  {isRecSit && (
+                                    <span className="advisor-action-pill advisor-pill-sit">
+                                      SIT ↓
+                                    </span>
+                                  )}
                                   {player.on_bye && (
                                     <span
                                       className="badge"
@@ -278,7 +330,8 @@ export default function AdvisorView({
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -286,6 +339,75 @@ export default function AdvisorView({
             </section>
           ))}
         </div>
+      )}
+
+      {advisorData && reserveList.length > 0 && (
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>
+                IR / Reserve Stashes
+                {readyToActivateCount > 0 && (
+                  <span
+                    className="odds-pill odds-high"
+                    style={{ marginLeft: 10, verticalAlign: 'middle' }}
+                  >
+                    {readyToActivateCount} Ready to Activate
+                  </span>
+                )}
+              </h2>
+              <div className="manager-name">
+                Players currently parked in your IR / Reserve slots
+              </div>
+            </div>
+          </div>
+          <div className="advisor-ir-grid">
+            {reserveList.map((player) => (
+              <div
+                key={player.player_id}
+                className={`advisor-ir-card ${
+                  player.ready_to_activate ? 'advisor-ir-ready' : ''
+                }`}
+              >
+                <div className="player-name-cell">
+                  <PlayerAvatar
+                    playerId={player.player_id}
+                    name={player.name}
+                    position={player.position}
+                    nflTeam={player.nfl_team}
+                    size="sm"
+                  />
+                  <div>
+                    <div className="advisor-player-title">
+                      <PositionBadge position={player.position} />
+                      <button
+                        type="button"
+                        className="player-link-btn"
+                        style={{ marginLeft: 5 }}
+                        onClick={() => onSelectPlayer(player)}
+                      >
+                        {player.name}
+                      </button>
+                    </div>
+                    <div className="nfl-team-tag">
+                      {player.nfl_team || 'FA'}
+                      {player.season_ppg > 0 ? ` · Avg ${player.season_ppg.toFixed(1)} PPG` : ''}
+                    </div>
+                  </div>
+                </div>
+                <div className="advisor-ir-right">
+                  {player.ready_to_activate ? (
+                    <span className="odds-pill odds-high">Ready to Activate</span>
+                  ) : (
+                    <span className="odds-pill odds-low">
+                      {player.injury_status || 'IR'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

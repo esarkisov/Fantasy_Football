@@ -1,5 +1,5 @@
-import React from 'react';
-import { Avatar, SkeletonCard } from './SharedUI.jsx';
+import React, { useState } from 'react';
+import { Avatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
 
 function normalCdf(z) {
   const sign = z < 0 ? -1 : 1;
@@ -21,7 +21,14 @@ export default function MatchupsView({
   myRosterId,
   onOpenTeam,
   onOpenRecap,
+  onSelectPlayer,
+  onAskCommish,
 }) {
+  const [expandedIds, setExpandedIds] = useState({});
+
+  function toggleExpanded(matchupId) {
+    setExpandedIds((prev) => ({ ...prev, [matchupId]: !prev[matchupId] }));
+  }
   return (
     <section className="card">
       <div className="card-header">
@@ -166,6 +173,105 @@ export default function MatchupsView({
                     </div>
                   </div>
                 )}
+
+                {(() => {
+                  const hasLineups = matchup.teams.some(
+                    (t) => Array.isArray(t.starters) && t.starters.length > 0
+                  );
+                  const isExpanded = Boolean(expandedIds[matchup.matchup_id]);
+                  const teamA = matchup.teams[0];
+                  const teamB = matchup.teams[1];
+                  return (
+                    <>
+                      <div className="matchup-card-footer">
+                        {hasLineups ? (
+                          <button
+                            type="button"
+                            className="matchup-footer-btn"
+                            onClick={() => toggleExpanded(matchup.matchup_id)}
+                            aria-expanded={isExpanded}
+                          >
+                            {isExpanded ? 'Hide Lineups ▲' : 'View Lineups ▼'}
+                          </button>
+                        ) : (
+                          <span />
+                        )}
+                        {onAskCommish && teamA && teamB && (
+                          <button
+                            type="button"
+                            className="matchup-footer-btn matchup-roast-btn"
+                            onClick={() =>
+                              onAskCommish(
+                                `Break down and roast the Week ${selectedWeek} matchup between ${teamA.team_name} (${
+                                  hasActualScores
+                                    ? `${teamA.points.toFixed(1)} pts`
+                                    : teamA.projected_points != null
+                                    ? `${teamA.projected_points.toFixed(1)} proj`
+                                    : '0.0'
+                                }) and ${teamB.team_name} (${
+                                  hasActualScores
+                                    ? `${teamB.points.toFixed(1)} pts`
+                                    : teamB.projected_points != null
+                                    ? `${teamB.projected_points.toFixed(1)} proj`
+                                    : '0.0'
+                                }). Who wins and why?`
+                              )
+                            }
+                          >
+                            Roast Matchup
+                          </button>
+                        )}
+                      </div>
+
+                      {hasLineups && isExpanded && (
+                        <div className="matchup-lineups-grid">
+                          {matchup.teams.map((team) => (
+                            <div className="matchup-lineup-col" key={`lu-${team.roster_id}`}>
+                              <div className="matchup-lineup-head">{team.team_name}</div>
+                              <ul className="matchup-lineup-list">
+                                {(team.starters || []).map((st, sIdx) => (
+                                  <li
+                                    className="matchup-starter-row"
+                                    key={`${team.roster_id}-${st.player_id}-${sIdx}`}
+                                  >
+                                    <div className="matchup-starter-left">
+                                      <PositionBadge position={st.position} />
+                                      {onSelectPlayer ? (
+                                        <button
+                                          type="button"
+                                          className="player-link-btn matchup-starter-name"
+                                          onClick={() => onSelectPlayer(st)}
+                                        >
+                                          {st.name}
+                                        </button>
+                                      ) : (
+                                        <span className="matchup-starter-name">{st.name}</span>
+                                      )}
+                                      {st.nfl_team && (
+                                        <span className="matchup-starter-nfl">{st.nfl_team}</span>
+                                      )}
+                                    </div>
+                                    <div className="matchup-starter-pts">
+                                      {hasActualScores ? (
+                                        <span>{Number(st.points || 0).toFixed(1)}</span>
+                                      ) : st.projected_points != null ? (
+                                        <span className="manager-name">
+                                          {Number(st.projected_points).toFixed(1)}
+                                        </span>
+                                      ) : (
+                                        <span className="manager-name">—</span>
+                                      )}
+                                    </div>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             );
           })}

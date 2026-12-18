@@ -3094,6 +3094,87 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertEqual(starters_by_name["Bye TE"]["proj"], 0.0)
         self.assertTrue(starters_by_name["Bye TE"]["on_bye"])
 
+    def test_matchup_starters_player_search_and_advisor_reserve(self):
+        import app as app_mod
+        import sleeper_client
+
+        # 1. format_matchups_payload enriches starters with names, positions, and points
+        payload = sleeper_client.format_matchups_payload(
+            "123456",
+            15,
+            [
+                {
+                    "roster_id": 1,
+                    "matchup_id": 1,
+                    "points": 42.5,
+                    "starters": ["p1", "p2"],
+                    "starters_points": [24.0, 18.5],
+                }
+            ],
+            {1: {"team_name": "Alpha", "display_name": "Alice", "wins": 9, "losses": 5}},
+            players_map={
+                "p1": {"name": "Patrick Mahomes", "position": "QB", "team": "KC"},
+                "p2": {"name": "CeeDee Lamb", "position": "WR", "team": "DAL"},
+            },
+        )
+        starters = payload["matchups"][0]["teams"][0]["starters"]
+        self.assertEqual(len(starters), 2)
+        self.assertEqual(starters[0]["name"], "Patrick Mahomes")
+        self.assertEqual(starters[0]["points"], 24.0)
+        self.assertEqual(starters[1]["position"], "WR")
+
+        # 2. /api/players/search resolves league ownership and ranks rostered matches first
+        app_mod.app.config["TESTING"] = True
+        client = app_mod.app.test_client()
+        fake_players = {
+            "p1": {"name": "Patrick Mahomes", "position": "QB", "team": "KC", "age": 30},
+            "p2": {"name": "Patrick Queen", "position": "LB", "team": "PIT", "age": 26},
+        }
+        with (
+            patch("routes.get_nfl_players_map", return_value=fake_players),
+            patch("routes.sleeper_get", return_value=[{"roster_id": 1, "players": ["p1"]}]),
+            patch("routes.build_team_profiles", return_value=([], {1: {"team_name": "Alpha"}})),
+        ):
+            res = client.get("/api/players/search?q=patrick&league_id=123456")
+        self.assertEqual(res.status_code, 200)
+        results = res.get_json()["results"]
+        self.assertEqual(results[0]["name"], "Patrick Mahomes")
+        self.assertEqual(results[0]["owner_team"], "Alpha")
+        self.assertEqual(results[1]["owner_team"], "Free Agent")
+
+        # 3. /api/advisor/<roster_id> returns reserve players with ready_to_activate flag
+        def adv_side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response([
+                    {
+                        **SAMPLE_ROSTERS[0],
+                        "starters": ["p1"],
+                        "players": ["p1", "p_ir_healthy", "p_ir_out"],
+                        "reserve": ["p_ir_healthy", "p_ir_out"],
+                    },
+                    SAMPLE_ROSTERS[1],
+                ])
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response([])
+            return make_mock_response(SAMPLE_LEAGUE)
+
+        adv_players = {
+            "p1": {"name": "Patrick Mahomes", "position": "QB", "team": "KC", "age": 30, "injury_status": None},
+            "p_ir_healthy": {"name": "Healthy Stash", "position": "WR", "team": "MIN", "age": 24, "injury_status": None},
+            "p_ir_out": {"name": "Injured Stash", "position": "RB", "team": "SF", "age": 25, "injury_status": "IR"},
+        }
+        with (
+            patch("routes.get_nfl_players_map", return_value=adv_players),
+            patch("app.http_session.get", side_effect=adv_side_effect),
+        ):
+            adv_res = client.get("/api/advisor/1?league_id=1389533742569127936")
+        self.assertEqual(adv_res.status_code, 200)
+        reserve = {r["player_id"]: r for r in adv_res.get_json().get("reserve", [])}
+        self.assertTrue(reserve["p_ir_healthy"]["ready_to_activate"])
+        self.assertFalse(reserve["p_ir_out"]["ready_to_activate"])
+
 
 if __name__ == "__main__":
     unittest.main()

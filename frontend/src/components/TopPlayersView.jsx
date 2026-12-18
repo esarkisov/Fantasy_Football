@@ -1,5 +1,5 @@
 import React from 'react';
-import { InfoTip, PlayerAvatar, PositionBadge } from './SharedUI.jsx';
+import { InfoTip, PlayerAvatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
 import { downloadCsv } from '../utils/csv.js';
 
 export default function TopPlayersView({
@@ -181,7 +181,7 @@ export default function TopPlayersView({
       {topPlayersError ? (
         <div className="error-banner">{topPlayersError}</div>
       ) : topPlayersLoading && !topPlayersData ? (
-        <div className="empty-state">Loading positional player leaders...</div>
+        <SkeletonCard title="Loading positional player leaders..." rows={8} />
       ) : !topPlayersData?.positions?.length ? (
         <div className="empty-state">No player scoring data found for this selection.</div>
       ) : (

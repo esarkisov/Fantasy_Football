@@ -472,8 +472,9 @@ def format_matchups_payload(
     player_stats: dict[str, dict[str, list[dict]]] | None = None,
     sleeper_projections: dict[str, dict[str, float]] | None = None,
     scoring_settings: dict | None = None,
+    players_map: dict[str, dict] | None = None,
 ) -> dict:
-    """Group raw Sleeper matchup entries by matchup_id and enrich with team metadata and projections."""
+    """Group raw Sleeper matchup entries by matchup_id and enrich with team metadata, lineups, and projections."""
     grouped: dict[int, list[dict]] = {}
     byes: list[dict] = []
 
@@ -489,6 +490,38 @@ def format_matchups_payload(
             sleeper_projections=sleeper_projections,
             scoring_settings=scoring_settings,
         )
+
+        raw_starters = entry.get("starters") or []
+        raw_starters_pts = entry.get("starters_points") or []
+        players_pts_map = entry.get("players_points") or {}
+        starters_detail: list[dict] = []
+        for idx, raw_pid in enumerate(raw_starters):
+            pid = str(raw_pid or "")
+            if not pid or pid == "0":
+                continue
+            meta = (players_map or {}).get(pid, {})
+            pos = meta.get("position") or ("DEF" if pid.isalpha() else "OTHER")
+            nfl_team = meta.get("team") or (pid if pos == "DEF" else None)
+            pts_val = None
+            if idx < len(raw_starters_pts) and raw_starters_pts[idx] is not None:
+                pts_val = raw_starters_pts[idx]
+            elif pid in players_pts_map and players_pts_map[pid] is not None:
+                pts_val = players_pts_map[pid]
+            proj_val = None
+            if sleeper_projections and pid in sleeper_projections:
+                proj_val = _score_projected_stats(sleeper_projections[pid], scoring_settings)
+            elif player_stats and pid in player_stats:
+                career = analytics.compute_player_career_projection(player_stats.get(pid, {}))
+                proj_val = career.get("projected_ppg")
+            starters_detail.append({
+                "player_id": pid,
+                "name": meta.get("name") or pid,
+                "position": pos,
+                "nfl_team": nfl_team,
+                "points": round(float(pts_val or 0.0), 2),
+                "projected_points": round(float(proj_val), 2) if proj_val is not None else None,
+            })
+
         formatted_entry = {
             "roster_id": roster_id,
             "matchup_id": entry.get("matchup_id"),
@@ -502,6 +535,7 @@ def format_matchups_payload(
             "wins": team.get("wins"),
             "losses": team.get("losses"),
             "ties": team.get("ties"),
+            "starters": starters_detail,
         }
 
         matchup_id = entry.get("matchup_id")

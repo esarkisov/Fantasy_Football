@@ -171,7 +171,12 @@ def get_matchups(week: int):
     player_stats = storage.get_multi_season_player_stats([league_id])
     sleeper_projections = None
     scoring_settings = None
+    players_map = None
     if not current_app.config.get("TESTING"):
+        try:
+            players_map = get_nfl_players_map()
+        except Exception:
+            players_map = None
         try:
             summary, league = fetch_league_summary(league_id, include_nfl_state=False)
             scoring_settings = league.get("scoring_settings") or {}
@@ -179,6 +184,11 @@ def get_matchups(week: int):
             sleeper_projections = fetch_sleeper_weekly_projections(season_int, week)
         except Exception:
             sleeper_projections = None
+    else:
+        try:
+            players_map = storage.get_cached_players(max_age_hours=24.0)
+        except Exception:
+            players_map = None
     return jsonify(
         format_matchups_payload(
             league_id,
@@ -188,6 +198,7 @@ def get_matchups(week: int):
             player_stats=player_stats,
             sleeper_projections=sleeper_projections,
             scoring_settings=scoring_settings,
+            players_map=players_map,
         )
     )
 
@@ -572,6 +583,87 @@ def get_top_players():
         "weeks_evaluated": weeks_with_scores,
         "synced_seasons": chain_meta,
         "positions": positions_payload,
+    })
+
+
+@api_bp.route('/api/players/search', methods=['GET'])
+def search_players():
+    """Fast in-memory player search with optional active-league ownership lookup."""
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 2:
+        return jsonify({"query": q, "results": []})
+
+    limit = max(1, min(25, request.args.get("limit", default=12, type=int) or 12))
+    players_map = get_nfl_players_map()
+
+    owner_by_pid: dict[str, tuple[str, int]] = {}
+    raw_league_id = (request.args.get("league_id") or "").strip()
+    if raw_league_id and raw_league_id.isdigit():
+        try:
+            rosters_raw = sleeper_get(f"/league/{raw_league_id}/rosters")
+            _, teams_by_roster = build_team_profiles(raw_league_id)
+            if isinstance(rosters_raw, list):
+                for r in rosters_raw:
+                    if not isinstance(r, dict):
+                        continue
+                    rid = r.get("roster_id")
+                    team_name = (teams_by_roster.get(rid) or {}).get("team_name") or f"Team {rid}"
+                    for pid in (r.get("players") or []):
+                        if pid:
+                            owner_by_pid[str(pid)] = (team_name, rid)
+        except Exception:
+            owner_by_pid = {}
+
+    q_low = q.lower()
+    skill_positions = {"QB", "RB", "WR", "TE", "K", "DEF"}
+    scored_matches: list[tuple[tuple, dict]] = []
+
+    for pid, meta in players_map.items():
+        if not isinstance(meta, dict):
+            continue
+        name = str(meta.get("name") or "")
+        pos = str(meta.get("position") or "OTHER")
+        nfl_team = meta.get("team")
+        if not name:
+            continue
+        name_low = name.lower()
+        team_low = str(nfl_team or "").lower()
+        if q_low not in name_low and (len(q_low) < 2 or q_low != team_low):
+            continue
+
+        owner_info = owner_by_pid.get(pid)
+        is_rostered = owner_info is not None
+        is_exact_or_prefix = name_low == q_low or name_low.startswith(q_low) or any(
+            part.startswith(q_low) for part in name_low.split()
+        )
+        is_skill = pos in skill_positions
+        has_team = bool(nfl_team)
+
+        sort_key = (
+            0 if is_rostered else 1,
+            0 if is_exact_or_prefix else 1,
+            0 if is_skill else 1,
+            0 if has_team else 1,
+            len(name),
+            name_low,
+        )
+        scored_matches.append((
+            sort_key,
+            {
+                "player_id": pid,
+                "name": name,
+                "position": pos,
+                "nfl_team": nfl_team,
+                "owner_team": owner_info[0] if owner_info else "Free Agent",
+                "owner_roster_id": owner_info[1] if owner_info else None,
+                "injury_status": meta.get("injury_status"),
+            },
+        ))
+
+    scored_matches.sort(key=lambda item: item[0])
+    return jsonify({
+        "query": q,
+        "results": [item[1] for item in scored_matches[:limit]],
     })
 
 
@@ -1468,7 +1560,8 @@ def get_lineup_advisor(roster_id: int):
 
     starter_ids = [str(pid) for pid in (raw_roster.get("starters") or []) if pid and pid != "0"]
     starter_set = set(starter_ids)
-    reserve_set = set(str(pid) for pid in (raw_roster.get("reserve") or []) if pid)
+    reserve_ids = [str(pid) for pid in (raw_roster.get("reserve") or []) if pid and pid != "0"]
+    reserve_set = set(reserve_ids)
     all_ids = [str(pid) for pid in (raw_roster.get("players") or []) if pid]
     bench_ids = [pid for pid in all_ids if pid not in starter_set and pid not in reserve_set]
 
@@ -1501,7 +1594,7 @@ def get_lineup_advisor(roster_id: int):
     scoring_settings = league.get("scoring_settings") or {}
 
     player_records: dict[str, dict] = {}
-    for pid in starter_ids + bench_ids:
+    for pid in starter_ids + bench_ids + reserve_ids:
         if pid in player_records:
             continue
         meta = players_map.get(pid, {})
@@ -1598,6 +1691,15 @@ def get_lineup_advisor(roster_id: int):
         player_records=player_records,
     )
 
+    reserve_list = [
+        {
+            **player_records[pid],
+            "ready_to_activate": not player_records[pid]["is_out"],
+        }
+        for pid in reserve_ids
+        if pid in player_records
+    ]
+
     return jsonify({
         "league_id": league_id,
         "week": target_week,
@@ -1605,6 +1707,7 @@ def get_lineup_advisor(roster_id: int):
         "team": team,
         "boris_scoring": boris_scoring,
         "boris_updated": boris_updated,
+        "reserve": reserve_list,
         **advice,
     })
 
