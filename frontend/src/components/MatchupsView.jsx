@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Avatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
 
 function normalCdf(z) {
@@ -25,6 +25,10 @@ export default function MatchupsView({
   onAskCommish,
 }) {
   const [expandedIds, setExpandedIds] = useState({});
+
+  useEffect(() => {
+    setExpandedIds({});
+  }, [selectedWeek, matchupsData?.league_id]);
 
   function toggleExpanded(matchupId) {
     setExpandedIds((prev) => ({ ...prev, [matchupId]: !prev[matchupId] }));

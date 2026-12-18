@@ -405,11 +405,14 @@ export default function App() {
   const toastTimerRef = useRef(null);
   const leagueMenuRef = useRef(null);
   const forceRefreshRef = useRef(false);
+  const commishPromptSeqRef = useRef(0);
+  const retrySeqRef = useRef(0);
+  const retryingRequestsRef = useRef(new Set());
 
   function handleAskCommish(promptText) {
     setCommishOpen(true);
     if (promptText) {
-      setCommishPrompt({ id: Date.now(), text: promptText });
+      setCommishPrompt({ id: ++commishPromptSeqRef.current, text: promptText });
     }
   }
 
@@ -498,11 +501,14 @@ export default function App() {
       ? `${url}${url.includes('?') ? '&' : '?'}refresh=1`
       : url;
     const headers = isSleeper ? undefined : buildSourceHeaders(source, sourceAuth);
+    const reqId = ++retrySeqRef.current;
     return fetchJson(finalUrl, fallbackError, signal, headers, (attempt, total) => {
+      retryingRequestsRef.current.add(reqId);
       setWakingMessage(`Waking up server — retrying automatically (${attempt}/${total})...`);
-    }).then((res) => {
-      setWakingMessage('');
-      return res;
+    }).finally(() => {
+      if (retryingRequestsRef.current.delete(reqId) && retryingRequestsRef.current.size === 0) {
+        setWakingMessage('');
+      }
     });
   }
 
@@ -588,11 +594,15 @@ export default function App() {
   }, []);
 
   function openPlayerModal(player, explicitLeagueId = null) {
+    setScheduleModalOpen(false);
+    setSelectedTeam(null);
     setModalLeagueId(explicitLeagueId);
     setSelectedPlayer(player);
   }
 
   function openTeamModal(team, explicitLeagueId = null) {
+    setScheduleModalOpen(false);
+    setSelectedPlayer(null);
     setModalLeagueId(explicitLeagueId);
     setSelectedTeam(team);
   }
@@ -813,7 +823,12 @@ export default function App() {
           'Failed to load lineup advisor',
           controller.signal
         );
-        setAdvisorData({ ...json, roster_id: advisorRosterId });
+        setAdvisorData({
+          ...json,
+          roster_id: advisorRosterId,
+          _leagueId: leagueId,
+          _refreshTick: refreshTick,
+        });
       } catch (err) {
         if (err.name !== 'AbortError') {
           setAdvisorError(err.message || 'Unable to load lineup advisor');
@@ -924,6 +939,7 @@ export default function App() {
     setTradeCalcFormat(null);
     setTrendingData(null);
     setAdvisorData(null);
+    setCommishPrompt(null);
   }, [source, externalSeason, leagueId]);
 
   // Restore or auto-pin "My Team" for the active league (from localStorage or Sleeper user match)
@@ -1326,7 +1342,14 @@ export default function App() {
   // Silently fetch advisor alerts for pinned team on Standings so BYE/OUT warnings appear immediately
   useEffect(() => {
     if (activeTab !== 'standings' || !isSleeper || !hasActiveLeague || myRosterId == null) return;
-    if (advisorData && advisorData.roster_id === myRosterId) return;
+    if (
+      advisorData &&
+      advisorData.roster_id === myRosterId &&
+      advisorData._leagueId === leagueId &&
+      advisorData._refreshTick === refreshTick
+    ) {
+      return;
+    }
     const controller = new AbortController();
 
     fetchApi(
@@ -1336,7 +1359,12 @@ export default function App() {
     )
       .then((json) => {
         if (!controller.signal.aborted) {
-          setAdvisorData({ ...json, roster_id: myRosterId });
+          setAdvisorData({
+            ...json,
+            roster_id: myRosterId,
+            _leagueId: leagueId,
+            _refreshTick: refreshTick,
+          });
         }
       })
       .catch(() => {});
@@ -1492,6 +1520,7 @@ export default function App() {
 
   const myAdvisorAlerts = useMemo(() => {
     if (myRosterId == null || !advisorData?.starters?.length) return [];
+    if (advisorData._leagueId && advisorData._leagueId !== leagueId) return [];
     if (advisorData.roster_id != null && advisorData.roster_id !== myRosterId) return [];
     return advisorData.starters
       .filter((p) => p.on_bye || p.is_out)
@@ -1500,7 +1529,7 @@ export default function App() {
         name: p.name,
         reason: p.on_bye ? 'BYE' : p.injury_status || 'OUT',
       }));
-  }, [myRosterId, advisorData]);
+  }, [myRosterId, advisorData, leagueId]);
 
   function handleForceRefresh() {
     forceRefreshRef.current = true;
@@ -1938,7 +1967,7 @@ export default function App() {
           myAdvisorAlerts={myAdvisorAlerts}
           selectedWeek={selectedWeek}
           onSort={handleSort}
-          onSelectTeam={setSelectedTeam}
+          onSelectTeam={(team) => openTeamModal(team)}
           onOpenRecap={() => setRecapModalOpen(true)}
           onOpenPlayers={() => setActiveTab('players')}
           onOpenAdvisor={() => {
@@ -1961,7 +1990,7 @@ export default function App() {
             myRosterId={myRosterId}
             onOpenTeam={openTeamModal}
             onOpenRecap={() => setRecapModalOpen(true)}
-            onSelectPlayer={isSleeper ? (player) => setSelectedPlayer(player) : null}
+            onSelectPlayer={isSleeper ? (player) => openPlayerModal(player) : null}
             onAskCommish={handleAskCommish}
           />
         </Suspense>
@@ -2000,7 +2029,7 @@ export default function App() {
             loading={analyticsLoading}
             error={analyticsError}
             Avatar={Avatar}
-            onSelectTeam={(team) => setSelectedTeam(team)}
+            onSelectTeam={(team) => openTeamModal(team)}
           />
         </Suspense>
       ) : activeTab === 'draft' ? (
@@ -2013,7 +2042,7 @@ export default function App() {
             selectedDraftLeagueId={draftTargetLeagueId || draftData?.target_league_id || leagueId}
             onChangeDraftSeason={(val) => setDraftTargetLeagueId(val)}
             Avatar={Avatar}
-            onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onSelectPlayer={(player) => openPlayerModal(player)}
           />
         </Suspense>
       ) : activeTab === 'trades' ? (
@@ -2030,7 +2059,7 @@ export default function App() {
             loading={tradesWaiversLoading}
             error={tradesWaiversError}
             Avatar={Avatar}
-            onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onSelectPlayer={(player) => openPlayerModal(player)}
           />
         </Suspense>
       ) : activeTab === 'trade-calc' ? (
@@ -2043,7 +2072,7 @@ export default function App() {
             myRosterId={myRosterId}
             formatOverrides={tradeCalcFormat}
             onChangeFormat={setTradeCalcFormat}
-            onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onSelectPlayer={(player) => openPlayerModal(player)}
             onAskCommish={handleAskCommish}
             onToast={showToast}
           />
@@ -2074,7 +2103,7 @@ export default function App() {
             advisorData={advisorData}
             loading={advisorLoading}
             error={advisorError}
-            onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onSelectPlayer={(player) => openPlayerModal(player)}
             onAskCommish={handleAskCommish}
           />
         </Suspense>
@@ -2089,7 +2118,7 @@ export default function App() {
             standings={standings}
             highlightRosterId={tiersHighlightRosterId}
             onChangeHighlightRosterId={setTiersHighlightRosterId}
-            onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onSelectPlayer={(player) => openPlayerModal(player)}
           />
         </Suspense>
       ) : activeTab === 'rivalries' ? (
@@ -2208,7 +2237,7 @@ export default function App() {
             onSyncPastSeasons={handleSyncPastSeasons}
             league={league}
             leagueId={leagueId}
-            onSelectPlayer={setSelectedPlayer}
+            onSelectPlayer={(player) => openPlayerModal(player)}
           />
         </Suspense>
       )}
@@ -2279,8 +2308,8 @@ export default function App() {
             leagueId={leagueId}
             theme={theme}
             onNavigateTab={(tabId) => setActiveTab(tabId)}
-            onSelectTeam={(team) => setSelectedTeam(team)}
-            onSelectPlayer={(player) => setSelectedPlayer(player)}
+            onSelectTeam={(team) => openTeamModal(team)}
+            onSelectPlayer={(player) => openPlayerModal(player)}
             onOpenCommish={() => setCommishOpen(true)}
             onOpenRecap={() => setRecapModalOpen(true)}
             onOpenSleeperLookup={() => setSleeperLookupOpen(true)}

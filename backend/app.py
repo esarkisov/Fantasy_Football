@@ -274,11 +274,18 @@ def enforce_rate_limits():
     return None
 
 
+_NON_CACHEABLE_API_PATHS = frozenset({
+    "/api/players/search",
+})
+
+
 # Return cached JSON immediately for repeat GET requests (skipped on ?refresh=1
 # or when private platform auth headers like ESPN cookies are present).
 @app.before_request
 def check_response_cache():
     if request.method != "GET" or not _cache_enabled() or _has_private_auth():
+        return None
+    if request.path in _NON_CACHEABLE_API_PATHS:
         return None
     if not request.path.startswith(CACHEABLE_API_PREFIXES):
         return None

@@ -161,7 +161,7 @@ export default function CommishDrawer({
     lastPromptIdRef.current = pendingPrompt.id;
     const promptText = pendingPrompt.text;
     if (onConsumedPrompt) onConsumedPrompt();
-    sendQuestion(promptText);
+    sendQuestion(promptText, { force: true });
   }, [open, pendingPrompt]);
 
   const starterPrompts = useMemo(() => {
@@ -182,9 +182,9 @@ export default function CommishDrawer({
     ];
   }, [source, myTeamName]);
 
-  async function sendQuestion(rawText) {
+  async function sendQuestion(rawText, { force = false } = {}) {
     const question = String(rawText || '').trim();
-    if (!question || sending) return;
+    if (!question || (sending && !force)) return;
 
     const userMsg = {
       id: `u-${Date.now()}`,

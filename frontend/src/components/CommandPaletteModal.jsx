@@ -24,7 +24,7 @@ export default function CommandPaletteModal({
 }) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const [remotePlayers, setRemotePlayers] = useState([]);
+  const [remoteState, setRemoteState] = useState({ query: '', results: [] });
   const [searchingPlayers, setSearchingPlayers] = useState(false);
   const inputRef = useRef(null);
   const listRef = useRef(null);
@@ -33,7 +33,7 @@ export default function CommandPaletteModal({
     if (open) {
       setQuery('');
       setActiveIndex(0);
-      setRemotePlayers([]);
+      setRemoteState({ query: '', results: [] });
       setSearchingPlayers(false);
       window.setTimeout(() => {
         if (inputRef.current) inputRef.current.focus();
@@ -45,11 +45,12 @@ export default function CommandPaletteModal({
   useEffect(() => {
     const trimmed = query.trim();
     if (!open || !isSleeper || trimmed.length < 2) {
-      setRemotePlayers([]);
+      setRemoteState({ query: '', results: [] });
       setSearchingPlayers(false);
       return undefined;
     }
     const controller = new AbortController();
+    const normQuery = trimmed.toLowerCase();
     setSearchingPlayers(true);
     const timer = window.setTimeout(async () => {
       try {
@@ -61,10 +62,15 @@ export default function CommandPaletteModal({
         if (!res.ok) throw new Error('Search failed');
         const json = await res.json();
         if (!controller.signal.aborted) {
-          setRemotePlayers(Array.isArray(json.results) ? json.results : []);
+          setRemoteState({
+            query: normQuery,
+            results: Array.isArray(json.results) ? json.results : [],
+          });
         }
       } catch {
-        if (!controller.signal.aborted) setRemotePlayers([]);
+        if (!controller.signal.aborted) {
+          setRemoteState({ query: normQuery, results: [] });
+        }
       } finally {
         if (!controller.signal.aborted) setSearchingPlayers(false);
       }
@@ -133,14 +139,15 @@ export default function CommandPaletteModal({
       }
     }
 
-    // 3. Players (live backend search on Sleeper, or loaded Top Players fallback)
-    if (q.length >= 2) {
-      const playerPool = isSleeper && remotePlayers.length > 0 ? remotePlayers : allPlayers;
+    // 3. Players (Sleeper-only since Player History endpoint is Sleeper-backed; filter strictly by q to avoid stale hits during debounce)
+    if (isSleeper && q.length >= 2) {
+      const hasFreshRemote = remoteState.query === q && remoteState.results.length > 0;
+      const playerPool = hasFreshRemote ? remoteState.results : allPlayers;
       let playerCount = 0;
       for (const player of playerPool) {
         if (playerCount >= 10) break;
         const matched =
-          (isSleeper && remotePlayers.length > 0) ||
+          hasFreshRemote ||
           matches(`${player.name} ${player.position} ${player.nfl_team || ''} ${player.owner_team || ''}`);
         if (matched) {
           playerCount += 1;
@@ -268,7 +275,7 @@ export default function CommandPaletteModal({
     tabs,
     standings,
     allPlayers,
-    remotePlayers,
+    remoteState,
     isSleeper,
     theme,
     onNavigateTab,
@@ -436,11 +443,9 @@ export default function CommandPaletteModal({
             <span className="cmd-palette-hint">Searching NFL players...</span>
           ) : isSleeper ? (
             <span className="cmd-palette-hint">Type 2+ chars to search any NFL player</span>
-          ) : !allPlayers.length ? (
-            <span className="cmd-palette-hint">
-              Tip: visit Top Players to index players here
-            </span>
-          ) : null}
+          ) : (
+            <span className="cmd-palette-hint">Search tabs, teams, or actions</span>
+          )}
         </div>
       </div>
     </div>

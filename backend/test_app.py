@@ -3175,6 +3175,52 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertTrue(reserve["p_ir_healthy"]["ready_to_activate"])
         self.assertFalse(reserve["p_ir_out"]["ready_to_activate"])
 
+    def test_player_search_bypasses_response_cache_and_truncated_fetch_preserves_cache(self):
+        import app as app_mod
+        import sleeper_client
+        import storage
+
+        # 1. /api/players/search must NOT populate the global response_cache
+        prev_cache_flag = app_mod.app.config.get("ENABLE_CACHE_IN_TESTS")
+        app_mod.app.config["TESTING"] = True
+        app_mod.app.config["ENABLE_CACHE_IN_TESTS"] = True
+        app_mod.response_cache.clear()
+        try:
+            client = app_mod.app.test_client()
+            fake_players = {
+                "p1": {"name": "Patrick Mahomes", "position": "QB", "team": "KC", "age": 30},
+            }
+            with patch("routes.get_nfl_players_map", return_value=fake_players):
+                res = client.get("/api/players/search?q=mahomes")
+            self.assertEqual(res.status_code, 200)
+            self.assertNotIn("X-Cache", res.headers)
+            self.assertEqual(len(app_mod.response_cache._store), 0)
+        finally:
+            app_mod.app.config["ENABLE_CACHE_IN_TESTS"] = prev_cache_flag
+            app_mod.response_cache.clear()
+
+        # 2. A truncated upstream /players/nfl response outside TESTING must NOT overwrite healthy SQLite cache
+        healthy = {
+            str(i): {"name": f"Player {i}", "position": "WR", "team": "SF", "age": 25}
+            for i in range(600)
+        }
+        storage.save_cached_players(healthy)
+        # Age the cached row past 24h (48h old) so get_nfl_players_map attempts an upstream refresh
+        from datetime import datetime, timedelta, timezone
+        stale_ts = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
+        with storage._connect() as conn:
+            conn.execute(
+                "UPDATE players_cache SET updated_at = ? WHERE id = 1",
+                (stale_ts,),
+            )
+        sleeper_client._players_mem_cache.clear()
+
+        with patch.object(sleeper_client, "sleeper_get", return_value={"1": {"full_name": "Only One", "position": "QB"}}):
+            result = sleeper_client.get_nfl_players_map()
+        self.assertEqual(len(result), 600)
+        persisted = storage.get_cached_players(max_age_hours=24.0 * 365 * 20)
+        self.assertEqual(len(persisted), 600)
+
 
 if __name__ == "__main__":
     unittest.main()

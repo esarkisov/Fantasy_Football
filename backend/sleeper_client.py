@@ -727,9 +727,21 @@ def get_nfl_players_map() -> dict[str, dict]:
             "depth_chart_order": info.get("depth_chart_order"),
         }
 
-    storage.save_cached_players(trimmed)
-    with _players_mem_lock:
-        _players_mem_cache[db_key] = (time.monotonic() + PLAYERS_MEM_CACHE_TTL_SECONDS, trimmed)
+    if len(trimmed) >= min_expected:
+        storage.save_cached_players(trimmed)
+        with _players_mem_lock:
+            _players_mem_cache[db_key] = (time.monotonic() + PLAYERS_MEM_CACHE_TTL_SECONDS, trimmed)
+        return trimmed
+
+    # Upstream returned a suspiciously tiny payload outside TESTING: preserve any healthy stale DB cache
+    stale = storage.get_cached_players(max_age_hours=24.0 * 30.0)
+    if stale is not None and len(stale) >= min_expected:
+        logger.warning(
+            "Sleeper /players/nfl returned only %d entries; keeping existing SQLite cache (%d entries)",
+            len(trimmed),
+            len(stale),
+        )
+        return stale
     return trimmed
 
 
