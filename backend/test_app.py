@@ -909,10 +909,6 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(trades_json["pickups"][1]["type"], "free_agent")
         self.assertEqual(trades_json["pickups"][1]["post_pickup_points"], 36.0)
 
-        pickups_res = self.client.get("/api/pickups")
-        self.assertEqual(pickups_res.status_code, 200)
-        self.assertEqual(len(pickups_res.get_json()["pickups"]), 2)
-
         waivers_res = self.client.get("/api/waivers")
         self.assertEqual(waivers_res.status_code, 200)
         waivers = waivers_res.get_json()["positions"]

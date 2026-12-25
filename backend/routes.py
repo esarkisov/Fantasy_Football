@@ -130,7 +130,6 @@ def get_espn_archive():
     return jsonify(providers.get_archive_summary())
 
 
-@api_bp.route('/league', methods=['GET'])
 @api_bp.route('/api/league', methods=['GET'])
 def get_league():
     provider, league_id, season, auth = _resolve_source_context()
@@ -142,7 +141,6 @@ def get_league():
     return jsonify(summary)
 
 
-@api_bp.route('/standings', methods=['GET'])
 @api_bp.route('/api/standings', methods=['GET'])
 def get_standings():
     provider, league_id, season, auth = _resolve_source_context()
@@ -153,7 +151,6 @@ def get_standings():
     return jsonify(standings)
 
 
-@api_bp.route('/matchups/<int:week>', methods=['GET'])
 @api_bp.route('/api/matchups/<int:week>', methods=['GET'])
 def get_matchups(week: int):
     if week < 1 or week > 18:
@@ -203,7 +200,6 @@ def get_matchups(week: int):
     )
 
 
-@api_bp.route('/playoffs', methods=['GET'])
 @api_bp.route('/api/playoffs', methods=['GET'])
 def get_playoff_odds():
     provider, league_id, season, auth = _resolve_source_context()
@@ -1323,25 +1319,6 @@ def get_trades_scorecard():
     })
 
 
-@api_bp.route('/api/pickups', methods=['GET'])
-def get_best_pickups():
-    league_id = resolve_league_id()
-    summary, teams_by_roster, players_map, weekly_data, weekly_transactions = (
-        _load_league_transactions_and_matchups(league_id)
-    )
-    pickups = analytics.compute_best_pickups(
-        weekly_transactions=weekly_transactions,
-        weekly_data=weekly_data,
-        players_map=players_map,
-        teams_by_roster=teams_by_roster,
-    )
-    return jsonify({
-        "league_id": league_id,
-        "league_name": summary.get("name"),
-        "pickups": pickups,
-    })
-
-
 @api_bp.route('/api/waivers', methods=['GET'])
 def get_waiver_gems():
     league_id = resolve_league_id()
@@ -1716,6 +1693,55 @@ def get_lineup_advisor(roster_id: int):
     })
 
 
+def _collect_linked_seasons_matchups(
+    league_id: str,
+    summary: dict,
+    teams_by_roster: dict[int, dict],
+    current_weekly: dict[int, list[dict]],
+    max_prev: int = 7,
+) -> list[tuple[str, dict[int, dict], dict[int, list[dict]]]]:
+    """Walk previous_league_id links and return (season, teams_by_roster, weekly_matchups) tuples."""
+    seasons_matchups: list[tuple[str, dict[int, dict], dict[int, list[dict]]]] = [
+        (str(summary.get("season") or ""), teams_by_roster, current_weekly)
+    ]
+    visited = {league_id}
+    prev_id = summary.get("previous_league_id")
+    current_prev = str(prev_id) if prev_id else None
+
+    for _ in range(max_prev):
+        if not current_prev or current_prev in visited:
+            break
+        visited.add(current_prev)
+        try:
+            prev_summary, prev_league = fetch_league_summary(current_prev, include_nfl_state=False)
+            prev_standings, prev_by_roster = build_team_profiles(current_prev)
+        except SleeperAPIError:
+            break
+        prev_settings = prev_league.get("settings") or {}
+        prev_playoff_start = int(prev_settings.get("playoff_week_start") or 15)
+        prev_reg_weeks = max(1, prev_playoff_start - 1)
+        prev_games = (
+            max((t["wins"] + t["losses"] + t["ties"]) for t in prev_standings)
+            if prev_standings
+            else 0
+        )
+        prev_completed = (
+            prev_reg_weeks
+            if prev_league.get("status") == "complete"
+            else min(prev_reg_weeks, prev_games)
+        )
+        if prev_completed > 0:
+            seasons_matchups.append((
+                str(prev_summary.get("season") or ""),
+                prev_by_roster,
+                fetch_league_weekly_matchups(current_prev, prev_completed),
+            ))
+        next_prev = prev_summary.get("previous_league_id")
+        current_prev = str(next_prev) if next_prev else None
+
+    return seasons_matchups
+
+
 @api_bp.route('/api/rivalries-awards', methods=['GET'])
 def get_rivalries_and_awards():
     provider, league_id, season, _ = _resolve_source_context()
@@ -1746,35 +1772,12 @@ def get_rivalries_and_awards():
         completed_weeks=completed_weeks,
     )
 
-    seasons_matchups: list[tuple[str, dict[int, dict], dict[int, list[dict]]]] = [
-        (str(summary.get("season") or ""), teams_by_roster, current_weekly)
-    ]
-    visited = {league_id}
-    prev_id = summary.get("previous_league_id")
-    current_prev = str(prev_id) if prev_id else None
-
-    for _ in range(7):
-        if not current_prev or current_prev in visited:
-            break
-        visited.add(current_prev)
-        try:
-            prev_summary, prev_league = fetch_league_summary(current_prev, include_nfl_state=False)
-            prev_standings, prev_by_roster = build_team_profiles(current_prev)
-        except SleeperAPIError:
-            break
-        prev_settings = prev_league.get("settings") or {}
-        prev_playoff_start = int(prev_settings.get("playoff_week_start") or 15)
-        prev_reg_weeks = max(1, prev_playoff_start - 1)
-        prev_games = max((t["wins"] + t["losses"] + t["ties"]) for t in prev_standings) if prev_standings else 0
-        prev_completed = prev_reg_weeks if prev_league.get("status") == "complete" else min(prev_reg_weeks, prev_games)
-        if prev_completed > 0:
-            seasons_matchups.append((
-                str(prev_summary.get("season") or ""),
-                prev_by_roster,
-                fetch_league_weekly_matchups(current_prev, prev_completed),
-            ))
-        next_prev = prev_summary.get("previous_league_id")
-        current_prev = str(next_prev) if next_prev else None
+    seasons_matchups = _collect_linked_seasons_matchups(
+        league_id=league_id,
+        summary=summary,
+        teams_by_roster=teams_by_roster,
+        current_weekly=current_weekly,
+    )
 
     h2h = analytics.compute_h2h_matrix(
         seasons_matchups=seasons_matchups,
@@ -2568,41 +2571,12 @@ def compare_two_teams():
     playoff_by_rid = {int(p["roster_id"]): p for p in playoff_sim}
 
     # 2. All-time H2H across linked Sleeper seasons (up to 7 previous seasons)
-    seasons_matchups: list[tuple[str, dict[int, dict], dict[int, list[dict]]]] = [
-        (current_season_str, teams_by_roster, weekly_data)
-    ]
-    visited = {league_id}
-    current_prev = str(summary.get("previous_league_id")) if summary.get("previous_league_id") else None
-    for _ in range(7):
-        if not current_prev or current_prev in visited:
-            break
-        visited.add(current_prev)
-        try:
-            prev_summary, prev_league = fetch_league_summary(current_prev, include_nfl_state=False)
-            prev_standings, prev_by_roster = build_team_profiles(current_prev)
-        except SleeperAPIError:
-            break
-        prev_settings = prev_league.get("settings") or {}
-        prev_playoff_start = int(prev_settings.get("playoff_week_start") or 15)
-        prev_reg_weeks = max(1, prev_playoff_start - 1)
-        prev_games = (
-            max((t["wins"] + t["losses"] + t["ties"]) for t in prev_standings)
-            if prev_standings
-            else 0
-        )
-        prev_completed = (
-            prev_reg_weeks
-            if prev_league.get("status") == "complete"
-            else min(prev_reg_weeks, prev_games)
-        )
-        if prev_completed > 0:
-            seasons_matchups.append((
-                str(prev_summary.get("season") or ""),
-                prev_by_roster,
-                fetch_league_weekly_matchups(current_prev, prev_completed),
-            ))
-        next_prev = prev_summary.get("previous_league_id")
-        current_prev = str(next_prev) if next_prev else None
+    seasons_matchups = _collect_linked_seasons_matchups(
+        league_id=league_id,
+        summary=summary,
+        teams_by_roster=teams_by_roster,
+        current_weekly=weekly_data,
+    )
 
     h2h_all = analytics.compute_h2h_matrix(
         seasons_matchups=seasons_matchups,

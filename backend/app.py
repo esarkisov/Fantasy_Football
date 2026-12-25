@@ -134,7 +134,6 @@ CACHEABLE_API_PREFIXES = (
     "/api/brackets",
     "/api/seasons",
     "/api/trades",
-    "/api/pickups",
     "/api/waivers",
     "/api/tiers",
     "/api/advisor/",
@@ -150,10 +149,6 @@ CACHEABLE_API_PREFIXES = (
     "/api/dynasty",
     "/api/weekly-history",
     "/api/espn-archive",
-    "/league",
-    "/standings",
-    "/matchups/",
-    "/playoffs",
 )
 
 
