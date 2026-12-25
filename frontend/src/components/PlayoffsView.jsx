@@ -340,7 +340,6 @@ export default function PlayoffsView({
                             >
                               {team.team_name}
                             </button>
-                            {isMine && <span className="you-pill">YOU</span>}
                             <div className="manager-name">{team.display_name}</div>
                           </div>
                         </div>
@@ -454,9 +453,6 @@ export default function PlayoffsView({
                             <div className="whatif-team-meta">
                               <div className="team-name">
                                 {m.team_a.team_name}
-                                {myRosterId === m.team_a.roster_id && (
-                                  <span className="you-pill">YOU</span>
-                                )}
                               </div>
                               <div className="manager-name">
                                 {m.team_a.wins}-{m.team_a.losses}
@@ -483,9 +479,6 @@ export default function PlayoffsView({
                             <div className="whatif-team-meta">
                               <div className="team-name">
                                 {m.team_b.team_name}
-                                {myRosterId === m.team_b.roster_id && (
-                                  <span className="you-pill">YOU</span>
-                                )}
                               </div>
                               <div className="manager-name">
                                 {m.team_b.wins}-{m.team_b.losses}

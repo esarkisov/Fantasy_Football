@@ -228,7 +228,7 @@ export default function RootAndBooView({
                     <div className={`matchup-team ${item.status === 'winning' ? 'winner' : ''} is-my-team`}>
                       <div>
                         <div className="team-name">
-                          {item.my_team_name} <span className="you-pill">YOU</span>
+                          {item.my_team_name}
                         </div>
                         <div className="manager-name">Record: {item.record}</div>
                       </div>

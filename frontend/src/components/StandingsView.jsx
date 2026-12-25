@@ -294,7 +294,6 @@ export default function StandingsView({
                             >
                               {team.team_name}
                             </button>
-                            {isMine && <span className="you-pill">YOU</span>}
                             <div className="manager-name">{team.display_name}</div>
                           </div>
                         </div>

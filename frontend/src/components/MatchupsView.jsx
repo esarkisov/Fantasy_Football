@@ -127,9 +127,6 @@ export default function MatchupsView({
                         >
                           {team.team_name}
                         </button>
-                        {myRosterId != null && team.roster_id === myRosterId && (
-                          <span className="you-pill">YOU</span>
-                        )}
                         <div className="manager-name">
                           {team.display_name}
                           {team.wins != null ? ` (${team.wins}-${team.losses})` : ''}

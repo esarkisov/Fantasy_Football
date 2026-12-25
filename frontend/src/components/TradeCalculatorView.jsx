@@ -1007,7 +1007,6 @@ export default function TradeCalculatorView({
                         <div>
                           <div className="team-name">
                             {t.team_name}
-                            {isMine && <span className="you-pill">YOU</span>}
                           </div>
                           <div className="manager-name">
                             {t.display_name} · #{t.rank} Standings
