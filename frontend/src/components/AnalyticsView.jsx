@@ -217,6 +217,7 @@ export default function AnalyticsView({
   error,
   Avatar,
   onSelectTeam,
+  onOpenTradeCalc,
 }) {
   const [sectionFilter, setSectionFilter] = useState('all');
   const [posDisplayMode, setPosDisplayMode] = useState('delta');
@@ -521,31 +522,42 @@ export default function AnalyticsView({
           <div className="card-header">
             <div>
               <h2>
-                Positional Advantage Matrix &amp; Trade-Match Finder{' '}
+                Positional Advantage Matrix{' '}
                 <InfoTip
                   label="About Positional Advantage"
                   text="Compares each team's average points per starter slot started at QB, RB, WR, TE, K, and DEF against the league average (FLEX-neutral so starting 3 WRs doesn't artificially inflate WR or penalize RB)."
                 />
               </h2>
               <div className="manager-name">
-                Points per starter slot relative to league average (FLEX-neutral) · Highlights true positional edges &amp; trade partners
+                Points per starter slot relative to league average (FLEX-neutral) · Highlights true positional edges
               </div>
             </div>
-            <div className="scope-toggle" role="group" aria-label="Positional Display Mode">
-              <button
-                type="button"
-                className={`tab ${posDisplayMode === 'delta' ? 'active' : ''}`}
-                onClick={() => setPosDisplayMode('delta')}
-              >
-                +/− vs Avg
-              </button>
-              <button
-                type="button"
-                className={`tab ${posDisplayMode === 'avg' ? 'active' : ''}`}
-                onClick={() => setPosDisplayMode('avg')}
-              >
-                Raw PPG
-              </button>
+            <div className="controls" style={{ gap: 8 }}>
+              {onOpenTradeCalc && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={onOpenTradeCalc}
+                >
+                  Open Auto Trade Finder →
+                </button>
+              )}
+              <div className="scope-toggle" role="group" aria-label="Positional Display Mode">
+                <button
+                  type="button"
+                  className={`tab ${posDisplayMode === 'delta' ? 'active' : ''}`}
+                  onClick={() => setPosDisplayMode('delta')}
+                >
+                  +/− vs Avg
+                </button>
+                <button
+                  type="button"
+                  className={`tab ${posDisplayMode === 'avg' ? 'active' : ''}`}
+                  onClick={() => setPosDisplayMode('avg')}
+                >
+                  Raw PPG
+                </button>
+              </div>
             </div>
           </div>
 
@@ -628,52 +640,6 @@ export default function AnalyticsView({
               </tbody>
             </table>
           </div>
-
-          {positionalAdv.trade_matches?.length > 0 && (
-            <div style={{ marginTop: 18 }}>
-              <div className="card-header" style={{ marginBottom: 10, paddingBottom: 0, borderBottom: 'none' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '0.96rem' }}>Auto-Detected Complementary Trade Matches</h3>
-                  <div className="manager-name">
-                    Pairs where one roster&apos;s positional surplus directly fills another&apos;s positional deficit
-                  </div>
-                </div>
-              </div>
-              <div className="trade-matches-grid">
-                {positionalAdv.trade_matches.map((m, idx) => (
-                  <div className="trade-match-card" key={`${m.team_a.roster_id}-${m.team_b.roster_id}-${idx}`}>
-                    <div className="trade-match-top">
-                      <span className="badge badge-accent">
-                        {m.team_a.sends_pos} ↔ {m.team_b.sends_pos} Fit
-                      </span>
-                      <span className="manager-name">Synergy +{m.synergy_score.toFixed(1)}/wk</span>
-                    </div>
-                    <div className="trade-match-body">
-                      <div className="trade-match-side">
-                        <div className="team-name">{m.team_a.team_name}</div>
-                        <div className="manager-name">
-                          Sends <strong className="positive">{m.team_a.sends_pos}</strong> (#{m.team_a.sends_rank}, +{m.team_a.sends_delta.toFixed(1)}/wk)
-                        </div>
-                        <div className="manager-name">
-                          Needs <strong className="negative">{m.team_a.needs_pos}</strong> (#{m.team_a.needs_rank}, {m.team_a.needs_delta.toFixed(1)}/wk)
-                        </div>
-                      </div>
-                      <div className="trade-match-arrow">⇄</div>
-                      <div className="trade-match-side">
-                        <div className="team-name">{m.team_b.team_name}</div>
-                        <div className="manager-name">
-                          Sends <strong className="positive">{m.team_b.sends_pos}</strong> (#{m.team_b.sends_rank}, +{m.team_b.sends_delta.toFixed(1)}/wk)
-                        </div>
-                        <div className="manager-name">
-                          Needs <strong className="negative">{m.team_b.needs_pos}</strong> (#{m.team_b.needs_rank}, {m.team_b.needs_delta.toFixed(1)}/wk)
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </section>
       )}
 

@@ -113,7 +113,7 @@ const NAV_HUBS = [
     shortLabel: 'Lore',
     tabs: [
       { id: 'wrapped', label: 'Season Wrapped' },
-      { id: 'rivalries', label: 'Rivalries & Awards' },
+      { id: 'rivalries', label: 'H2H Rivalries' },
       { id: 'champions', label: 'Past Champions' },
       { id: 'dynasty', label: 'Dynasty Hub' },
     ],
@@ -2031,7 +2031,7 @@ export default function App() {
             selectedWeek={selectedHistoryWeek}
             onSelectWeek={setSelectedHistoryWeek}
             onSelectTeam={openTeamModal}
-            seasonsData={isSleeper ? seasonsData : null}
+            onOpenChampions={isSleeper ? () => setActiveTab('champions') : null}
           />
         </Suspense>
       ) : activeTab === 'analytics' ? (
@@ -2043,6 +2043,7 @@ export default function App() {
             error={analyticsError}
             Avatar={Avatar}
             onSelectTeam={(team) => openTeamModal(team)}
+            onOpenTradeCalc={isSleeper ? () => setActiveTab('trade-calc') : null}
           />
         </Suspense>
       ) : activeTab === 'compare' ? (
@@ -2149,13 +2150,14 @@ export default function App() {
           />
         </Suspense>
       ) : activeTab === 'rivalries' ? (
-        <Suspense fallback={<SkeletonCard title="Loading Rivalries & Awards..." rows={6} />}>
+        <Suspense fallback={<SkeletonCard title="Loading H2H Rivalries..." rows={6} />}>
           <RivalriesAwardsView
             data={rivalriesAwardsData}
             loading={rivalriesAwardsLoading}
             error={rivalriesAwardsError}
             Avatar={Avatar}
             source={source}
+            onOpenWrapped={() => setActiveTab('wrapped')}
             onSelectSleeperEra={() => {
               setSource('sleeper');
               setLeagueId(DEFAULT_LEAGUE_ID);
@@ -2226,6 +2228,7 @@ export default function App() {
           <DynastyView
             dynastyLeagueId={dynastyLeagueId}
             onChangeDynastyLeagueId={handleChangeDynastyLeagueId}
+            onOpenLeagueLookup={() => setSleeperLookupOpen(true)}
             onOpenInMainDashboard={(id) => {
               handleChangeDynastyLeagueId(id);
               setLeagueId(id);

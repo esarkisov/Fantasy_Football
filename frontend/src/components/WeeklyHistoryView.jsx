@@ -12,7 +12,7 @@ export default function WeeklyHistoryView({
   selectedWeek,
   onSelectWeek,
   onSelectTeam,
-  seasonsData,
+  onOpenChampions,
 }) {
   const historyTrend = weeklyHistory?.trend || { weekKeys: [], teams: [] };
   const weeks = weeklyHistory?.weeks || [];
@@ -536,56 +536,17 @@ export default function WeeklyHistoryView({
               </tbody>
             </table>
           </div>
-        </section>
-      )}
-
-      {seasonsData?.all_time?.length > 0 && seasonsData.seasons.length > 1 && (
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2>All-Time League Records ({seasonsData.seasons.length} Seasons)</h2>
-              <div className="manager-name">
-                Career totals chained across linked Sleeper seasons
-              </div>
+          {onOpenChampions && (
+            <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onOpenChampions}
+              >
+                All-Time Career Standings &amp; Trophies →
+              </button>
             </div>
-          </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Manager / Team</th>
-                  <th className="num">Seasons</th>
-                  <th className="num">Titles</th>
-                  <th className="num">Career Record</th>
-                  <th className="num">Win %</th>
-                  <th className="num">Career PF</th>
-                </tr>
-              </thead>
-              <tbody>
-                {seasonsData.all_time.map((entry) => (
-                  <tr key={entry.owner_id || entry.team_name}>
-                    <td>
-                      <div className="team-cell">
-                        <Avatar src={entry.avatar_url} name={entry.team_name} />
-                        <div>
-                          <div className="team-name">{entry.team_name}</div>
-                          <div className="manager-name">{entry.display_name}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="num">{entry.seasons_played}</td>
-                    <td className="num">{entry.championships}</td>
-                    <td className="num">
-                      {entry.wins}-{entry.losses}
-                      {entry.ties > 0 ? `-${entry.ties}` : ''}
-                    </td>
-                    <td className="num">{entry.win_pct.toFixed(1)}%</td>
-                    <td className="num">{entry.fpts.toFixed(2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          )}
         </section>
       )}
     </div>

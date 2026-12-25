@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { InfoTip } from './SharedUI.jsx';
-import { readJsonResponse } from '../utils/http.js';
+import { InfoTip, SkeletonCard } from './SharedUI.jsx';
 
 function windowBadgeClass(windowLabel) {
   if (windowLabel === 'Young Contender') return 'odds-high';
@@ -13,6 +12,7 @@ export default function DynastyView({
   dynastyLeagueId,
   onChangeDynastyLeagueId,
   onOpenInMainDashboard,
+  onOpenLeagueLookup,
   dynastyData,
   loading,
   error,
@@ -21,34 +21,10 @@ export default function DynastyView({
   onSelectTeam,
 }) {
   const [leagueInput, setLeagueInput] = useState(dynastyLeagueId);
-  const [usernameInput, setUsernameInput] = useState('');
-  const [seasonInput, setSeasonInput] = useState('2026');
-  const [userLeagues, setUserLeagues] = useState(null);
-  const [lookupLoading, setLookupLoading] = useState(false);
-  const [lookupError, setLookupError] = useState('');
 
   useEffect(() => {
     setLeagueInput(dynastyLeagueId);
   }, [dynastyLeagueId]);
-
-  async function handleUsernameLookup(e) {
-    e.preventDefault();
-    const trimmed = usernameInput.trim();
-    if (!trimmed) return;
-    setLookupLoading(true);
-    setLookupError('');
-    try {
-      const res = await fetch(
-        `/api/user-leagues?username=${encodeURIComponent(trimmed)}&season=${encodeURIComponent(seasonInput)}`
-      );
-      const json = await readJsonResponse(res, 'User lookup failed');
-      setUserLeagues(json);
-    } catch (err) {
-      setLookupError(err.message || 'Unable to look up Sleeper user');
-    } finally {
-      setLookupLoading(false);
-    }
-  }
 
   function handleLeagueSubmit(e) {
     e.preventDefault();
@@ -67,104 +43,50 @@ export default function DynastyView({
       <section className="card">
         <div className="card-header">
           <div>
-            <h2>Dynasty League Lookup</h2>
+            <h2>Dynasty League Switcher</h2>
             <div className="manager-name">
-              Load any dynasty league by League ID or look up all leagues for a Sleeper username
+              Inspect roster age curves, contender windows, future draft capital, and taxi stashes
             </div>
           </div>
-          {league?.league_id && (
-            <button
-              type="button"
-              className="btn btn-secondary modal-close"
-              onClick={() => onOpenInMainDashboard(league.league_id)}
-            >
-              Open Full Dashboard for This League
-            </button>
-          )}
-        </div>
-
-        <div className="dynasty-lookup-grid">
-          <form className="league-form" onSubmit={handleLeagueSubmit}>
-            <input
-              type="text"
-              value={leagueInput}
-              onChange={(e) => setLeagueInput(e.target.value)}
-              placeholder="Dynasty League ID"
-              aria-label="Dynasty League ID"
-            />
-            <button className="btn" type="submit" disabled={loading}>
-              Load ID
-            </button>
-          </form>
-
-          <form className="league-form" onSubmit={handleUsernameLookup}>
-            <input
-              type="text"
-              value={usernameInput}
-              onChange={(e) => setUsernameInput(e.target.value)}
-              placeholder="Sleeper username..."
-              aria-label="Sleeper Username"
-            />
-            <select
-              value={seasonInput}
-              onChange={(e) => setSeasonInput(e.target.value)}
-              aria-label="Season Year"
-            >
-              {['2026', '2025', '2024', '2023'].map((yr) => (
-                <option key={yr} value={yr}>
-                  {yr}
-                </option>
-              ))}
-            </select>
-            <button className="btn btn-secondary" type="submit" disabled={lookupLoading}>
-              {lookupLoading ? 'Searching...' : 'Find Leagues'}
-            </button>
-          </form>
-        </div>
-
-        {lookupError && <div className="error-banner" style={{ marginTop: 12 }}>{lookupError}</div>}
-
-        {userLeagues && (
-          <div className="user-leagues-results">
-            <div className="manager-name" style={{ marginBottom: 8 }}>
-              Found {userLeagues.leagues.length} league(s) for{' '}
-              <strong>{userLeagues.user.display_name}</strong> ({userLeagues.season}):
-            </div>
-            {!userLeagues.leagues.length ? (
-              <div className="manager-name">No NFL leagues found for that season.</div>
-            ) : (
-              <div className="snapshot-pills">
-                {userLeagues.leagues.map((lg) => (
-                  <button
-                    type="button"
-                    key={lg.league_id}
-                    className={`snapshot-pill ${dynastyLeagueId === lg.league_id ? 'active' : ''}`}
-                    onClick={() => {
-                      setLeagueInput(lg.league_id);
-                      onChangeDynastyLeagueId(lg.league_id);
-                    }}
-                  >
-                    <div className="snapshot-pill-title">{lg.name}</div>
-                    <div className="manager-name">
-                      <span
-                        className={`badge ${lg.league_type === 'dynasty' ? 'badge-accent' : ''}`}
-                      >
-                        {lg.league_type}
-                      </span>{' '}
-                      · {lg.total_rosters} teams · ID {lg.league_id}
-                    </div>
-                  </button>
-                ))}
-              </div>
+          <div className="controls" style={{ gap: 8 }}>
+            <form className="league-form" onSubmit={handleLeagueSubmit}>
+              <input
+                type="text"
+                value={leagueInput}
+                onChange={(e) => setLeagueInput(e.target.value)}
+                placeholder="Dynasty League ID"
+                aria-label="Dynasty League ID"
+              />
+              <button className="btn" type="submit" disabled={loading}>
+                Load ID
+              </button>
+            </form>
+            {onOpenLeagueLookup && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={onOpenLeagueLookup}
+              >
+                Find My Leagues
+              </button>
+            )}
+            {league?.league_id && (
+              <button
+                type="button"
+                className="btn btn-secondary modal-close"
+                onClick={() => onOpenInMainDashboard(league.league_id)}
+              >
+                Open Full Dashboard
+              </button>
             )}
           </div>
-        )}
+        </div>
       </section>
 
       {error ? (
         <div className="error-banner">{error}</div>
       ) : loading && !dynastyData ? (
-        <div className="card empty-state">Loading dynasty rosters, ages, and future picks...</div>
+        <SkeletonCard title="Loading dynasty rosters, ages, and future picks..." rows={7} />
       ) : !league ? null : (
         <>
           <section className="card">

@@ -15,6 +15,7 @@ export default function TradesWaiversView({
   Avatar,
   onSelectPlayer,
 }) {
+  const [sectionTab, setSectionTab] = useState('waivers'); // 'waivers' | 'history' | 'targets'
   const [waiverPos, setWaiverPos] = useState('ALL');
   const [pickupFilter, setPickupFilter] = useState('ALL');
   const [pickupPage, setPickupPage] = useState(1);
@@ -65,7 +66,40 @@ export default function TradesWaiversView({
 
   return (
     <div className="history-stack">
+      <div className="analytics-subnav" role="tablist" aria-label="Trades and Waivers sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sectionTab === 'waivers'}
+          className={`filter-pill ${sectionTab === 'waivers' ? 'active' : ''}`}
+          onClick={() => setSectionTab('waivers')}
+        >
+          Waiver Wire ({trendingData?.available_adds_count ?? 0} Trending)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sectionTab === 'history'}
+          className={`filter-pill ${sectionTab === 'history' ? 'active' : ''}`}
+          onClick={() => setSectionTab('history')}
+        >
+          Trade History &amp; Pickups ({trades.length} Trades)
+        </button>
+        {buyLowSellHighData?.available && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sectionTab === 'targets'}
+            className={`filter-pill ${sectionTab === 'targets' ? 'active' : ''}`}
+            onClick={() => setSectionTab('targets')}
+          >
+            Buy-Low / Sell-High (nflverse)
+          </button>
+        )}
+      </div>
+
       {/* Live Trending Waiver Radar */}
+      {sectionTab === 'waivers' && (
       <section className="card">
         <div className="card-header">
           <div>
@@ -250,7 +284,10 @@ export default function TradesWaiversView({
           </div>
         )}
       </section>
+      )}
 
+      {sectionTab === 'history' && (
+      <>
       <section className="card">
         <div className="card-header">
           <div>
@@ -481,8 +518,10 @@ export default function TradesWaiversView({
           </>
         )}
       </section>
+      </>
+      )}
 
-      {buyLowSellHighData?.available && (
+      {sectionTab === 'targets' && buyLowSellHighData?.available && (
         <section className="card">
           <div className="card-header">
             <div>
@@ -623,6 +662,7 @@ export default function TradesWaiversView({
         </section>
       )}
 
+      {sectionTab === 'waivers' && (
       <section className="card">
         <div className="card-header">
           <div>
@@ -773,6 +813,7 @@ export default function TradesWaiversView({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

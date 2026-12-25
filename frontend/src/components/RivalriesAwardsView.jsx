@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { SkeletonCard } from './SharedUI.jsx';
 
 function useResizableBox(initialSize = { width: null, height: null }) {
   const boxRef = useRef(null);
@@ -251,6 +252,7 @@ export default function RivalriesAwardsView({
   source,
   onSelectSleeperEra,
   onSelectEspnArchiveEra,
+  onOpenWrapped,
 }) {
   const [expanded, setExpanded] = useState(false);
   const [selectedPair, setSelectedPair] = useState(null);
@@ -274,91 +276,17 @@ export default function RivalriesAwardsView({
     return <div className="error-banner">{error}</div>;
   }
   if (loading && !data) {
-    return <div className="card empty-state">Calculating league awards and head-to-head rivalries...</div>;
+    return <SkeletonCard title="Calculating head-to-head rivalries..." rows={6} />;
   }
   if (!data) {
-    return <div className="card empty-state">No awards or rivalry data available.</div>;
+    return <div className="card empty-state">No rivalry data available.</div>;
   }
 
-  const awards = data.awards || {};
   const managers = data.h2h?.managers || [];
   const matrix = data.h2h?.matrix || {};
 
   return (
     <div className="history-stack">
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2>League Awards &amp; Superlatives</h2>
-            <div className="manager-name">
-              Highlights across {data.completed_weeks} completed week(s) this season
-            </div>
-          </div>
-        </div>
-
-        <div className="awards-grid">
-          {awards.highest_score && (
-            <div className="kpi-card">
-              <div className="kpi-label">Highest Single-Week Score</div>
-              <div className="kpi-value positive">{awards.highest_score.points.toFixed(2)} pts</div>
-              <div className="kpi-sub">
-                {awards.highest_score.team_name} · Week {awards.highest_score.week}
-              </div>
-            </div>
-          )}
-          {awards.lowest_score && (
-            <div className="kpi-card">
-              <div className="kpi-label">Lowest Single-Week Score</div>
-              <div className="kpi-value negative">{awards.lowest_score.points.toFixed(2)} pts</div>
-              <div className="kpi-sub">
-                {awards.lowest_score.team_name} · Week {awards.lowest_score.week}
-              </div>
-            </div>
-          )}
-          {awards.biggest_blowout && (
-            <div className="kpi-card">
-              <div className="kpi-label">Biggest Blowout</div>
-              <div className="kpi-value">+{awards.biggest_blowout.margin.toFixed(2)} pts</div>
-              <div className="kpi-sub">
-                {awards.biggest_blowout.winner_name} def. {awards.biggest_blowout.loser_name} (Wk{' '}
-                {awards.biggest_blowout.week})
-              </div>
-            </div>
-          )}
-          {awards.closest_matchup && (
-            <div className="kpi-card">
-              <div className="kpi-label">Closest Nail-Biter</div>
-              <div className="kpi-value">{awards.closest_matchup.margin.toFixed(2)} pts</div>
-              <div className="kpi-sub">
-                {awards.closest_matchup.winner_name} edged {awards.closest_matchup.loser_name} (Wk{' '}
-                {awards.closest_matchup.week})
-              </div>
-            </div>
-          )}
-          {awards.worst_bench_blunder && (
-            <div className="kpi-card">
-              <div className="kpi-label">Worst Bench Blunder</div>
-              <div className="kpi-value negative">
-                -{awards.worst_bench_blunder.bench_points_lost.toFixed(2)} pts
-              </div>
-              <div className="kpi-sub">
-                {awards.worst_bench_blunder.team_name} · Week {awards.worst_bench_blunder.week}
-              </div>
-            </div>
-          )}
-          {awards.longest_win_streak && (
-            <div className="kpi-card">
-              <div className="kpi-label">Longest Win Streak</div>
-              <div className="kpi-value positive">{awards.longest_win_streak.streak} W</div>
-              <div className="kpi-sub">
-                {awards.longest_win_streak.team_name} (Wks {awards.longest_win_streak.start_week}–
-                {awards.longest_win_streak.end_week})
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
       <section
         ref={inlineBox.boxRef}
         className="card resizable-box"
@@ -384,6 +312,15 @@ export default function RivalriesAwardsView({
             </div>
           </div>
           <div className="controls">
+            {onOpenWrapped && (
+              <button
+                type="button"
+                className="btn btn-secondary modal-close"
+                onClick={onOpenWrapped}
+              >
+                Season Awards (Wrapped) →
+              </button>
+            )}
             {onSelectSleeperEra && onSelectEspnArchiveEra && (
               <div className="scope-toggle" role="group" aria-label="Rivalry Era">
                 <button
