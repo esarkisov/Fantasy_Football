@@ -45,8 +45,9 @@ def _build_commish_system_prompt(league_context: dict[str, Any]) -> str:
         f"for {league_name}.\n\n"
         "STRICT RULES:\n"
         "1. Ground EVERY answer strictly in the LIVE LEAGUE CONTEXT JSON provided below. Use exact player names, "
-        "manager names, records, projections, BYE/OUT flags, Boris Chen tiers, playoff percentages, trade values, "
-        "and receipts from the JSON.\n"
+        "manager names, records, projections, live weekly `pts` / `week_points`, BYE/OUT flags, Boris Chen tiers, "
+        "playoff percentages, trade values, and receipts from the JSON. When both `advisor` and `comparison_roster` "
+        "are present, break down BOTH sides' starters and bench directly.\n"
         "2. NEVER invent stats, injuries, NFL opponents, roster ownership, or records not in the context. If a "
         "detail isn't in the context (for example, a different manager's full bench or an unlisted free agent), "
         "say so briefly instead of guessing. If `pinned_roster_id` is null and `advisor` is missing when the user "
@@ -282,7 +283,55 @@ def _deterministic_commish_reply(question: str, ctx: dict[str, Any]) -> str:
                 verdict += "\nEasy call — never leave a BYE-week goose egg in your starting lineup."
         return verdict
 
-    # 2. Roast / shame / trash talk (targeted at mentioned manager or weekly opponent first!)
+    # 2a. Two-team matchup breakdown / roast when both rosters are loaded
+    comp = ctx.get("comparison_roster") or {}
+    if advisor and comp and any(k in q for k in ("matchup", "vs", "versus", "between", "roast", "who wins")):
+        def _team_matchup_line(roster: dict[str, Any]) -> str:
+            t_name = roster.get("team_name") or roster.get("display_name") or "Team"
+            d_name = roster.get("display_name") or ""
+            rec = roster.get("record") or ""
+            starters = roster.get("starters") or []
+            bench = roster.get("bench") or []
+            wk_pts = roster.get("week_points")
+            if wk_pts is not None:
+                scored = sorted(starters, key=lambda p: float(p.get("pts") or 0.0), reverse=True)
+                top = scored[0] if scored else None
+                duds = [p for p in scored if float(p.get("pts") or 0.0) <= 5.0]
+                bench_best = max(bench, key=lambda p: float(p.get("pts") or 0.0), default=None)
+                bits = [f"**{t_name}** ({d_name}, {rec}): **{float(wk_pts):.2f} pts**"]
+                if top and float(top.get("pts") or 0.0) > 0:
+                    bits.append(f"led by **{top['name']} ({float(top['pts']):.1f})**")
+                if duds:
+                    low = duds[-1]
+                    bits.append(f"dragged down by **{low['name']} ({float(low.get('pts') or 0.0):.1f})**")
+                if bench_best and float(bench_best.get("pts") or 0.0) >= 10.0:
+                    bits.append(f"with **{bench_best['name']} ({float(bench_best['pts']):.1f})** stranded on the bench")
+                return "- " + "; ".join(bits) + "."
+            proj_tot = sum(float(p.get("proj") or 0.0) for p in starters)
+            top = max(starters, key=lambda p: float(p.get("proj") or 0.0), default=None)
+            top_txt = f" (anchor: **{top['name']}** at {float(top.get('proj') or 0.0):.1f} proj)" if top else ""
+            return f"- **{t_name}** ({d_name}, {rec}): **{proj_tot:.1f} projected pts**{top_txt}."
+
+        a_score = advisor.get("week_points")
+        b_score = comp.get("week_points")
+        if a_score is not None and b_score is not None:
+            leader = advisor if float(a_score) >= float(b_score) else comp
+            margin = abs(float(a_score) - float(b_score))
+            verdict = f"**Edge:** **{leader.get('team_name')}** leads by **{margin:.2f} pts** right now."
+        else:
+            a_proj = sum(float(p.get("proj") or 0.0) for p in (advisor.get("starters") or []))
+            b_proj = sum(float(p.get("proj") or 0.0) for p in (comp.get("starters") or []))
+            leader = advisor if a_proj >= b_proj else comp
+            verdict = f"**Projected Edge:** **{leader.get('team_name')}** by **{abs(a_proj - b_proj):.1f} pts**."
+
+        return "\n".join([
+            f"**Week {week_num} Matchup Breakdown — {advisor.get('team_name')} vs. {comp.get('team_name')}:**",
+            _team_matchup_line(advisor),
+            _team_matchup_line(comp),
+            verdict,
+        ])
+
+    # 2b. Roast / shame / trash talk (targeted at mentioned manager or weekly opponent first!)
     if any(k in q for k in ("roast", "shame", "trash", "worst", "fraud", "blunder", "funny", "clown")):
         target_name = None
         if any(k in q for k in ("opponent", "matchup")) and ctx.get("my_week_opponent"):

@@ -35,24 +35,107 @@ logger = logging.getLogger(__name__)
 
 SLEEPER_BASE_URL = "https://api.sleeper.app/v1"
 SLEEPER_AVATAR_THUMB_URL = "https://sleepercdn.com/avatars/thumbs"
-REQUEST_HEADERS = {"User-Agent": "MyFantasyApp/1.0"}
+REQUEST_HEADERS = {
+    "User-Agent": "MyFantasyApp/1.0",
+    "Accept": "application/json",
+}
 REQUEST_TIMEOUT = (5, 10)
 DEFAULT_LEAGUE_ID = os.getenv("LEAGUE_ID", "1389533742569127936")
 DEFAULT_DYNASTY_LEAGUE_ID = os.getenv("DYNASTY_LEAGUE_ID", "1332078771972345856")
 POSITION_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF"]
 PLAYERS_MEM_CACHE_TTL_SECONDS = 6 * 3600
+PLAYERS_STALE_RETRY_TTL_SECONDS = 900
 _players_mem_lock = threading.Lock()
 _players_mem_cache: dict[str, tuple[float, dict[str, dict]]] = {}
 SLEEPER_RAW_CACHE_TTL_SECONDS = float(os.getenv("SLEEPER_RAW_CACHE_TTL_SECONDS", "180"))
-sleeper_raw_cache = cache.TTLCache(default_ttl=SLEEPER_RAW_CACHE_TTL_SECONDS, max_entries=1024)
+SLEEPER_COMPLETED_WEEK_CACHE_TTL_SECONDS = float(
+    os.getenv("SLEEPER_COMPLETED_WEEK_CACHE_TTL_SECONDS", str(12 * 3600))
+)
+SLEEPER_COMPLETE_LEAGUE_CACHE_TTL_SECONDS = float(
+    os.getenv("SLEEPER_COMPLETE_LEAGUE_CACHE_TTL_SECONDS", str(24 * 3600))
+)
+SLEEPER_STALE_FALLBACK_SECONDS = float(
+    os.getenv("SLEEPER_STALE_FALLBACK_SECONDS", str(24 * 3600))
+)
+sleeper_raw_cache = cache.TTLCache(
+    default_ttl=SLEEPER_RAW_CACHE_TTL_SECONDS,
+    max_entries=1024,
+    max_stale_age=SLEEPER_STALE_FALLBACK_SECONDS,
+)
+_league_meta_lock = threading.Lock()
+# league_id -> (status, leg) learned from /league/{id} responses to long-cache immutable history.
+_league_meta_cache: dict[str, tuple[str, int]] = {}
+_LEAGUE_ROOT_RE = re.compile(r"^/league/(\d+)$")
+_LEAGUE_WEEK_RE = re.compile(r"^/league/(\d+)/(?:matchups|transactions)/(\d+)$")
+_LEAGUE_SUB_RE = re.compile(r"^/league/(\d+)/")
+_DRAFT_PICKS_RE = re.compile(r"^/draft/\d+/picks$")
 
 
 def clear_sleeper_cache(league_id: str | None = None) -> None:
     """Clear low-level Sleeper GET cache (all entries or entries mentioning league_id)."""
     if league_id:
         sleeper_raw_cache.invalidate_prefix(str(league_id))
+        with _league_meta_lock:
+            _league_meta_cache.pop(str(league_id), None)
     else:
         sleeper_raw_cache.clear()
+        with _league_meta_lock:
+            _league_meta_cache.clear()
+
+
+def _record_league_meta(path: str, data) -> None:
+    """Remember league status/leg from /league/{id} so historical weeks cache much longer."""
+    match = _LEAGUE_ROOT_RE.match(path)
+    if not match or not isinstance(data, dict):
+        return
+    lid = match.group(1)
+    status = str(data.get("status") or "").strip().lower()
+    settings = data.get("settings") or {}
+    try:
+        leg = int(settings.get("leg") or 0)
+    except (TypeError, ValueError):
+        leg = 0
+    with _league_meta_lock:
+        _league_meta_cache[lid] = (status, leg)
+
+
+def _resolve_sleeper_path_ttl(path: str, data=None) -> float:
+    """Choose an appropriate TTL: long for immutable completed seasons/weeks, short for live data."""
+    if path == "/state/nfl":
+        return 60.0
+
+    root_match = _LEAGUE_ROOT_RE.match(path)
+    if root_match:
+        lid = root_match.group(1)
+        status = str(data.get("status") or "").strip().lower() if isinstance(data, dict) else ""
+        if status == "complete":
+            return max(SLEEPER_RAW_CACHE_TTL_SECONDS, SLEEPER_COMPLETE_LEAGUE_CACHE_TTL_SECONDS)
+        return SLEEPER_RAW_CACHE_TTL_SECONDS
+
+    week_match = _LEAGUE_WEEK_RE.match(path)
+    if week_match:
+        lid, wk = week_match.group(1), int(week_match.group(2))
+        with _league_meta_lock:
+            status, leg = _league_meta_cache.get(lid, ("", 0))
+        if status == "complete":
+            return max(SLEEPER_RAW_CACHE_TTL_SECONDS, SLEEPER_COMPLETE_LEAGUE_CACHE_TTL_SECONDS)
+        # Keep a 1-week buffer behind current leg for Tuesday/Wednesday stat corrections.
+        if leg >= 3 and wk <= leg - 2:
+            return max(SLEEPER_RAW_CACHE_TTL_SECONDS, SLEEPER_COMPLETED_WEEK_CACHE_TTL_SECONDS)
+        return SLEEPER_RAW_CACHE_TTL_SECONDS
+
+    sub_match = _LEAGUE_SUB_RE.match(path)
+    if sub_match:
+        lid = sub_match.group(1)
+        with _league_meta_lock:
+            status, _ = _league_meta_cache.get(lid, ("", 0))
+        if status == "complete":
+            return max(SLEEPER_RAW_CACHE_TTL_SECONDS, SLEEPER_COMPLETE_LEAGUE_CACHE_TTL_SECONDS)
+
+    if _DRAFT_PICKS_RE.match(path) and isinstance(data, list) and len(data) > 0:
+        return max(SLEEPER_RAW_CACHE_TTL_SECONDS, SLEEPER_COMPLETED_WEEK_CACHE_TTL_SECONDS)
+
+    return SLEEPER_RAW_CACHE_TTL_SECONDS
 
 
 def _sleeper_cache_active() -> tuple[bool, bool]:
@@ -111,6 +194,18 @@ def sleeper_get(path: str, force_refresh: bool | None = None, allow_cache: bool 
         if cached is not None:
             return cached
 
+    def _fallback_stale_or_raise(exc_to_raise: SleeperAPIError, reason: str):
+        if can_cache:
+            stale = sleeper_raw_cache.get_stale(path)
+            if stale is not None:
+                logger.warning(
+                    "Sleeper GET %s failed (%s); serving stale cached response",
+                    path,
+                    reason,
+                )
+                return stale
+        raise exc_to_raise
+
     url = f"{SLEEPER_BASE_URL}{path}"
     try:
         response = http_session.get(url, headers=REQUEST_HEADERS, timeout=REQUEST_TIMEOUT)
@@ -120,34 +215,49 @@ def sleeper_get(path: str, force_refresh: bool | None = None, allow_cache: bool 
         data = response.json()
         if data is None:
             raise SleeperAPIError("League or resource not found on Sleeper", 404)
+        _record_league_meta(path, data)
         if can_cache:
-            ttl = 60.0 if path == "/state/nfl" else SLEEPER_RAW_CACHE_TTL_SECONDS
+            ttl = _resolve_sleeper_path_ttl(path, data)
             sleeper_raw_cache.set(path, data, ttl=ttl)
         return data
     except SleeperAPIError:
         raise
     except requests.Timeout as exc:
-        raise SleeperAPIError("Sleeper API request timed out; please try again", 504) from exc
+        return _fallback_stale_or_raise(
+            SleeperAPIError("Sleeper API request timed out; please try again", 504),
+            "timeout",
+        )
     except requests.ConnectionError as exc:
-        raise SleeperAPIError(
-            "Could not connect to Sleeper API (network or DNS error)", 503
-        ) from exc
+        return _fallback_stale_or_raise(
+            SleeperAPIError("Could not connect to Sleeper API (network or DNS error)", 503),
+            "connection_error",
+        )
     except requests.HTTPError as exc:
         upstream_status = exc.response.status_code if exc.response is not None else None
         if upstream_status == 429:
-            raise SleeperAPIError(
-                "Sleeper API rate limit exceeded; please try again shortly", 429
-            ) from exc
+            return _fallback_stale_or_raise(
+                SleeperAPIError("Sleeper API rate limit exceeded; please try again shortly", 429),
+                "HTTP 429",
+            )
         if upstream_status is not None and upstream_status >= 500:
-            raise SleeperAPIError(
-                f"Sleeper API is temporarily unavailable (HTTP {upstream_status})", 502
-            ) from exc
+            return _fallback_stale_or_raise(
+                SleeperAPIError(
+                    f"Sleeper API is temporarily unavailable (HTTP {upstream_status})", 502
+                ),
+                f"HTTP {upstream_status}",
+            )
         detail = f" (HTTP {upstream_status})" if upstream_status is not None else ""
+        if upstream_status == 403:
+            return _fallback_stale_or_raise(
+                SleeperAPIError(f"Sleeper API rejected request{detail}", 502),
+                "HTTP 403",
+            )
         raise SleeperAPIError(f"Sleeper API rejected request{detail}", 502) from exc
     except requests.RequestException as exc:
-        raise SleeperAPIError(
-            "Unexpected network error while contacting Sleeper API", 502
-        ) from exc
+        return _fallback_stale_or_raise(
+            SleeperAPIError("Unexpected network error while contacting Sleeper API", 502),
+            "request_error",
+        )
     except ValueError as exc:
         raise SleeperAPIError("Invalid JSON response from Sleeper API", 502) from exc
 
@@ -316,10 +426,13 @@ def fetch_sleeper_weekly_schedule_and_projections(
     """
     cache_key = (int(season), int(week))
     now = time.time()
+    stale_bundle = None
     with _PROJECTIONS_LOCK:
         cached = _SCHEDULE_MEM_CACHE.get(cache_key)
-        if cached and (now - cached[0]) < _PROJECTIONS_CACHE_TTL_SECONDS:
-            return cached[1]
+        if cached:
+            if (now - cached[0]) < _PROJECTIONS_CACHE_TTL_SECONDS:
+                return cached[1]
+            stale_bundle = cached[1]
 
     url = SLEEPER_PROJECTIONS_URL.format(season=int(season), week=int(week))
     try:
@@ -331,10 +444,14 @@ def fetch_sleeper_weekly_schedule_and_projections(
                 season,
                 week,
             )
+            if stale_bundle is not None:
+                return stale_bundle
             return {"projections": {}, "opponents": {}, "bye_teams": set(), "bye_player_ids": set()}
         raw = resp.json()
     except (requests.RequestException, ValueError) as exc:
         logger.warning("Failed to fetch Sleeper projections for %s week %s: %s", season, week, exc)
+        if stale_bundle is not None:
+            return stale_bundle
         return {"projections": {}, "opponents": {}, "bye_teams": set(), "bye_player_ids": set()}
 
     projections: dict[str, dict[str, float]] = {}
@@ -613,7 +730,7 @@ def fetch_weeks_matchups(league_id: str, weeks: list[int]) -> dict[int, list[dic
         missing_weeks = list(weeks)
 
     if missing_weeks:
-        with ThreadPoolExecutor(max_workers=min(6, len(missing_weeks))) as executor:
+        with ThreadPoolExecutor(max_workers=min(3, len(missing_weeks))) as executor:
             for week, payload in executor.map(
                 lambda w: fetch_week_matchups_safe(
                     league_id, w, force_refresh=force_refresh, allow_cache=can_cache
@@ -642,7 +759,7 @@ def fetch_weeks_transactions(league_id: str, weeks: list[int]) -> dict[int, list
         missing_weeks = list(weeks)
 
     if missing_weeks:
-        with ThreadPoolExecutor(max_workers=min(6, len(missing_weeks))) as executor:
+        with ThreadPoolExecutor(max_workers=min(3, len(missing_weeks))) as executor:
             for week, payload in executor.map(
                 lambda w: fetch_week_transactions_safe(
                     league_id, w, force_refresh=force_refresh, allow_cache=can_cache
@@ -700,7 +817,23 @@ def get_nfl_players_map() -> dict[str, dict]:
             _players_mem_cache[db_key] = (now + PLAYERS_MEM_CACHE_TTL_SECONDS, cached)
         return cached
 
-    raw_players = sleeper_get("/players/nfl")
+    try:
+        raw_players = sleeper_get("/players/nfl")
+    except SleeperAPIError as exc:
+        stale = storage.get_cached_players(max_age_hours=24.0 * 30.0)
+        if stale is not None and len(stale) >= min_expected:
+            logger.warning(
+                "Sleeper /players/nfl failed (%s); falling back to stale SQLite cache (%d entries)",
+                exc.message,
+                len(stale),
+            )
+            with _players_mem_lock:
+                _players_mem_cache[db_key] = (
+                    time.monotonic() + PLAYERS_STALE_RETRY_TTL_SECONDS,
+                    stale,
+                )
+            return stale
+        raise
     if not isinstance(raw_players, dict):
         raise SleeperAPIError("Unexpected players payload from Sleeper API", 502)
 

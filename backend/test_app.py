@@ -3349,6 +3349,193 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertGreater(body["team_a"]["efficiency_pct"], 0.0)
         self.assertEqual(body["win_probability"]["a_pct"] + body["win_probability"]["b_pct"], 100)
 
+    def test_sleeper_stale_fallback_completed_week_ttl_and_players_fallback(self):
+        import tempfile
+        import requests as req_mod
+        import cache as cache_mod
+        import sleeper_client
+        import storage
+
+        # 1. TTLCache serves stale entries after fresh TTL expiry until max_stale_age elapses
+        with patch("cache.time.monotonic", return_value=1000.0):
+            c = cache_mod.TTLCache(default_ttl=10.0, max_entries=10, max_stale_age=100.0)
+            c.set("k", {"ok": True})
+        with patch("cache.time.monotonic", return_value=1005.0):
+            self.assertEqual(c.get("k"), {"ok": True})
+        with patch("cache.time.monotonic", return_value=1020.0):
+            self.assertIsNone(c.get("k"))
+            self.assertEqual(c.get_stale("k"), {"ok": True})
+        with patch("cache.time.monotonic", return_value=1120.0):
+            self.assertIsNone(c.get_stale("k"))
+
+        # 2. sleeper_get falls back to stale cache on HTTP 403 and long-caches completed weeks/seasons
+        sleeper_client.clear_sleeper_cache()
+        try:
+            ok_league = make_mock_response({"league_id": "777", "status": "post_season", "settings": {"leg": 16}})
+            ok_w14 = make_mock_response([{"roster_id": 1, "points": 120.0}])
+            ok_w16 = make_mock_response([{"roster_id": 1, "points": 55.0}])
+            err_403 = MagicMock()
+            err_403.status_code = 403
+            err_403.raise_for_status.side_effect = req_mod.HTTPError("403 Forbidden", response=err_403)
+
+            with patch.object(sleeper_client.http_session, "get", side_effect=[ok_league, ok_w14, ok_w16]):
+                sleeper_client.sleeper_get("/league/777", allow_cache=True)
+                sleeper_client.sleeper_get("/league/777/matchups/14", allow_cache=True)
+                sleeper_client.sleeper_get("/league/777/matchups/16", allow_cache=True)
+
+            self.assertGreaterEqual(
+                sleeper_client._resolve_sleeper_path_ttl("/league/777/matchups/14"),
+                12 * 3600,
+            )
+            self.assertEqual(
+                sleeper_client._resolve_sleeper_path_ttl("/league/777/matchups/16"),
+                sleeper_client.SLEEPER_RAW_CACHE_TTL_SECONDS,
+            )
+
+            # Force fresh-TTL expiry on week 16 while staying within 24h stale window; HTTP 403 serves stale!
+            exp, stale_until, val, sz = sleeper_client.sleeper_raw_cache._store["/league/777/matchups/16"]
+            sleeper_client.sleeper_raw_cache._store["/league/777/matchups/16"] = (0.0, stale_until, val, sz)
+            with patch.object(sleeper_client.http_session, "get", return_value=err_403):
+                recovered = sleeper_client.sleeper_get("/league/777/matchups/16", allow_cache=True)
+            self.assertEqual(recovered[0]["points"], 55.0)
+
+            # Uncached path still raises SleeperAPIError on HTTP 403
+            with patch.object(sleeper_client.http_session, "get", return_value=err_403):
+                with self.assertRaises(sleeper_client.SleeperAPIError) as ctx_err:
+                    sleeper_client.sleeper_get("/league/888", allow_cache=True)
+            self.assertIn("HTTP 403", ctx_err.exception.message)
+        finally:
+            sleeper_client.clear_sleeper_cache()
+
+        # 3. get_nfl_players_map falls back to stale SQLite cache when /players/nfl fails with 403
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_db = os.path.join(tmpdir, "players_fallback.db")
+            prev_db = os.environ.get("SNAPSHOT_DB_PATH")
+            os.environ["SNAPSHOT_DB_PATH"] = tmp_db
+            try:
+                storage.init_db(tmp_db)
+                healthy_players = {
+                    f"p{i}": {"name": f"Player {i}", "position": "WR", "team": "KC", "age": 25}
+                    for i in range(600)
+                }
+                storage.save_cached_players(healthy_players, db_path=tmp_db)
+                with sleeper_client._players_mem_lock:
+                    sleeper_client._players_mem_cache.pop(tmp_db, None)
+
+                with (
+                    patch("sleeper_client.storage.get_cached_players", side_effect=[None, healthy_players]),
+                    patch(
+                        "sleeper_client.sleeper_get",
+                        side_effect=sleeper_client.SleeperAPIError("Sleeper API rejected request (HTTP 403)", 502),
+                    ),
+                ):
+                    result = sleeper_client.get_nfl_players_map()
+                self.assertEqual(len(result), 600)
+            finally:
+                with sleeper_client._players_mem_lock:
+                    sleeper_client._players_mem_cache.pop(tmp_db, None)
+                if prev_db is None:
+                    os.environ.pop("SNAPSHOT_DB_PATH", None)
+                else:
+                    os.environ["SNAPSHOT_DB_PATH"] = prev_db
+
+    @patch("analytics.commish.resolve_llm_config", return_value=None)
+    def test_commish_two_team_matchup_roast_includes_both_rosters_and_live_points(self, _mock_cfg):
+        import app as app_mod
+
+        app_mod.app.config["TESTING"] = True
+        client = app_mod.app.test_client()
+
+        def side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response([
+                    {
+                        **SAMPLE_ROSTERS[0],
+                        "starters": ["p_boom", "p_dud"],
+                        "players": ["p_boom", "p_dud", "p_bench_a"],
+                    },
+                    {
+                        **SAMPLE_ROSTERS[1],
+                        "starters": ["p_ok", "p_bust"],
+                        "players": ["p_ok", "p_bust", "p_bench_b"],
+                    },
+                ])
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if url.endswith("/matchups/16"):
+                return make_mock_response([
+                    {
+                        "roster_id": 1,
+                        "matchup_id": 1,
+                        "points": 110.2,
+                        "starters": ["p_boom", "p_dud"],
+                        "starters_points": [32.1, 0.4],
+                        "players_points": {"p_boom": 32.1, "p_dud": 0.4, "p_bench_a": 16.0},
+                    },
+                    {
+                        "roster_id": 2,
+                        "matchup_id": 1,
+                        "points": 50.1,
+                        "starters": ["p_ok", "p_bust"],
+                        "starters_points": [23.8, 0.2],
+                        "players_points": {"p_ok": 23.8, "p_bust": 0.2, "p_bench_b": 11.7},
+                    },
+                ])
+            if "/matchups/" in url:
+                return make_mock_response([])
+            return make_mock_response({
+                **SAMPLE_LEAGUE,
+                "roster_positions": ["QB", "RB", "BN"],
+                "settings": {"playoff_week_start": 15, "playoff_teams": 4, "leg": 16},
+            })
+
+        fake_players = {
+            "p_boom": {"name": "Samaje Perine", "position": "RB", "team": "CIN", "age": 31},
+            "p_dud": {"name": "Derrick Henry", "position": "RB", "team": "BAL", "age": 32},
+            "p_bench_a": {"name": "C.J. Stroud", "position": "QB", "team": "HOU", "age": 25},
+            "p_ok": {"name": "Khalil Shakir", "position": "WR", "team": "BUF", "age": 26},
+            "p_bust": {"name": "Cam Ward", "position": "QB", "team": "TEN", "age": 24},
+            "p_bench_b": {"name": "Juwan Johnson", "position": "TE", "team": "NO", "age": 30},
+        }
+        prompt = (
+            "Break down and roast the Week 16 matchup between Alice's Aces (110.2 pts) "
+            "and Bob (50.1 pts). Who wins and why?"
+        )
+        with (
+            patch("commish_context.get_nfl_players_map", return_value=fake_players),
+            patch("app.http_session.get", side_effect=side_effect),
+            patch("analytics.ask_the_commish", return_value={"reply": "ok", "source": "test"}) as mock_ask,
+        ):
+            resp = client.post(
+                "/api/commish",
+                json={"message": prompt, "league_id": "123456", "week": 16},
+            )
+        self.assertEqual(resp.status_code, 200)
+        ctx = mock_ask.call_args.kwargs["league_context"]
+        self.assertEqual(ctx["advisor"]["team_name"], "Alice's Aces")
+        self.assertEqual(ctx["advisor"]["week_points"], 110.2)
+        self.assertEqual(ctx["advisor"]["starters"][0]["pts"], 32.1)
+        self.assertEqual(ctx["comparison_roster"]["team_name"], "Bob")
+        self.assertEqual(ctx["comparison_roster"]["week_points"], 50.1)
+        self.assertEqual(ctx["comparison_roster"]["bench"][0]["pts"], 11.7)
+
+        # Verify deterministic fallback builds a full two-team matchup breakdown
+        with (
+            patch("commish_context.get_nfl_players_map", return_value=fake_players),
+            patch("app.http_session.get", side_effect=side_effect),
+        ):
+            det_resp = client.post(
+                "/api/commish",
+                json={"message": prompt, "league_id": "123456", "week": 16},
+            )
+        self.assertEqual(det_resp.status_code, 200)
+        reply = det_resp.get_json()["reply"]
+        self.assertIn("Alice's Aces", reply)
+        self.assertIn("Bob", reply)
+        self.assertIn("Samaje Perine", reply)
+        self.assertIn("Cam Ward", reply)
+        self.assertIn("Juwan Johnson", reply)
+
 
 if __name__ == "__main__":
     unittest.main()

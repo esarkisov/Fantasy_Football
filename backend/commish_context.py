@@ -96,6 +96,20 @@ def _build_commish_roster_snapshot(
         except Exception:  # noqa: BLE001
             current_app.logger.warning("Commish fallback PPG lookup failed", exc_info=True)
 
+    raw_players_pts = (matchup_entry or {}).get("players_points") or {}
+    raw_starters_pts = (matchup_entry or {}).get("starters_points") or []
+    starter_pts_by_pid: dict[str, float] = {}
+    for idx, pid in enumerate(starter_ids):
+        if idx < len(raw_starters_pts) and raw_starters_pts[idx] is not None:
+            try:
+                starter_pts_by_pid[pid] = round(float(raw_starters_pts[idx]), 2)
+            except (TypeError, ValueError):
+                pass
+    week_points = round(float((matchup_entry or {}).get("points") or 0.0), 2)
+    has_live_pts = week_points > 0 or any(
+        float(v or 0.0) != 0.0 for v in raw_players_pts.values()
+    )
+
     player_records: dict[str, dict] = {}
     for pid in starter_ids + bench_ids + reserve_ids:
         if pid in player_records:
@@ -137,6 +151,18 @@ def _build_commish_roster_snapshot(
             eff_tier = tier_info["tier"] if tier_info else None
             eff_flex_tier = flex_info["tier"] if flex_info else None
 
+        actual_pts = None
+        if has_live_pts:
+            if pid in starter_pts_by_pid:
+                actual_pts = starter_pts_by_pid[pid]
+            elif pid in raw_players_pts and raw_players_pts[pid] is not None:
+                try:
+                    actual_pts = round(float(raw_players_pts[pid]), 2)
+                except (TypeError, ValueError):
+                    actual_pts = 0.0
+            else:
+                actual_pts = 0.0
+
         player_records[pid] = {
             "player_id": pid,
             "name": name,
@@ -147,6 +173,7 @@ def _build_commish_roster_snapshot(
             "is_out": is_out,
             "injury_status": injury_status,
             "projected_ppg": wk_proj,
+            "actual_pts": actual_pts,
             "boris_tier": eff_tier,
             "boris_flex_tier": eff_flex_tier,
         }
@@ -166,6 +193,8 @@ def _build_commish_roster_snapshot(
             "opp": p["opponent"],
             "proj": p["projected_ppg"],
         }
+        if p.get("actual_pts") is not None:
+            row["pts"] = p["actual_pts"]
         if p.get("on_bye"):
             row["on_bye"] = True
         if p.get("is_out"):
@@ -181,6 +210,7 @@ def _build_commish_roster_snapshot(
         "display_name": team_info.get("display_name"),
         "team_name": team_info.get("team_name"),
         "record": f"{team_info.get('wins', 0)}-{team_info.get('losses', 0)}",
+        "week_points": week_points if has_live_pts else None,
         "starters": [_slim(player_records[pid]) for pid in starter_ids if pid in player_records],
         "bench": [_slim(player_records[pid]) for pid in bench_ids if pid in player_records],
         "reserve": [
@@ -309,28 +339,43 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
         except Exception:  # noqa: BLE001
             current_app.logger.warning("Commish Boris Chen tier lookup failed", exc_info=True)
 
-    def _find_mentioned_rid(text_lower: str) -> int | None:
+    def _find_mentioned_rids(text_lower: str) -> list[int]:
+        hits: list[tuple[int, int]] = []
         for rid, t in teams_by_roster.items():
             d_name = str(t.get("display_name") or "").strip().lower()
             t_name = str(t.get("team_name") or "").strip().lower()
-            if (len(d_name) >= 3 and d_name in text_lower) or (len(t_name) >= 4 and t_name in text_lower):
-                return rid
-            if is_clown:
+            pos_idx: int | None = None
+            if len(d_name) >= 3:
+                idx = text_lower.find(d_name)
+                if idx != -1:
+                    pos_idx = idx
+            if len(t_name) >= 4:
+                idx = text_lower.find(t_name)
+                if idx != -1 and (pos_idx is None or idx < pos_idx):
+                    pos_idx = idx
+            if pos_idx is None and is_clown:
                 hist = analytics.wrapped.CLOWN_MANAGER_HISTORY.get(d_name) or {}
                 real_first = str(hist.get("real_name") or "").strip().split(" ")[0].lower()
-                if len(real_first) >= 3 and re.search(rf"\b{re.escape(real_first)}\b", text_lower):
-                    return rid
-        return None
+                if len(real_first) >= 3:
+                    m = re.search(rf"\b{re.escape(real_first)}\b", text_lower)
+                    if m:
+                        pos_idx = m.start()
+            if pos_idx is not None:
+                hits.append((pos_idx, rid))
+        hits.sort(key=lambda item: item[0])
+        return [rid for _, rid in hits]
 
-    # Detect if user asked about a specific manager in this message (or stated who they are in recent turns)
-    mentioned_rid = _find_mentioned_rid(q_lower)
+    # Detect mentioned managers (up to 2 for matchup breakdowns/roasts) or recent-turn self-ID
+    mentioned_rids = _find_mentioned_rids(q_lower)
+    mentioned_rid = mentioned_rids[0] if mentioned_rids else None
+    second_mentioned_rid = mentioned_rids[1] if len(mentioned_rids) >= 2 else None
     history_rid = None
     if mentioned_rid is None and my_roster_id is None:
         for prev in reversed(history[-6:]):
             if isinstance(prev, dict) and str(prev.get("role") or "").lower() == "user":
-                found = _find_mentioned_rid(str(prev.get("content") or "").lower())
-                if found is not None:
-                    history_rid = found
+                found = _find_mentioned_rids(str(prev.get("content") or "").lower())
+                if found:
+                    history_rid = found[0]
                     break
 
     # Never guess #1 in standings as the user's team when no team is pinned or mentioned
@@ -400,12 +445,47 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
             commish_ctx["advisor"] = advisor_snap
 
     # Also include opponent's brief info if pinned team has an opponent this week
-    if my_roster_id is not None:
-        for pair in matchups_by_id.values():
-            if len(pair) == 2 and any(p["roster_id"] == my_roster_id for p in pair):
+    focus_week_opponent_rid: int | None = None
+    for pair in matchups_by_id.values():
+        if len(pair) == 2:
+            if my_roster_id is not None and any(p["roster_id"] == my_roster_id for p in pair):
                 opp = next(p for p in pair if p["roster_id"] != my_roster_id)
                 commish_ctx["my_week_opponent"] = opp
-                break
+            if focus_rid is not None and any(p["roster_id"] == focus_rid for p in pair):
+                opp = next(p for p in pair if p["roster_id"] != focus_rid)
+                focus_week_opponent_rid = opp.get("roster_id")
+
+    # Attach the second team's full Week N roster snapshot for 2-team matchup breakdowns/roasts
+    comparison_rid = second_mentioned_rid
+    if (
+        comparison_rid is None
+        and focus_week_opponent_rid is not None
+        and any(k in q_lower for k in ("matchup", "opponent", "vs", "versus", "head to head", "h2h"))
+    ):
+        comparison_rid = focus_week_opponent_rid
+    if comparison_rid is not None and comparison_rid != focus_rid:
+        comp_snap = _build_commish_roster_snapshot(
+            league=league,
+            league_id=str(league_id),
+            season_str=current_season_str,
+            target_week=target_week,
+            roster_id=comparison_rid,
+            teams_by_roster=teams_by_roster,
+            matchups_raw=matchups_raw,
+            raw_rosters=raw_rosters,
+            players_map=players_map,
+            sched_bundle=sched_bundle,
+            pos_tiers=pos_tiers,
+            flex_tiers=flex_tiers,
+        )
+        if comp_snap:
+            commish_ctx["comparison_roster"] = comp_snap
+    if len(mentioned_rids) >= 2:
+        commish_ctx["mentioned_managers"] = [
+            (teams_by_roster.get(rid) or {}).get("display_name")
+            for rid in mentioned_rids[:2]
+            if teams_by_roster.get(rid)
+        ]
 
     # Intent-triggered enrichers (fast & targeted)
     if any(k in q_lower for k in ("playoff", "clinch", "seed", "odds", "make it", "schedule", "bye", "chances")):
