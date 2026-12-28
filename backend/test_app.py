@@ -3536,6 +3536,99 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         self.assertIn("Cam Ward", reply)
         self.assertIn("Juwan Johnson", reply)
 
+    def test_taxi_and_ir_ownership_across_search_team_profile_and_commish(self):
+        import app as app_mod
+        import sleeper_client
+
+        app_mod.app.config["TESTING"] = True
+        client = app_mod.app.test_client()
+
+        # 1. Helper collects deduplicated active + reserve + taxi IDs while stripping "0"
+        self.assertEqual(
+            sleeper_client.collect_roster_player_ids({
+                "players": ["p_start", "p_bench", "0"],
+                "reserve": ["p_ir", "0"],
+                "taxi": ["p_taxi", "p_bench"],
+            }),
+            ["p_start", "p_bench", "p_ir", "p_taxi"],
+        )
+
+        rosters_with_ir_taxi = [
+            {
+                **SAMPLE_ROSTERS[0],
+                "starters": ["p_start"],
+                "players": ["p_start", "p_bench", "p_taxi", "0"],
+                "reserve": ["p_ir", "0"],
+                "taxi": ["p_taxi"],
+            },
+            {
+                **SAMPLE_ROSTERS[1],
+                "starters": [],
+                "players": [],
+            },
+        ]
+        players_fixture = {
+            "p_start": {"name": "Starter One", "position": "WR", "team": "KC", "age": 25},
+            "p_bench": {"name": "Bench Two", "position": "WR", "team": "BUF", "age": 24},
+            "p_ir": {"name": "Injured Gem", "position": "RB", "team": "SF", "age": 26, "injury_status": "IR"},
+            "p_taxi": {"name": "Taxi Rookie", "position": "WR", "team": "GB", "age": 21},
+            "p_fa": {"name": "True FreeAgent", "position": "RB", "team": "DET", "age": 23},
+        }
+
+        # 2. /api/players/search recognizes IR and Taxi players as owned (not Free Agent)
+        with (
+            patch("routes.get_nfl_players_map", return_value=players_fixture),
+            patch("routes.sleeper_get", return_value=rosters_with_ir_taxi),
+            patch("routes.build_team_profiles", return_value=([], {1: {"team_name": "Alice's Aces"}})),
+        ):
+            ir_res = client.get("/api/players/search?q=Injured&league_id=1389533742569127936")
+            taxi_res = client.get("/api/players/search?q=Taxi&league_id=1389533742569127936")
+            fa_res = client.get("/api/players/search?q=FreeAgent&league_id=1389533742569127936")
+        self.assertEqual(ir_res.get_json()["results"][0]["owner_team"], "Alice's Aces")
+        self.assertEqual(taxi_res.get_json()["results"][0]["owner_team"], "Alice's Aces")
+        self.assertEqual(fa_res.get_json()["results"][0]["owner_team"], "Free Agent")
+
+        # 3. /api/teams/1 separates taxi from bench and strips "0" placeholders
+        def team_side_effect(url, **kwargs):
+            if url.endswith("/rosters"):
+                return make_mock_response(rosters_with_ir_taxi)
+            if url.endswith("/users"):
+                return make_mock_response(SAMPLE_USERS)
+            if "/matchups/" in url:
+                return make_mock_response([])
+            return make_mock_response(SAMPLE_LEAGUE)
+
+        with (
+            patch("routes.get_nfl_players_map", return_value=players_fixture),
+            patch("app.http_session.get", side_effect=team_side_effect),
+        ):
+            team_res = client.get("/api/teams/1?league_id=1389533742569127936")
+        self.assertEqual(team_res.status_code, 200)
+        team_body = team_res.get_json()
+        self.assertEqual([p["player_id"] for p in team_body["bench"]], ["p_bench"])
+        self.assertEqual([p["player_id"] for p in team_body["reserve"]], ["p_ir"])
+        self.assertEqual([p["player_id"] for p in team_body["taxi"]], ["p_taxi"])
+
+        # 4. Commish trending waivers excludes IR and Taxi players from available free agents
+        trending_raw = [
+            {"player_id": "p_ir", "count": 9000},
+            {"player_id": "p_taxi", "count": 8000},
+            {"player_id": "p_fa", "count": 5000},
+        ]
+        with (
+            patch("commish_context.get_nfl_players_map", return_value=players_fixture),
+            patch("commish_context.fetch_sleeper_trending_players", return_value=trending_raw),
+            patch("app.http_session.get", side_effect=team_side_effect),
+            patch("analytics.ask_the_commish", return_value={"reply": "ok", "source": "test"}) as mock_ask,
+        ):
+            comm_res = client.post(
+                "/api/commish",
+                json={"message": "Best waiver wire adds right now?", "league_id": "1389533742569127936"},
+            )
+        self.assertEqual(comm_res.status_code, 200)
+        waiver_names = [w["name"] for w in mock_ask.call_args.kwargs["league_context"]["trending_waivers"]]
+        self.assertEqual(waiver_names, ["True FreeAgent"])
+
 
 if __name__ == "__main__":
     unittest.main()

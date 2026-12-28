@@ -150,7 +150,7 @@ export default function App() {
     });
   }
 
-  const modal = useModalData({ leagueId, refreshTick, fetchApi });
+  const modal = useModalData({ leagueId, isSleeper, refreshTick, fetchApi, showToast });
   const tabs = useTabData({
     activeTab,
     source,

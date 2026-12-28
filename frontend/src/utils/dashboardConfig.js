@@ -123,6 +123,12 @@ export function readUrlState() {
       validLeague = rawLeague || '384444';
     }
 
+    const supportedTabs = SOURCE_MAP[source]?.supportedTabs;
+    const resolvedTab =
+      VALID_TABS.has(rawTab) && (rawTab === 'faq' || !supportedTabs || supportedTabs.has(rawTab))
+        ? rawTab
+        : 'standings';
+
     return {
       source,
       leagueId: validLeague,
@@ -132,7 +138,7 @@ export function readUrlState() {
           : source === 'archive'
           ? 2023
           : 2025,
-      tab: VALID_TABS.has(rawTab) ? rawTab : 'standings',
+      tab: resolvedTab,
     };
   } catch {
     return { source: 'sleeper', leagueId: DEFAULT_LEAGUE_ID, season: 2025, tab: 'standings' };
@@ -184,7 +190,9 @@ export async function fetchJson(url, fallbackError, signal, headers, onRetry) {
       throw new Error(`${fallbackError} (Server unreachable — check your connection or retry)`);
     }
 
-    if (RETRYABLE_HTTP_STATUSES.has(res.status) && attempt < maxRetries) {
+    const contentType = (res.headers?.get('content-type') || '').toLowerCase();
+    const isAppJson = contentType.includes('application/json');
+    if (RETRYABLE_HTTP_STATUSES.has(res.status) && !isAppJson && attempt < maxRetries) {
       if (onRetry) onRetry(attempt + 1, maxRetries);
       await sleepWithSignal(RETRY_DELAYS_MS[attempt], signal);
       continue;

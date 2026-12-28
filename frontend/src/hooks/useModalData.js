@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export function useModalData({ leagueId, refreshTick, fetchApi }) {
+export function useModalData({ leagueId, isSleeper, refreshTick, fetchApi, showToast }) {
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [modalLeagueId, setModalLeagueId] = useState(null);
 
@@ -15,6 +15,10 @@ export function useModalData({ leagueId, refreshTick, fetchApi }) {
   const [teamProfileError, setTeamProfileError] = useState('');
 
   function openPlayerModal(player, explicitLeagueId = null) {
+    if (!isSleeper && !explicitLeagueId) {
+      if (showToast) showToast('Detailed player history is available for Sleeper leagues');
+      return;
+    }
     setScheduleModalOpen(false);
     setSelectedTeam(null);
     setModalLeagueId(explicitLeagueId);
@@ -22,11 +26,22 @@ export function useModalData({ leagueId, refreshTick, fetchApi }) {
   }
 
   function openTeamModal(team, explicitLeagueId = null) {
+    if (!isSleeper && !explicitLeagueId) {
+      if (showToast) showToast('Detailed roster profile is available for Sleeper leagues');
+      return;
+    }
     setScheduleModalOpen(false);
     setSelectedPlayer(null);
     setModalLeagueId(explicitLeagueId);
     setSelectedTeam(team);
   }
+
+  useEffect(() => {
+    if (!isSleeper && !modalLeagueId) {
+      setSelectedPlayer(null);
+      setSelectedTeam(null);
+    }
+  }, [isSleeper, modalLeagueId]);
 
   useEffect(() => {
     if (!selectedPlayer && !selectedTeam && modalLeagueId !== null) {

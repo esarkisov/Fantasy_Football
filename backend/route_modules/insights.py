@@ -129,9 +129,11 @@ def register(api_bp):
 
         starter_ids = [str(pid) for pid in (raw_roster.get("starters") or []) if pid and pid != "0"]
         starter_set = set(starter_ids)
-        reserve_ids = [str(pid) for pid in (raw_roster.get("reserve") or []) if pid]
+        reserve_ids = [str(pid) for pid in (raw_roster.get("reserve") or []) if pid and pid != "0"]
         reserve_set = set(reserve_ids)
-        all_ids = [str(pid) for pid in (raw_roster.get("players") or []) if pid]
+        taxi_ids = [str(pid) for pid in (raw_roster.get("taxi") or []) if pid and pid != "0"]
+        taxi_set = set(taxi_ids)
+        all_ids = [str(pid) for pid in (raw_roster.get("players") or []) if pid and pid != "0"]
 
         def _format_player(pid: str) -> dict:
             meta = players_map.get(pid, {})
@@ -145,10 +147,11 @@ def register(api_bp):
 
         starters = [_format_player(pid) for pid in starter_ids]
         reserve = [_format_player(pid) for pid in reserve_ids]
+        taxi = [_format_player(pid) for pid in taxi_ids]
         bench = [
             _format_player(pid)
             for pid in all_ids
-            if pid not in starter_set and pid not in reserve_set
+            if pid not in starter_set and pid not in reserve_set and pid not in taxi_set
         ]
         bench.sort(key=lambda p: p["points"], reverse=True)
 
@@ -166,6 +169,7 @@ def register(api_bp):
             "starters": starters,
             "bench": bench,
             "reserve": reserve,
+            "taxi": taxi,
             "positional_breakdown": positional_breakdown,
         })
 

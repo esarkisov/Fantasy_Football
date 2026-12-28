@@ -14,6 +14,7 @@ from sleeper_client import (
     SleeperAPIError,
     _score_projected_stats,
     build_team_profiles,
+    collect_roster_player_ids,
     fetch_league_summary,
     fetch_league_weekly_matchups,
     fetch_sleeper_trending_players,
@@ -516,10 +517,9 @@ def handle_commish_request(resolve_league_season_state, load_trade_calculator_co
     if any(k in q_lower for k in ("waiver", "free agent", "pickup", "add", "drop", "trending", "wire", "stream")):
         try:
             rostered_pids = {
-                str(pid)
+                pid
                 for r in raw_rosters
-                for pid in (r.get("players") or [])
-                if pid and pid != "0"
+                for pid in collect_roster_player_ids(r)
             }
             raw_adds = fetch_sleeper_trending_players("add", 48, 45, False)
             fa_list = []

@@ -113,14 +113,33 @@ export function useTabData({
     setAnalyticsData(null);
   }
 
-  // Clear cached tab payloads when switching source, league, or season
+  // Clear all league/source-scoped tab payloads when switching source, league, or season
   useEffect(() => {
+    setWeeklyHistory(null);
+    setWeeklyHistoryError('');
+    setTopPlayersData(null);
+    setTopPlayersError('');
     setAnalyticsData(null);
-    setWrappedData(null);
-    setTradeCalcData(null);
-    setTradeCalcFormat(null);
+    setAnalyticsError('');
+    setDraftData(null);
+    setBracketsData(null);
+    setDraftBracketsError('');
+    setTradesData(null);
+    setWaiversData(null);
+    setBuyLowSellHighData(null);
     setTrendingData(null);
+    setTradesWaiversError('');
     setAdvisorData(null);
+    setAdvisorError('');
+    setTiersData(null);
+    setTiersError('');
+    setTradeCalcData(null);
+    setTradeCalcError('');
+    setTradeCalcFormat(null);
+    setRivalriesAwardsData(null);
+    setRivalriesAwardsError('');
+    setWrappedData(null);
+    setWrappedError('');
   }, [source, externalSeason, leagueId]);
 
   useEffect(() => {
@@ -185,7 +204,7 @@ export function useTabData({
   }, [leagueId]);
 
   useEffect(() => {
-    if (activeTab !== 'draft') return undefined;
+    if (activeTab !== 'draft' || !isSleeper || !hasActiveLeague) return undefined;
     const controller = new AbortController();
     async function loadDraftAndBrackets() {
       setDraftBracketsLoading(true);
@@ -211,7 +230,7 @@ export function useTabData({
     }
     loadDraftAndBrackets();
     return () => controller.abort();
-  }, [activeTab, leagueId, draftTargetLeagueId, refreshTick]);
+  }, [activeTab, isSleeper, hasActiveLeague, leagueId, draftTargetLeagueId, refreshTick]);
 
   useEffect(() => {
     if (standings.length && (!advisorRosterId || !standings.some((t) => t.roster_id === advisorRosterId))) {
@@ -220,7 +239,7 @@ export function useTabData({
   }, [standings, advisorRosterId]);
 
   useEffect(() => {
-    if (activeTab !== 'trades') return undefined;
+    if (activeTab !== 'trades' || !isSleeper || !hasActiveLeague) return undefined;
     const controller = new AbortController();
     async function loadTradesAndWaivers() {
       setTradesWaiversLoading(true);
@@ -245,7 +264,7 @@ export function useTabData({
     }
     loadTradesAndWaivers();
     return () => controller.abort();
-  }, [activeTab, leagueId, refreshTick]);
+  }, [activeTab, isSleeper, hasActiveLeague, leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'trades' || !isSleeper || !hasActiveLeague) return undefined;
@@ -270,7 +289,7 @@ export function useTabData({
   }, [activeTab, isSleeper, leagueId, hasActiveLeague, trendingHours, refreshTick]);
 
   useEffect(() => {
-    if (activeTab !== 'advisor' || !advisorRosterId) return undefined;
+    if (activeTab !== 'advisor' || !isSleeper || !hasActiveLeague || !advisorRosterId) return undefined;
     const controller = new AbortController();
     async function loadAdvisor() {
       setAdvisorLoading(true);
@@ -297,7 +316,7 @@ export function useTabData({
     }
     loadAdvisor();
     return () => controller.abort();
-  }, [activeTab, advisorRosterId, leagueId, refreshTick]);
+  }, [activeTab, isSleeper, hasActiveLeague, advisorRosterId, leagueId, refreshTick]);
 
   useEffect(() => {
     if (activeTab !== 'tiers') return undefined;
@@ -408,42 +427,6 @@ export function useTabData({
     loadWrapped();
     return () => controller.abort();
   }, [activeTab, source, externalSeason, leagueId, hasActiveLeague, wrappedTone, wrappedScope, wrappedAiTick, refreshTick]);
-
-  // Silently prefetch Analytics & Season Wrapped after Standings load
-  useEffect(() => {
-    if (loading || !standings.length || !hasActiveLeague) return undefined;
-    if (!isSleeper && source !== 'archive') return undefined;
-    if (analyticsData && wrappedData) return undefined;
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      const baseQs = sourceQueryString();
-      const sep = baseQs.includes('?') ? '&' : '?';
-      if (!analyticsData && activeTab !== 'analytics') {
-        fetchApi(`/api/analytics${baseQs}`, 'Prefetch analytics', controller.signal)
-          .then((json) => {
-            if (!controller.signal.aborted) setAnalyticsData((prev) => prev || json);
-          })
-          .catch(() => {});
-      }
-      if (!wrappedData && activeTab !== 'wrapped') {
-        fetchApi(
-          `/api/wrapped${baseQs}${sep}tone=${encodeURIComponent(wrappedTone)}&scope=${encodeURIComponent(wrappedScope)}`,
-          'Prefetch wrapped',
-          controller.signal
-        )
-          .then((json) => {
-            if (!controller.signal.aborted) setWrappedData((prev) => prev || json);
-          })
-          .catch(() => {});
-      }
-    }, 450);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [loading, standings.length, hasActiveLeague, isSleeper, source, leagueId, externalSeason]);
 
   useEffect(() => {
     if (activeTab !== 'dynasty' || !dynastyLeagueId) return undefined;

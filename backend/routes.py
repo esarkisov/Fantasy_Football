@@ -17,43 +17,30 @@
 #   - source=espn/yahoo/mfl/fleaflicker -> Live platform adapters (providers/*.py)
 # =============================================================================
 
-from concurrent.futures import ThreadPoolExecutor
 import hmac
-import math
 import os
 import re
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 import analytics
-import borischen_client
 import fantasycalc_client
-import nflverse_client
 import providers
 import storage
 from data_processing import (
-    _build_single_season_draft_report,
     build_what_if_playoff_machine,
     compute_and_save_playoffs,
     run_playoff_simulation,
-    sync_league_chain_player_stats,
 )
 from sleeper_client import (
-    DEFAULT_DYNASTY_LEAGUE_ID,
     POSITION_ORDER,
     SleeperAPIError,
-    _load_league_transactions_and_matchups,
-    _score_projected_stats,
-    build_avatar_url,
     build_team_profiles,
-    clear_sleeper_cache,
     fetch_league_summary,
     fetch_league_weekly_matchups,
     fetch_sleeper_trending_players,
     fetch_sleeper_weekly_projections,
-    fetch_sleeper_weekly_schedule_and_projections,
     fetch_weeks_matchups,
-    fetch_weeks_transactions,
     format_matchups_payload,
     get_nfl_players_map,
     sleeper_get,
@@ -363,10 +350,6 @@ def get_snapshot(snapshot_id: int):
     if detail is None:
         return jsonify({"error": "Snapshot not found"}), 404
     return jsonify(detail)
-
-
-POSITION_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF"]
-
 
 
 def _collect_linked_seasons_matchups(

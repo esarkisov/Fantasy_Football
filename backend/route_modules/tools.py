@@ -15,8 +15,10 @@ from sleeper_client import (
     POSITION_ORDER,
     SleeperAPIError,
     _load_league_transactions_and_matchups,
+    _record_league_meta,
     _score_projected_stats,
     build_avatar_url,
+    collect_roster_player_ids,
     fetch_league_summary,
     fetch_league_weekly_matchups,
     fetch_sleeper_trending_players,
@@ -71,9 +73,7 @@ def register(api_bp):
             for r in rosters_raw:
                 if not isinstance(r, dict):
                     continue
-                for pid in (r.get("players") or []) + (r.get("reserve") or []):
-                    if pid:
-                        rostered_ids.add(str(pid))
+                rostered_ids.update(collect_roster_player_ids(r))
 
         settings = league.get("settings") or {}
         games_played = max((t["wins"] + t["losses"] + t["ties"]) for t in standings) if standings else 0
@@ -193,9 +193,8 @@ def register(api_bp):
                     if not isinstance(r, dict) or r.get("roster_id") is None:
                         continue
                     team = teams_by_roster.get(int(r["roster_id"]), {})
-                    for pid in (r.get("players") or []) + (r.get("reserve") or []):
-                        if pid:
-                            owner_by_player_id[str(pid)] = team
+                    for pid in collect_roster_player_ids(r):
+                        owner_by_player_id[pid] = team
         except SleeperAPIError:
             pass
 
@@ -434,17 +433,12 @@ def register(api_bp):
                 continue
             rid = roster.get("roster_id")
             team = teams_by_roster.get(rid) or {}
-            for pid in (
-                (roster.get("players") or [])
-                + (roster.get("reserve") or [])
-                + (roster.get("taxi") or [])
-            ):
-                if pid:
-                    owner_by_pid[str(pid)] = {
-                        "roster_id": rid,
-                        "team_name": team.get("team_name") or f"Team {rid}",
-                        "display_name": team.get("display_name") or "",
-                    }
+            for pid in collect_roster_player_ids(roster):
+                owner_by_pid[pid] = {
+                    "roster_id": rid,
+                    "team_name": team.get("team_name") or f"Team {rid}",
+                    "display_name": team.get("display_name") or "",
+                }
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             f_adds = pool.submit(
@@ -597,6 +591,7 @@ def register(api_bp):
 
         def _fetch_bundle(lg: dict) -> tuple[str, dict | None]:
             lid = str(lg["league_id"])
+            _record_league_meta(f"/league/{lid}", lg)
             lg_settings = lg.get("settings") or {}
             week_to_load = requested_week or max(1, min(18, int(lg_settings.get("leg") or 1)))
             try:
@@ -623,7 +618,7 @@ def register(api_bp):
 
         league_bundles: dict[str, dict] = {}
         if target_leagues:
-            with ThreadPoolExecutor(max_workers=min(6, len(target_leagues))) as pool:
+            with ThreadPoolExecutor(max_workers=min(3, len(target_leagues))) as pool:
                 for lid, bundle in pool.map(_fetch_bundle, target_leagues):
                     if bundle is not None:
                         league_bundles[lid] = bundle

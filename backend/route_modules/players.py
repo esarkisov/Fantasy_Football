@@ -13,6 +13,7 @@ from sleeper_client import (
     POSITION_ORDER,
     SleeperAPIError,
     clear_sleeper_cache,
+    collect_roster_player_ids,
     fetch_league_summary,
     fetch_league_weekly_matchups,
     fetch_weeks_matchups,
@@ -263,9 +264,8 @@ def register(api_bp):
                             continue
                         rid = r.get("roster_id")
                         team_name = (teams_by_roster.get(rid) or {}).get("team_name") or f"Team {rid}"
-                        for pid in (r.get("players") or []):
-                            if pid:
-                                owner_by_pid[str(pid)] = (team_name, rid)
+                        for pid in collect_roster_player_ids(r):
+                            owner_by_pid[pid] = (team_name, rid)
             except Exception:
                 owner_by_pid = {}
 
@@ -496,9 +496,8 @@ def register(api_bp):
                     if not isinstance(r, dict) or r.get("roster_id") is None:
                         continue
                     team = teams_by_roster.get(int(r["roster_id"]), {})
-                    for pid in (r.get("players") or []) + (r.get("reserve") or []):
-                        if pid:
-                            owner_by_sleeper_id[str(pid)] = team
+                    for pid in collect_roster_player_ids(r):
+                        owner_by_sleeper_id[pid] = team
         except SleeperAPIError:
             if raw_season.isdigit():
                 season_int = int(raw_season)

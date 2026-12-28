@@ -270,6 +270,21 @@ def validate_league_id(raw_league_id: str | None = None) -> str:
     return league_id
 
 
+def collect_roster_player_ids(roster: dict | None) -> list[str]:
+    """Return deduplicated player IDs across active roster, IR (reserve), and taxi slots."""
+    if not isinstance(roster, dict):
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for key in ("players", "reserve", "taxi"):
+        for pid in roster.get(key) or []:
+            spid = str(pid or "").strip()
+            if spid and spid != "0" and spid not in seen:
+                seen.add(spid)
+                out.append(spid)
+    return out
+
+
 def combine_points(settings: dict, whole_key: str, decimal_key: str) -> float:
     """Combine Sleeper's integer and two-digit decimal point fields."""
     whole = settings.get(whole_key) or 0
