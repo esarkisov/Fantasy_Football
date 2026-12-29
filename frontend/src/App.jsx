@@ -160,7 +160,6 @@ export default function App() {
     hasActiveLeague,
     refreshTick,
     setRefreshTick,
-    loading,
     standings,
     myRosterId,
     sourceQueryString,

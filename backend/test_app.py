@@ -3629,6 +3629,25 @@ class AdvancedAnalyticsTests(unittest.TestCase):
         waiver_names = [w["name"] for w in mock_ask.call_args.kwargs["league_context"]["trending_waivers"]]
         self.assertEqual(waiver_names, ["True FreeAgent"])
 
+        # 5. Boris Chen _load_raw_tiers serves stale cache if S3 refresh fails after TTL expiry
+        import borischen_client
+        prev_cache = dict(borischen_client._CACHE)
+        try:
+            cached_tiers = {
+                "scoring": "ppr",
+                "available": True,
+                "last_updated": "Tue, 29 Dec 2026 12:00:00 GMT",
+                "boards": {"QB": [{"tier": 1, "players": [{"name": "Josh Allen", "tier": 1, "rank": 1}]}]},
+            }
+            borischen_client._CACHE["ppr"] = (0.0, cached_tiers)
+            with patch("borischen_client._fetch_single_position", side_effect=lambda pos, _f: (pos, [], None)):
+                res = borischen_client._load_raw_tiers("ppr")
+            self.assertTrue(res["available"])
+            self.assertEqual(res["boards"]["QB"][0]["players"][0]["name"], "Josh Allen")
+        finally:
+            borischen_client._CACHE.clear()
+            borischen_client._CACHE.update(prev_cache)
+
 
 if __name__ == "__main__":
     unittest.main()

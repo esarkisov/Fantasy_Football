@@ -178,10 +178,13 @@ def _fetch_single_position(pos: str, filename: str) -> tuple[str, list[dict[str,
 def _load_raw_tiers(scoring: str = "ppr") -> dict[str, Any]:
     fmt = scoring if scoring in POSITION_FILES else "ppr"
     now = time.time()
+    stale_payload = None
     with _CACHE_LOCK:
         cached = _CACHE.get(fmt)
-        if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
-            return cached[1]
+        if cached:
+            if (now - cached[0]) < CACHE_TTL_SECONDS:
+                return cached[1]
+            stale_payload = cached[1]
 
     files_map = POSITION_FILES[fmt]
     boards: dict[str, list[dict[str, Any]]] = {}
@@ -196,6 +199,9 @@ def _load_raw_tiers(scoring: str = "ppr") -> dict[str, Any]:
                 last_updated = last_mod
 
     available = any(bool(t) for t in boards.values())
+    if not available and stale_payload is not None:
+        logger.warning("Boris Chen tier refresh failed for %s; serving stale cached tiers", fmt)
+        return stale_payload
     payload = {
         "scoring": fmt,
         "available": available,

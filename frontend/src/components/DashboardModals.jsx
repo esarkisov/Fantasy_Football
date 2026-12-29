@@ -492,6 +492,7 @@ export default function DashboardModals({
                   { title: 'Current Starters', list: teamProfile.starters },
                   { title: 'Bench', list: teamProfile.bench },
                   { title: 'IR / Reserve', list: teamProfile.reserve },
+                  { title: 'Taxi Squad', list: teamProfile.taxi },
                 ]
                   .filter((grp) => grp.list?.length > 0)
                   .map((grp) => (
