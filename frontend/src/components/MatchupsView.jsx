@@ -1,15 +1,192 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Avatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
+import {
+  buildBracketSpotlightModel,
+  computeMatchupWinProb,
+} from '../utils/fantasyMath.js';
 
-function normalCdf(z) {
-  const sign = z < 0 ? -1 : 1;
-  const x = Math.abs(z) / Math.SQRT2;
-  const t = 1 / (1 + 0.3275911 * x);
-  const poly =
-    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
-    t;
-  const erf = 1 - poly * Math.exp(-x * x);
-  return 0.5 * (1 + sign * erf);
+function PlayoffBracketSpotlight({
+  league,
+  bracketsData,
+  selectedWeek,
+  myRosterId,
+  onChangeWeek,
+  onOpenTeam,
+  onCompareTeams,
+  onAskCommish,
+  onOpenFullBrackets,
+}) {
+  const playoffStart = Number(league?.playoff_week_start || 15);
+  const model = useMemo(
+    () => buildBracketSpotlightModel(bracketsData?.winners_bracket, playoffStart),
+    [bracketsData, playoffStart]
+  );
+
+  if (!model.rounds.length) return null;
+
+  return (
+    <section className="card playoff-spotlight-card">
+      <div className="card-header">
+        <div>
+          <h2 className="playoff-spotlight-title">
+            <span aria-hidden="true">🏆</span> Playoff Bracket Spotlight
+            {league?.status === 'post_season' && (
+              <span className="badge badge-accent" style={{ marginLeft: 8 }}>
+                Live Playoffs
+              </span>
+            )}
+          </h2>
+          <div className="manager-name">
+            Winners Bracket (Weeks {playoffStart}–{playoffStart + model.rounds.length - 1}) · Click any round to jump to that week&apos;s box scores
+          </div>
+        </div>
+        {onOpenFullBrackets && (
+          <button
+            type="button"
+            className="btn btn-secondary modal-close"
+            onClick={onOpenFullBrackets}
+          >
+            Full Brackets
+          </button>
+        )}
+      </div>
+
+      {model.champion && (
+        <div className="playoff-champ-banner">
+          <span className="playoff-champ-trophy" aria-hidden="true">🏆</span>
+          <Avatar src={model.champion.avatar_url} name={model.champion.team_name} size="sm" />
+          <span>
+            <strong>{league?.season || ''} League Champion:</strong>{' '}
+            <button
+              type="button"
+              className="player-link-btn"
+              onClick={() => onOpenTeam && onOpenTeam(model.champion)}
+            >
+              {model.champion.team_name}
+            </button>{' '}
+            <span className="manager-name">({model.champion.display_name})</span>
+          </span>
+        </div>
+      )}
+
+      <div className="bracket-rounds playoff-spotlight-rounds">
+        {model.rounds.map((rnd) => {
+          const isCurrentRound = selectedWeek === rnd.week;
+          return (
+            <div
+              className={`bracket-round-col playoff-spotlight-col ${isCurrentRound ? 'is-active-round' : ''}`}
+              key={rnd.round}
+            >
+              <button
+                type="button"
+                className={`playoff-round-pill ${isCurrentRound ? 'active' : ''}`}
+                onClick={() => onChangeWeek && onChangeWeek(rnd.week)}
+                title={`View Week ${rnd.week} Matchups`}
+              >
+                <span>{rnd.label}</span>
+                <span className="playoff-round-wk">Wk {rnd.week}</span>
+              </button>
+
+              {rnd.matches.map((match) => {
+                const t1 = match.team1;
+                const t2 = match.team2;
+                const bothKnown = Boolean(t1 && t2);
+                return (
+                  <div
+                    className={`matchup-card playoff-bracket-card ${
+                      match.isChampionship ? 'is-championship' : ''
+                    }`}
+                    key={match.match_id}
+                  >
+                    <div className="matchup-header">
+                      <span className={match.isChampionship ? 'playoff-champ-label' : ''}>
+                        {match.isChampionship ? '🏆 Championship' : match.matchLabel}
+                      </span>
+                      <span>Wk {match.week}</span>
+                    </div>
+
+                    {[t1, t2].map((team, idx) => {
+                      const isWinner =
+                        team &&
+                        match.winner_roster_id != null &&
+                        Number(match.winner_roster_id) === Number(team.roster_id);
+                      const isMine =
+                        team &&
+                        myRosterId != null &&
+                        Number(team.roster_id) === Number(myRosterId);
+                      return (
+                        <div
+                          className={`matchup-team ${isWinner ? 'winner' : ''} ${
+                            isMine ? 'is-my-team' : ''
+                          }`}
+                          key={team?.roster_id ?? `tbd-${idx}`}
+                        >
+                          {team ? (
+                            <div className="team-cell">
+                              <Avatar src={team.avatar_url} name={team.team_name} />
+                              <div>
+                                <button
+                                  type="button"
+                                  className="player-link-btn"
+                                  onClick={() => onOpenTeam && onOpenTeam(team)}
+                                >
+                                  {team.team_name}
+                                </button>
+                                <div className="manager-name">
+                                  {team.rank != null ? `#${team.rank} · ` : ''}
+                                  {team.display_name}
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="manager-name">TBD</div>
+                          )}
+                          {isWinner && (
+                            <span className="badge badge-accent">
+                              {match.isChampionship ? 'Champ' : 'Win'}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {bothKnown && (onCompareTeams || onAskCommish) && (
+                      <div className="matchup-card-footer playoff-bracket-footer">
+                        {onCompareTeams && (
+                          <button
+                            type="button"
+                            className="matchup-footer-btn"
+                            onClick={() => onCompareTeams(t1.roster_id, t2.roster_id)}
+                          >
+                            Compare
+                          </button>
+                        )}
+                        {onAskCommish && (
+                          <button
+                            type="button"
+                            className="matchup-footer-btn matchup-roast-btn"
+                            onClick={() =>
+                              onAskCommish(
+                                `Break down and roast the Week ${match.week} ${
+                                  match.isChampionship ? 'Championship' : rnd.label
+                                } playoff matchup between ${t1.team_name} and ${t2.team_name}. Who wins and why?`
+                              )
+                            }
+                          >
+                            Roast Matchup
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 export default function MatchupsView({
@@ -19,11 +196,14 @@ export default function MatchupsView({
   matchupsData,
   playoffByRosterId,
   myRosterId,
+  league,
+  bracketsData,
   onOpenTeam,
   onOpenRecap,
   onSelectPlayer,
   onAskCommish,
   onCompareTeams,
+  onOpenFullBrackets,
 }) {
   const [expandedIds, setExpandedIds] = useState({});
 
@@ -34,8 +214,30 @@ export default function MatchupsView({
   function toggleExpanded(matchupId) {
     setExpandedIds((prev) => ({ ...prev, [matchupId]: !prev[matchupId] }));
   }
+
+  const playoffStart = Number(league?.playoff_week_start || 15);
+  const showPlayoffSpotlight = Boolean(
+    bracketsData?.winners_bracket?.length &&
+      (league?.status === 'post_season' || selectedWeek >= playoffStart)
+  );
+
   return (
-    <section className="card">
+    <div className="history-stack">
+      {showPlayoffSpotlight && (
+        <PlayoffBracketSpotlight
+          league={league}
+          bracketsData={bracketsData}
+          selectedWeek={selectedWeek}
+          myRosterId={myRosterId}
+          onChangeWeek={onChangeWeek}
+          onOpenTeam={onOpenTeam}
+          onCompareTeams={onCompareTeams}
+          onAskCommish={onAskCommish}
+          onOpenFullBrackets={onOpenFullBrackets}
+        />
+      )}
+
+      <section className="card">
       <div className="card-header">
         <h2>Week {selectedWeek} Matchups</h2>
         <div className="controls" style={{ gap: 8 }}>
@@ -82,12 +284,16 @@ export default function MatchupsView({
             ) {
               const tA = matchup.teams[0];
               const tB = matchup.teams[1];
-              const sdA = playoffByRosterId[tA.roster_id]?.weekly_stdev || 22;
-              const sdB = playoffByRosterId[tB.roster_id]?.weekly_stdev || 22;
-              const sigma = Math.hypot(sdA, sdB) || 31.1;
-              const z = (tA.projected_points - tB.projected_points) / sigma;
-              winProbA = Math.max(5, Math.min(95, Math.round(normalCdf(z) * 100)));
-              winProbB = 100 - winProbA;
+              const probs = computeMatchupWinProb(
+                tA.projected_points,
+                tB.projected_points,
+                playoffByRosterId[tA.roster_id]?.weekly_stdev || 22,
+                playoffByRosterId[tB.roster_id]?.weekly_stdev || 22
+              );
+              if (probs) {
+                winProbA = probs.probA;
+                winProbB = probs.probB;
+              }
             }
 
             return (
@@ -291,6 +497,7 @@ export default function MatchupsView({
           })}
         </div>
       )}
-    </section>
+      </section>
+    </div>
   );
 }

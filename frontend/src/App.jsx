@@ -155,8 +155,10 @@ export default function App() {
     activeTab,
     source,
     isSleeper,
+    league,
     leagueId,
     externalSeason,
+    selectedWeek,
     hasActiveLeague,
     refreshTick,
     setRefreshTick,
@@ -702,6 +704,8 @@ export default function App() {
               matchupsData={matchupsData}
               playoffByRosterId={playoffByRosterId}
               myRosterId={myRosterId}
+              league={league}
+              bracketsData={isSleeper ? tabs.bracketsData : null}
               onOpenTeam={modal.openTeamModal}
               onOpenRecap={() => setRecapModalOpen(true)}
               onSelectPlayer={isSleeper ? (player) => modal.openPlayerModal(player) : null}
@@ -714,6 +718,7 @@ export default function App() {
                     }
                   : null
               }
+              onOpenFullBrackets={isSleeper ? () => setActiveTab('draft') : null}
             />
           </Suspense>
         ) : activeTab === 'playoffs' ? (

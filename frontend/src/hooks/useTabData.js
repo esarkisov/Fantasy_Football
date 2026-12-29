@@ -10,8 +10,10 @@ export function useTabData({
   activeTab,
   source,
   isSleeper,
+  league,
   leagueId,
   externalSeason,
+  selectedWeek,
   hasActiveLeague,
   refreshTick,
   setRefreshTick,
@@ -218,7 +220,11 @@ export function useTabData({
           fetchApi(`/api/brackets?league_id=${encodeURIComponent(bracketLeagueId)}`, 'Failed to load playoff brackets', controller.signal),
         ]);
         setDraftData(draftJson);
-        setBracketsData(bracketsJson);
+        setBracketsData({
+          ...bracketsJson,
+          _leagueId: bracketLeagueId,
+          _refreshTick: refreshTick,
+        });
       } catch (err) {
         if (err.name !== 'AbortError') {
           setDraftBracketsError(err.message || 'Unable to load draft and brackets');
@@ -230,6 +236,43 @@ export function useTabData({
     loadDraftAndBrackets();
     return () => controller.abort();
   }, [activeTab, isSleeper, hasActiveLeague, leagueId, draftTargetLeagueId, refreshTick]);
+
+  // Load live playoff bracket for the Matchups Spotlight during postseason / playoff weeks
+  const playoffWeekStart = Number(league?.playoff_week_start || 15);
+  const isPostseasonView = Boolean(
+    league?.status === 'post_season' || selectedWeek >= playoffWeekStart
+  );
+  useEffect(() => {
+    if (activeTab !== 'matchups' || !isSleeper || !hasActiveLeague || !isPostseasonView) {
+      return undefined;
+    }
+    if (
+      bracketsData &&
+      bracketsData._leagueId === leagueId &&
+      bracketsData._refreshTick === refreshTick
+    ) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    fetchApi(
+      `/api/brackets?league_id=${encodeURIComponent(leagueId)}`,
+      'Failed to load playoff brackets',
+      controller.signal
+    )
+      .then((json) => {
+        if (!controller.signal.aborted) {
+          setBracketsData({
+            ...json,
+            _leagueId: leagueId,
+            _refreshTick: refreshTick,
+          });
+        }
+      })
+      .catch(() => {
+        // Non-fatal: weekly matchups still render cleanly without the spotlight
+      });
+    return () => controller.abort();
+  }, [activeTab, isSleeper, hasActiveLeague, isPostseasonView, leagueId, refreshTick]);
 
   useEffect(() => {
     if (standings.length && (!advisorRosterId || !standings.some((t) => t.roster_id === advisorRosterId))) {

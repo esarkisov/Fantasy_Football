@@ -154,19 +154,20 @@ function sleepWithSignal(ms, signal) {
       reject(new DOMException('Aborted', 'AbortError'));
       return;
     }
-    const timer = window.setTimeout(() => {
+    let timer = null;
+    function cleanup() {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+    function onAbort() {
+      if (timer != null) window.clearTimeout(timer);
+      cleanup();
+      reject(new DOMException('Aborted', 'AbortError'));
+    }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    timer = window.setTimeout(() => {
       cleanup();
       resolve();
     }, ms);
-    const onAbort = () => {
-      window.clearTimeout(timer);
-      cleanup();
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    const cleanup = () => {
-      if (signal) signal.removeEventListener('abort', onAbort);
-    };
-    if (signal) signal.addEventListener('abort', onAbort, { once: true });
   });
 }
 

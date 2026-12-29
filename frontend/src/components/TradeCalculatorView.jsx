@@ -1,55 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Avatar, InfoTip, PlayerAvatar, PositionBadge, SkeletonCard } from './SharedUI.jsx';
 import { readJsonResponse } from '../utils/http.js';
-
-const FLEX_ELIGIBLE = {
-  FLEX: new Set(['RB', 'WR', 'TE']),
-  SUPER_FLEX: new Set(['QB', 'RB', 'WR', 'TE']),
-  REC_FLEX: new Set(['WR', 'TE']),
-  WRRB_FLEX: new Set(['RB', 'WR']),
-};
-
-function computeOptimalStarterPpg(players, rosterPositions) {
-  const slots = (rosterPositions && rosterPositions.length
-    ? rosterPositions
-    : ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'K', 'DEF']
-  ).filter((s) => !['BN', 'IR', 'TAXI'].includes(s));
-
-  const exact = slots.filter((s) => !FLEX_ELIGIBLE[s]);
-  const flex = slots.filter((s) => Boolean(FLEX_ELIGIBLE[s]));
-  const pool = [...players]
-    .filter((p) => p.position !== 'PICK')
-    .sort((a, b) => (b.projected_ppg - a.projected_ppg) || (b.fc_value - a.fc_value));
-
-  const used = new Set();
-  let total = 0;
-
-  for (const slot of exact) {
-    const match = pool.find((p) => !used.has(p.player_id) && p.position === slot);
-    if (match) {
-      used.add(match.player_id);
-      total += Number(match.projected_ppg || 0);
-    }
-  }
-  for (const slot of flex) {
-    const allowed = FLEX_ELIGIBLE[slot];
-    const match = pool.find((p) => !used.has(p.player_id) && allowed.has(p.position));
-    if (match) {
-      used.add(match.player_id);
-      total += Number(match.projected_ppg || 0);
-    }
-  }
-  return Math.round(total * 100) / 100;
-}
-
-function consolidationBonus(receivingSide, sendingSide) {
-  // When receiving fewer players than sending (e.g., getting 1 stud for 2-3 pieces),
-  // free roster spots + stud consolidation carry real FantasyCalc-style market value.
-  const diff = sendingSide.length - receivingSide.length;
-  if (diff <= 0 || !receivingSide.length) return 0;
-  const topVal = Math.max(...receivingSide.map((item) => item.fc_value || 0));
-  return Math.round(Math.min(1800, diff * Math.max(250, topVal * 0.08)));
-}
+import { computeOptimalStarterPpg, consolidationBonus } from '../utils/fantasyMath.js';
 
 export default function TradeCalculatorView({
   data,
