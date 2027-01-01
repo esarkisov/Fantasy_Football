@@ -126,6 +126,11 @@ export default function CompareTeamsView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    setData(null);
+    setError('');
+  }, [leagueId]);
+
   // Initialize / sync default pair whenever standings or external matchup compare pair changes
   useEffect(() => {
     if (!standings?.length || standings.length < 2) {

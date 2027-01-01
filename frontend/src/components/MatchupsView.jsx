@@ -169,7 +169,8 @@ function PlayoffBracketSpotlight({
                               onAskCommish(
                                 `Break down and roast the Week ${match.week} ${
                                   match.isChampionship ? 'Championship' : rnd.label
-                                } playoff matchup between ${t1.team_name} and ${t2.team_name}. Who wins and why?`
+                                } playoff matchup between ${t1.team_name} and ${t2.team_name}. Who wins and why?`,
+                                match.week
                               )
                             }
                           >

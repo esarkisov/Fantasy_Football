@@ -109,10 +109,14 @@ export default function App() {
     }, 2600);
   }
 
-  function handleAskCommish(promptText) {
+  function handleAskCommish(promptText, weekOverride = null) {
     setCommishOpen(true);
     if (promptText) {
-      setCommishPrompt({ id: ++commishPromptSeqRef.current, text: promptText });
+      setCommishPrompt({
+        id: ++commishPromptSeqRef.current,
+        text: promptText,
+        week: weekOverride ?? undefined,
+      });
     }
   }
 
@@ -705,7 +709,11 @@ export default function App() {
               playoffByRosterId={playoffByRosterId}
               myRosterId={myRosterId}
               league={league}
-              bracketsData={isSleeper ? tabs.bracketsData : null}
+              bracketsData={
+                isSleeper && tabs.bracketsData?._leagueId === leagueId
+                  ? tabs.bracketsData
+                  : null
+              }
               onOpenTeam={modal.openTeamModal}
               onOpenRecap={() => setRecapModalOpen(true)}
               onSelectPlayer={isSleeper ? (player) => modal.openPlayerModal(player) : null}

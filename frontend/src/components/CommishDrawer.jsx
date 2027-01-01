@@ -160,8 +160,9 @@ export default function CommishDrawer({
     }
     lastPromptIdRef.current = pendingPrompt.id;
     const promptText = pendingPrompt.text;
+    const promptWeek = pendingPrompt.week;
     if (onConsumedPrompt) onConsumedPrompt();
-    sendQuestion(promptText, { force: true });
+    sendQuestion(promptText, { force: true, weekOverride: promptWeek });
   }, [open, pendingPrompt]);
 
   const starterPrompts = useMemo(() => {
@@ -182,7 +183,7 @@ export default function CommishDrawer({
     ];
   }, [source, myTeamName]);
 
-  async function sendQuestion(rawText, { force = false } = {}) {
+  async function sendQuestion(rawText, { force = false, weekOverride = undefined } = {}) {
     const question = String(rawText || '').trim();
     if (!question || (sending && !force)) return;
 
@@ -221,7 +222,7 @@ export default function CommishDrawer({
           league_id: leagueId,
           season,
           roster_id: myRosterId,
-          week: week || undefined,
+          week: weekOverride || week || undefined,
           history: nextHistory.slice(0, -1),
         }),
       });
